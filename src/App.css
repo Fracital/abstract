@@ -1,0 +1,36 @@
+.app {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* Molten metal fills the viewport as a background */
+.app > .molten-metal-container {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Foreground content centered over the background */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  padding: 24px;
+}
+
+.overlay h1 {
+  margin: 0;
+  font-size: clamp(40px, 9vw, 96px);
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--text);
+  text-shadow: 0 2px 32px rgba(0, 0, 0, 0.75);
+}
