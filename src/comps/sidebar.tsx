@@ -102,10 +102,6 @@ function Sidebar() {
 
   return (
     <aside className="nav">
-      <div className="nav__logo" aria-label="abstract">
-        N<span className="nav__logo-dot">.</span>
-      </div>
-
       <nav className="nav__items">
         {NAV_ITEMS.map((item) => (
           <button
