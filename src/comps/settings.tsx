@@ -283,6 +283,13 @@ function Settings() {
             <ThemeSwatches value={settings.theme} />
           </Row>
           <BackgroundPicker value={settings.background} />
+          <Row title="Interactive background" subtext="The background reacts to your cursor and clicks.">
+            <Toggle
+              label="Interactive background"
+              on={settings.interactiveBackground}
+              onChange={(interactiveBackground) => updateSettings({ interactiveBackground })}
+            />
+          </Row>
           <Row title="Tint background" subtext="Recolors the background with your theme color (not with Mono).">
             <Toggle
               label="Tint background"

@@ -20,7 +20,8 @@ export const BACKGROUND_PROPS: Record<string, Record<string, unknown>> = {
     exposure: 0.6,
     tilt: 0.5,
   },
-  Threads: { color: '#c4c8cc', opacity: 0.7 },
+  MagicRings: { followMouse: true },
+  Threads: { color: '#c4c8cc', opacity: 0.7, enableMouseInteraction: true, parting: 0.6 },
 }
 
 export const backgroundName = (id: string) =>

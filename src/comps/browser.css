@@ -294,6 +294,53 @@
   color: #f4f5f6;
 }
 
+.browser__button,
+.browser__new-tab {
+  transition: background 0.16s ease, color 0.16s ease, transform 0.3s var(--spring);
+}
+
+.browser__button:hover,
+.browser__new-tab:hover {
+  transform: scale(1.08);
+}
+
+.browser__button:active,
+.browser__new-tab:active {
+  transform: scale(0.9);
+}
+
+.browser__new-tab .browser__icon {
+  transition: rotate 0.4s var(--spring);
+}
+
+.browser__new-tab:hover .browser__icon {
+  rotate: 90deg;
+}
+
+.tab {
+  transition: background 0.16s ease, transform 0.3s var(--spring);
+}
+
+.tab:active {
+  transform: scale(0.97);
+}
+
+.tab__close {
+  transition: background 0.16s ease, color 0.16s ease, rotate 0.3s var(--spring);
+}
+
+.tab__close:hover {
+  rotate: 90deg;
+}
+
+.browser__address {
+  transition: border-color 0.16s ease, box-shadow 0.3s ease;
+}
+
+.browser__address:focus-within {
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
+}
+
 @media (max-width: 800px) {
   .browser__bar {
     gap: 0;

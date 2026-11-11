@@ -557,6 +557,92 @@
   color: rgba(255, 255, 255, 0.35);
 }
 
+.settings__title,
+.settings__card {
+  animation: rise 0.5s var(--ease-out) backwards;
+}
+
+.settings__card:nth-of-type(2) {
+  animation-delay: 60ms;
+}
+
+.settings__card:nth-of-type(3) {
+  animation-delay: 120ms;
+}
+
+.settings__card:nth-of-type(4) {
+  animation-delay: 180ms;
+}
+
+.settings__card:nth-of-type(5) {
+  animation-delay: 240ms;
+}
+
+.select__trigger {
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.3s var(--spring);
+}
+
+.select__trigger:active {
+  transform: scale(0.97);
+}
+
+.select__option {
+  transition: background 0.12s ease, color 0.12s ease, padding-left 0.2s var(--ease-out);
+}
+
+.select__option:hover,
+.select__option:focus-visible {
+  padding-left: 12px;
+}
+
+.picker__option {
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.3s var(--spring);
+}
+
+.picker__option:hover {
+  transform: translateY(-2px);
+}
+
+.picker__option:active {
+  transform: scale(0.96);
+}
+
+.toggle {
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.3s var(--spring);
+}
+
+.toggle:active {
+  transform: scale(0.94);
+}
+
+.toggle__thumb {
+  transition: transform 0.35s var(--spring), width 0.2s ease, background 0.2s ease;
+}
+
+.toggle:active .toggle__thumb {
+  width: 20px;
+}
+
+.toggle--on:active .toggle__thumb {
+  transform: translateX(14px);
+}
+
+.swatch--selected {
+  animation: pop 0.35s var(--spring);
+}
+
+.settings__danger {
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.3s var(--spring);
+}
+
+.settings__danger:active {
+  transform: scale(0.96);
+}
+
+.settings__danger--armed {
+  animation: shake 0.4s ease;
+}
+
 @media (max-width: 600px) {
   .settings {
     padding: 32px 16px 40px 72px;
