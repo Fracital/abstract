@@ -1,17 +1,24 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import MoltenMetal from './comps/MoltenMetal'
+import Sidebar from './comps/sidebar'
 import './App.css'
 
 function App() {
-  const [count, setCount] = useState(0)
-
   return (
-    <>
-      <section id="center">
-        </section>
-    </>
+    <div className="app">
+      <Sidebar />
+
+      <MoltenMetal
+        colors={['#2b2f33', '#5c6368', '#9aa0a6']}
+        coreColor="#d4d8dc"
+        backgroundColor="#161719"
+        brightness={1.15}
+        swirl={1.1}
+      />
+
+      <div className="overlay">
+        <h1>abstract</h1>
+      </div>
+    </div>
   )
 }
 
