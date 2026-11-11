@@ -1,19 +1,28 @@
 :root {
-  /* Dark gray theme */
   --bg: #09090a;
   --surface: #212427;
   --border: #34393e;
   --text: #e6e8ea;
   --text-muted: #9aa0a6;
 
-  font-family: 'Lexend', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica,
-    Arial, sans-serif;
+  --accent: #f4f5f6;
+  --accent-contrast: #0a0a0a;
+  --font: 'Lexend', system-ui, sans-serif;
+  --dim: 0;
+  --tint: 0;
+
+  font-family: var(--font);
   line-height: 1.5;
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }
 
 html,
@@ -26,4 +35,27 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

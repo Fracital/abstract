@@ -12,7 +12,6 @@
   background: transparent;
 }
 
-/* Items */
 .nav__items {
   display: flex;
   flex-direction: column;
@@ -22,14 +21,15 @@
 }
 
 .nav__item {
+  position: relative;
   display: grid;
   place-items: center;
   width: 42px;
   height: 42px;
   padding: 0;
+  font: inherit;
   border: none;
   border-radius: 50%;
-  /* Dark glass so icons stay visible over bright chrome highlights */
   background: rgba(12, 12, 14, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
@@ -39,6 +39,40 @@
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease,
     transform 0.16s ease;
+  animation: nav-slide-in 0.5s cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  animation-delay: calc(var(--order, 0) * 60ms);
+}
+
+@keyframes nav-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+.nav__item::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 12px);
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(18, 18, 20, 0.92);
+  color: #f4f5f6;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-8px, -50%);
+  transition: opacity 0.18s ease, transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav__item:hover::after,
+.nav__item:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
 }
 
 .nav__item:hover {
@@ -62,8 +96,6 @@
   height: 22px;
 }
 
-/* logo.png is 16x16 pixel art at 10x; 32px keeps each pixel a clean 2px.
-   Its art sits half a pixel right of center, so nudge it back. */
 .nav__logo {
   width: 32px;
   height: 32px;
@@ -71,7 +103,16 @@
   translate: -3.125% 0;
 }
 
-/* Settings pinned to the bottom */
+.nav__icon,
+.nav__logo {
+  transition: transform 0.6s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav__item:hover .nav__icon,
+.nav__item:hover .nav__logo {
+  transform: rotate(360deg);
+}
+
 .nav__settings {
   margin-top: auto;
 }

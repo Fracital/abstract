@@ -1,24 +1,58 @@
-import type { FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { searchUrl } from '../proxy'
+import { useSettings } from '../settings-store'
 import Bookmarks from './bookmarks'
 import { SearchIcon } from './icons'
 import './home.css'
 
-// Anything that looks like a URL opens directly; everything else is a Google search
-function searchUrl(query: string) {
-  if (/^https?:\/\//i.test(query)) return query
-  if (/^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(query)) return `https://${query}`
-  return `https://www.google.com/search?q=${encodeURIComponent(query)}`
-}
+const QUOTES = [
+  'check out gme0.vip',
+  'something cool',
+  'search something here',
+  'discord.gg/goguardian',
+  '@abstractunblocker on tiktok',
+  'v2 is now here',
+  'abstract is abstract',
+  'im abstracting it',
+  'abstraction.',
+  'ITS TIMEEEEEEEEEEEEE',
+  'jew jew jew',
+  'opsec is an illusion',
+  'john doe',
+  'im just typin shi',
+  'life is like dih, sometimes its up, sometimes its down'
+]
 
 type HomeProps = {
   onOpen: (section: string) => void
+  onNavigate: (url: string) => void
 }
 
-function Home({ onOpen }: HomeProps) {
+function Home({ onOpen, onNavigate }: HomeProps) {
+  const { quotes, showBookmarks } = useSettings()
+  const [quote, setQuote] = useState(() => Math.floor(Math.random() * QUOTES.length))
+  const [fading, setFading] = useState(false)
+
+  useEffect(() => {
+    if (!quotes) return
+    let swap = 0
+    const timer = window.setInterval(() => {
+      setFading(true)
+      swap = window.setTimeout(() => {
+        setQuote((current) => (current + 1) % QUOTES.length)
+        setFading(false)
+      }, 300)
+    }, 4000)
+    return () => {
+      window.clearInterval(timer)
+      window.clearTimeout(swap)
+    }
+  }, [quotes])
+
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const query = String(new FormData(event.currentTarget).get('q') ?? '').trim()
-    if (query) window.location.assign(searchUrl(query))
+    if (query) onNavigate(searchUrl(query))
   }
 
   return (
@@ -28,19 +62,23 @@ function Home({ onOpen }: HomeProps) {
         <h1 className="home__title">abstract</h1>
       </header>
 
-      <form className="home__search" role="search" onSubmit={search}>
+      <form
+        className={`home__search ${fading ? 'home__search--fading' : ''}`}
+        role="search"
+        onSubmit={search}
+      >
         <SearchIcon className="home__search-icon" />
         <input
           name="q"
           type="text"
           enterKeyHint="search"
           autoComplete="off"
-          placeholder="search something here"
+          placeholder={quotes ? QUOTES[quote] : 'search or type a url'}
           aria-label="Search"
         />
       </form>
 
-      <Bookmarks onOpen={onOpen} />
+      {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
     </main>
   )
 }

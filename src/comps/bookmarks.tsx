@@ -14,6 +14,7 @@ import {
   GamesIcon,
   InstagramIcon,
   MediaIcon,
+  MusicIcon,
   PlusIcon,
   RedditIcon,
   SparklesIcon,
@@ -25,7 +26,6 @@ import './bookmarks.css'
 type Bookmark = {
   id: string
   label: string
-  // A web address, or #section to open a sidebar section
   url: string
 }
 
@@ -42,7 +42,6 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
   { id: 'cloud', label: 'cloud', url: '#cloud' },
 ]
 
-// Built-in icons for known sites (hostname without www.) and sidebar sections
 const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   'discord.com': { icon: <DiscordIcon className="bookmark__icon" />, color: '#5865f2' },
   'reddit.com': { icon: <RedditIcon className="bookmark__icon" />, color: '#ff4500' },
@@ -53,6 +52,7 @@ const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   '#games': { icon: <GamesIcon className="bookmark__icon" /> },
   '#media': { icon: <MediaIcon className="bookmark__icon" /> },
   '#ai': { icon: <SparklesIcon className="bookmark__icon" /> },
+  '#music': { icon: <MusicIcon className="bookmark__icon" /> },
   '#cloud': { icon: <CloudIcon className="bookmark__icon" /> },
 }
 
@@ -67,13 +67,10 @@ function loadBookmarks(): Bookmark[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
     if (Array.isArray(saved) && saved.every(isBookmark)) return saved
-  } catch {
-    // Blocked or corrupt storage falls back to the defaults
-  }
+  } catch {}
   return DEFAULT_BOOKMARKS
 }
 
-// "#games" for sections, otherwise the hostname without www.
 function siteKey(url: string) {
   if (url.startsWith('#')) return url
   try {
@@ -83,7 +80,6 @@ function siteKey(url: string) {
   }
 }
 
-// Accepts "example.com", full http(s) addresses, or #section; null for anything else
 function normalizeUrl(input: string) {
   const value = input.trim()
   if (/^#\w+$/.test(value)) return value
@@ -105,7 +101,6 @@ function faviconUrl(url: string) {
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
-// Known sites get their logo; others try the site's own favicon, then the first letter
 function BookmarkIcon({ bookmark }: { bookmark: Bookmark }) {
   const [broken, setBroken] = useState(false)
   const known = KNOWN_ICONS[siteKey(bookmark.url)]
@@ -126,12 +121,12 @@ function BookmarkIcon({ bookmark }: { bookmark: Bookmark }) {
 
 type BookmarksProps = {
   onOpen: (section: string) => void
+  onNavigate: (url: string) => void
 }
 
-function Bookmarks({ onOpen }: BookmarksProps) {
+function Bookmarks({ onOpen, onNavigate }: BookmarksProps) {
   const [bookmarks, setBookmarks] = useState(loadBookmarks)
   const [editing, setEditing] = useState(false)
-  // The bookmark open in the dialog; an empty id means a new one
   const [draft, setDraft] = useState<Bookmark | null>(null)
   const [error, setError] = useState('')
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -145,9 +140,7 @@ function Bookmarks({ onOpen }: BookmarksProps) {
     setBookmarks(next)
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      // Blocked storage still keeps the change for this visit
-    }
+    } catch {}
   }
 
   const edit = (bookmark: Bookmark) => {
@@ -162,6 +155,9 @@ function Bookmarks({ onOpen }: BookmarksProps) {
     } else if (bookmark.url.startsWith('#')) {
       event.preventDefault()
       onOpen(bookmark.url.slice(1))
+    } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault()
+      onNavigate(bookmark.url)
     }
   }
 
@@ -265,7 +261,7 @@ function Bookmarks({ onOpen }: BookmarksProps) {
               address
               <input name="url" defaultValue={draft.url} placeholder="netflix.com" autoComplete="off" />
               <span className="bookmark-dialog__hint">
-                a site like netflix.com, or #games, #media, #ai or #cloud for a section
+                a site like netflix.com, or #games, #media, #ai, #music or #cloud for a section
               </span>
             </label>
             {error && (

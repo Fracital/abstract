@@ -17,7 +17,6 @@
   color: #b5b9bd;
 }
 
-/* Five equal columns that fill the column width exactly */
 .bookmarks__grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -69,7 +68,6 @@
   outline-offset: 2px;
 }
 
-/* In edit mode tiles open the editor instead of the site */
 .bookmarks--editing .bookmark__tile {
   border-style: dashed;
   border-color: rgba(255, 255, 255, 0.2);
@@ -130,7 +128,6 @@
   height: 12px;
 }
 
-/* Small rounded buttons: edit / done / reset and the dialog actions */
 .pill {
   height: 32px;
   padding: 0 14px;
@@ -160,7 +157,6 @@
   color: #ff6b6b;
 }
 
-/* Add / edit dialog */
 .bookmark-dialog {
   width: min(360px, calc(100% - 32px));
   padding: 22px;

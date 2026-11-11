@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Scramjet files copied from node_modules on dev/build
+public/scram
+public/baremux
+public/libcurl
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
