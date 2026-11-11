@@ -1,0 +1,46 @@
+import { createReadStream, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, resolve, sep } from 'node:path'
+import { handleWispUpgrade } from './proxy.ts'
+
+const root = resolve(import.meta.dirname, '../dist')
+const assets = resolve(root, 'assets')
+const port = Number(process.env.PORT) || 8080
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+}
+
+function findFile(pathname: string) {
+  try {
+    const file = resolve(root, `.${decodeURIComponent(pathname)}`)
+    return file.startsWith(root + sep) && statSync(file).isFile() ? file : null
+  } catch {
+    return null
+  }
+}
+
+createServer((request, response) => {
+  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+  const file = findFile(pathname) ?? resolve(root, 'index.html')
+  response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
+  if (file.startsWith(assets + sep)) {
+    response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+  }
+  createReadStream(file)
+    .on('error', () => response.destroy())
+    .pipe(response)
+})
+  .on('upgrade', (request, socket, head) => {
+    if (!handleWispUpgrade(request, socket, head)) socket.end()
+  })
+  .listen(port, () => console.log(`abstract is running on http://localhost:${port}`))

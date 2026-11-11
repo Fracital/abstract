@@ -4,7 +4,6 @@ type IconProps = {
   className?: string
 }
 
-// Line icons on a 24px grid, stroked with currentColor
 export const Icon = ({ className, children }: IconProps & { children: ReactNode }) => (
   <svg
     className={className}
@@ -20,7 +19,6 @@ export const Icon = ({ className, children }: IconProps & { children: ReactNode 
   </svg>
 )
 
-// Brand marks from Simple Icons (simple-icons@16.37.0), filled with currentColor
 const Brand = ({ className, d }: IconProps & { d: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d={d} />
@@ -73,6 +71,26 @@ export const CloudIcon = ({ className }: IconProps) => (
   </Icon>
 )
 
+export const MusicIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M9 18V5l12-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="18" cy="16" r="3" />
+  </Icon>
+)
+
+export const ChevronDownIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+)
+
+export const CheckIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+)
+
 export const PlusIcon = ({ className }: IconProps) => (
   <Icon className={className}>
     <path d="M5 12h14" />
@@ -84,6 +102,66 @@ export const CloseIcon = ({ className }: IconProps) => (
   <Icon className={className}>
     <path d="M18 6 6 18" />
     <path d="m6 6 12 12" />
+  </Icon>
+)
+
+export const BackIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m12 19-7-7 7-7" />
+    <path d="M19 12H5" />
+  </Icon>
+)
+
+export const ForwardIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M5 12h14" />
+    <path d="m12 5 7 7-7 7" />
+  </Icon>
+)
+
+export const HomeIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+    <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Icon>
+)
+
+export const FullscreenIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+    <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+    <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+    <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+  </Icon>
+)
+
+export const GlobeIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+    <path d="M2 12h20" />
+  </Icon>
+)
+
+export const LinkIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </Icon>
+)
+
+export const ReloadIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+  </Icon>
+)
+
+export const ExternalIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M15 3h6v6" />
+    <path d="M10 14 21 3" />
+    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
   </Icon>
 )
 

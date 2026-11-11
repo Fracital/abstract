@@ -1,7 +1,5 @@
 .home {
-  /* Search and bookmarks share one column width so their edges line up */
   --column-width: 560px;
-
   position: relative;
   z-index: 1;
   display: flex;
@@ -10,11 +8,10 @@
   justify-content: center;
   gap: 24px;
   min-height: 100vh;
-  /* Equal side padding keeps the column centered on the page, clear of the 60px sidebar */
   padding: 40px 76px;
+  animation: page-enter 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Logo + name */
 .home__brand {
   display: flex;
   flex-direction: column;
@@ -22,8 +19,6 @@
   gap: 8px;
 }
 
-/* logo.png is 16x16 pixel art at 10x; 96px keeps each pixel a clean 6px.
-   Its art sits half a pixel right of center, so nudge it back. */
 .home__logo {
   width: 96px;
   height: 96px;
@@ -42,7 +37,6 @@
   text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85);
 }
 
-/* Search */
 .home__search {
   display: flex;
   align-items: center;
@@ -82,6 +76,11 @@
 
 .home__search input::placeholder {
   color: #6b7075;
+  transition: opacity 0.3s ease;
+}
+
+.home__search--fading input::placeholder {
+  opacity: 0;
 }
 
 @media (max-width: 600px) {
