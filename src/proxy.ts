@@ -110,8 +110,7 @@ async function startPowerMouse(): Promise<ProxyEngine> {
     createFrame(onUrl) {
       const frame = controller.createFrame()
       frame.addEventListener('navigate', (event) => {
-        const { info } = (event as CustomEvent<{ info: { url: string } }>).detail
-        onUrl(info.url)
+        onUrl((event as CustomEvent<{ url: string }>).detail.url)
       })
       return {
         iframe: frame.element,

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Browser from './comps/browser'
+import Games from './comps/games'
 import Home from './comps/home'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
@@ -7,7 +8,8 @@ import { useSettings } from './settings-store'
 import './App.css'
 
 function App() {
-  const { background } = useSettings()
+  const { background, reduceMotion } = useSettings()
+  const backgroundSrc = `/background.html?bg=${background}${reduceMotion ? '&still' : ''}`
   const [section, setSection] = useState('home')
   const [site, setSite] = useState<string | null>(null)
 
@@ -21,9 +23,9 @@ function App() {
       <Sidebar active={section} onSelect={select} />
 
       <iframe
-        key={background}
+        key={backgroundSrc}
         className="app__background"
-        src={`/background.html?bg=${background}`}
+        src={backgroundSrc}
         title="background"
         tabIndex={-1}
         aria-hidden="true"
@@ -32,7 +34,11 @@ function App() {
       <div className="app__tint" />
       <div className="app__dim" />
 
-      {section === 'settings' ? <Settings /> : <Home onOpen={setSection} onNavigate={setSite} />}
+      {section === 'settings' && <Settings />}
+      {section === 'games' && <Games />}
+      {section !== 'settings' && section !== 'games' && (
+        <Home onOpen={setSection} onNavigate={setSite} />
+      )}
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
     </div>
