@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type MouseEvent,
   type ReactNode,
@@ -209,8 +210,8 @@ function Bookmarks({ onOpen, onNavigate }: BookmarksProps) {
       </div>
 
       <ul className="bookmarks__grid">
-        {bookmarks.map((bookmark) => (
-          <li key={bookmark.id} className="bookmark">
+        {bookmarks.map((bookmark, index) => (
+          <li key={bookmark.id} className="bookmark" style={{ '--order': index } as CSSProperties}>
             <a
               className="bookmark__tile"
               href={bookmark.url}

@@ -50,6 +50,7 @@ export const isWispUrl = (value: string) => {
 export type Settings = {
   theme: keyof typeof THEMES
   background: string
+  interactiveBackground: boolean
   tintBackground: boolean
   dim: keyof typeof DIM_LEVELS
   font: keyof typeof FONTS
@@ -65,6 +66,7 @@ const STORAGE_KEY = 'abstract:settings'
 const DEFAULTS: Settings = {
   theme: 'mono',
   background: DEFAULT_BACKGROUND,
+  interactiveBackground: true,
   tintBackground: true,
   dim: 'off',
   font: 'lexend',
@@ -82,6 +84,7 @@ const isBoolean = (value: unknown) => typeof value === 'boolean'
 const VALID: { [K in keyof Settings]: (value: unknown) => boolean } = {
   theme: oneOf(THEMES),
   background: (value) => BACKGROUNDS.includes(value as string),
+  interactiveBackground: isBoolean,
   tintBackground: isBoolean,
   dim: oneOf(DIM_LEVELS),
   font: oneOf(FONTS),

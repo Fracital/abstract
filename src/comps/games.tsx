@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { COLLECTIONS, loadGames, prepareGame, storeSave, type Collection, type Game } from '../gmshelf'
 import { BackIcon, FullscreenIcon, ReloadIcon, SearchIcon, ShuffleIcon } from './icons'
 import './games.css'
@@ -211,8 +211,14 @@ function Games() {
                 <span className="game-card__name" />
               </span>
             ))
-          : visible.slice(0, shown).map((game) => (
-              <button key={game.id} type="button" className="game-card" onClick={() => setPlaying(game)}>
+          : visible.slice(0, shown).map((game, index) => (
+              <button
+                key={game.id}
+                type="button"
+                className="game-card"
+                style={{ '--order': index % PAGE } as CSSProperties}
+                onClick={() => setPlaying(game)}
+              >
                 <span className="cover">
                   <Cover game={game} />
                 </span>

@@ -391,6 +391,58 @@
   color: #f87171;
 }
 
+.games__header {
+  animation: rise 0.5s var(--ease-out) backwards;
+}
+
+.games__chips {
+  animation: rise 0.5s var(--ease-out) 70ms backwards;
+}
+
+.chip,
+.games__shuffle {
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.3s var(--spring);
+}
+
+.chip:hover,
+.games__shuffle:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.chip:active,
+.games__shuffle:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.chip--active {
+  animation: pop 0.3s var(--spring);
+}
+
+.game-card {
+  animation-delay: calc(var(--order, 0) * 18ms);
+  transition: transform 0.35s var(--spring), border-color 0.16s ease, background 0.16s ease, box-shadow 0.3s ease;
+}
+
+.game-card:hover {
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4);
+}
+
+.game-card:active {
+  transform: scale(0.96);
+}
+
+.player__button {
+  transition: background 0.16s ease, color 0.16s ease, transform 0.3s var(--spring);
+}
+
+.player__button:hover {
+  transform: scale(1.08);
+}
+
+.player__button:active {
+  transform: scale(0.9);
+}
+
 @media (max-width: 600px) {
   .games {
     padding: 24px 16px 32px 72px;

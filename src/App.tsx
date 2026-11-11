@@ -1,17 +1,21 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Browser from './comps/browser'
 import Games from './comps/games'
 import Home from './comps/home'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
+import { useForwardPointer } from './forward-pointer'
 import { useSettings } from './settings-store'
 import './App.css'
 
 function App() {
-  const { background, reduceMotion } = useSettings()
+  const { background, reduceMotion, interactiveBackground } = useSettings()
   const backgroundSrc = `/background.html?bg=${background}${reduceMotion ? '&still' : ''}`
+  const backgroundRef = useRef<HTMLIFrameElement>(null)
   const [section, setSection] = useState('home')
   const [site, setSite] = useState<string | null>(null)
+
+  useForwardPointer(backgroundRef, interactiveBackground && site === null, backgroundSrc)
 
   const select = (id: string) => {
     setSection(id)
@@ -24,6 +28,7 @@ function App() {
 
       <iframe
         key={backgroundSrc}
+        ref={backgroundRef}
         className="app__background"
         src={backgroundSrc}
         title="background"
