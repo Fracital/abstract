@@ -28,9 +28,12 @@
 
 .overlay h1 {
   margin: 0;
-  font-size: clamp(40px, 9vw, 96px);
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: var(--text);
-  text-shadow: 0 2px 32px rgba(0, 0, 0, 0.75);
+  font-family: 'Ndot', system-ui, sans-serif;
+  font-size: clamp(56px, 13vw, 160px);
+  font-weight: 400;
+  letter-spacing: 4px;
+  text-transform: lowercase;
+  /* Transparent fill with a visible outline so the molten metal shows through */
+  color: transparent;
+  -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.85);
 }
