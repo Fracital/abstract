@@ -10,7 +10,7 @@ function App() {
       <MoltenMetal
         colors={['#2b2f33', '#5c6368', '#9aa0a6']}
         coreColor="#d4d8dc"
-        backgroundColor="#161719"
+        backgroundColor="#09090a"
         brightness={1.15}
         swirl={1.1}
       />
