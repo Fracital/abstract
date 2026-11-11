@@ -306,7 +306,7 @@ function Settings() {
               onChange={(font) => updateSettings({ font })}
             />
           </Row>
-          <Row title="Reduce motion" subtext="Turns off the site's animations, like sliding and spinning.">
+          <Row title="Reduce motion" subtext="Turns off the site's animations and holds the background still.">
             <Toggle
               label="Reduce motion"
               on={settings.reduceMotion}

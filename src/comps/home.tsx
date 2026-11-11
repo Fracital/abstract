@@ -20,7 +20,19 @@ const QUOTES = [
   'opsec is an illusion',
   'john doe',
   'im just typin shi',
-  'life is like dih, sometimes its up, sometimes its down'
+  'life is like dih, sometimes its up, sometimes its down',
+  'i am a quote',
+  'this is a quote',
+  'this is another quote',
+  'this is a third quote',
+  'this is a fourth quote',
+  'this is a fifth quote',
+  'this is a sixth quote',
+  'this is a seventh quote',
+  'this is an eighth quote',
+  'this is a ninth quote',
+  'this is a tenth quote',
+  'claude is my slave.'
 ]
 
 type HomeProps = {

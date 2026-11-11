@@ -77,7 +77,10 @@ function TabView({ tab, active, frames, onChange, onError }: TabViewProps) {
       })
       holder.replaceChildren(iframe)
       tabFrames.set(id, frame)
-      if (firstUrl.current) frame.go(firstUrl.current)
+      if (firstUrl.current) {
+        frame.go(firstUrl.current)
+        faviconFor(engine, firstUrl.current).then((favicon) => onChange(id, { favicon }))
+      }
     }, onError)
     return () => {
       cancelled = true
@@ -105,18 +108,17 @@ type TabItemProps = {
 
 function TabItem({ tab, active, onSelect, onClose }: TabItemProps) {
   const [brokenIcon, setBrokenIcon] = useState<string | null>(null)
-  const title = tab.title || (tab.loading ? 'loading…' : tab.url ? hostOf(tab.url) : 'new tab')
+  const title = tab.title || (tab.url ? hostOf(tab.url) : 'new tab')
 
   let icon = <GlobeIcon className="tab__icon" />
-  if (tab.loading) icon = <span className="tab__spinner" aria-hidden="true" />
-  else if (tab.favicon && tab.favicon !== brokenIcon) {
+  if (tab.favicon && tab.favicon !== brokenIcon) {
     icon = (
       <img className="tab__icon" src={tab.favicon} alt="" onError={() => setBrokenIcon(tab.favicon)} />
     )
   }
 
   return (
-    <li className={`tab ${active ? 'tab--active' : ''}`}>
+    <li className={`tab ${active ? 'tab--active' : ''} ${tab.loading ? 'tab--loading' : ''}`}>
       <button
         type="button"
         className="tab__select"
@@ -191,10 +193,13 @@ function Browser({ url, onClose }: BrowserProps) {
     if (!query) return
     const target = searchUrl(query)
     const id = active.id
-    changeTab(id, { url: target, title: null, favicon: null, loading: true })
+    changeTab(id, { url: target, title: null, loading: true })
     setDraft(null)
     addressRef.current?.blur()
-    startProxy().then(() => frames.current.get(id)?.go(target), fail)
+    startProxy().then((engine) => {
+      frames.current.get(id)?.go(target)
+      return faviconFor(engine, target).then((favicon) => changeTab(id, { favicon }))
+    }, fail)
   }
 
   const reloadOrStop = () => {
