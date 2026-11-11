@@ -7,18 +7,13 @@ import { useSettings } from './settings-store'
 import './App.css'
 
 function App() {
-  const { background, openSites } = useSettings()
+  const { background } = useSettings()
   const [section, setSection] = useState('home')
   const [site, setSite] = useState<string | null>(null)
 
   const select = (id: string) => {
     setSection(id)
     setSite(null)
-  }
-
-  const openSite = (url: string) => {
-    if (openSites === 'tab') window.open(url, '_blank', 'noopener')
-    else setSite(url)
   }
 
   return (
@@ -37,7 +32,7 @@ function App() {
       <div className="app__tint" />
       <div className="app__dim" />
 
-      {section === 'settings' ? <Settings /> : <Home onOpen={setSection} onNavigate={openSite} />}
+      {section === 'settings' ? <Settings /> : <Home onOpen={setSection} onNavigate={setSite} />}
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
     </div>

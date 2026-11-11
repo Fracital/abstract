@@ -16,6 +16,8 @@ dist-ssr
 public/scram
 public/baremux
 public/libcurl
+public/stomp
+public/epoxy
 
 # Editor directories and files
 .vscode/*

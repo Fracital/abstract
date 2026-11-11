@@ -2,15 +2,11 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
-function scramjet(): Plugin {
-  let publicDir = ''
+function proxies(): Plugin {
   return {
-    name: 'scramjet',
+    name: 'proxies',
     configResolved(config) {
-      publicDir = config.publicDir
-    },
-    buildStart() {
-      copyProxyAssets(publicDir)
+      copyProxyAssets(config.publicDir)
     },
     configureServer(server) {
       server.httpServer?.on('upgrade', handleWispUpgrade)
@@ -22,7 +18,7 @@ function scramjet(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), scramjet()],
+  plugins: [react(), proxies()],
   build: {
     rolldownOptions: {
       input: { main: 'index.html', background: 'background.html' },
