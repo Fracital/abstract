@@ -1,23 +1,27 @@
-import MoltenMetal from './comps/MoltenMetal'
+import { useState } from 'react'
+import LiquidChrome from './comps/backgrounds/LiquidChrome'
+import Home from './comps/home'
 import Sidebar from './comps/sidebar'
 import './App.css'
 
 function App() {
+  const [section, setSection] = useState('home')
+
   return (
     <div className="app">
-      <Sidebar />
+      <Sidebar active={section} onSelect={setSection} />
 
-      <MoltenMetal
-        colors={['#2b2f33', '#5c6368', '#9aa0a6']}
-        coreColor="#d4d8dc"
-        backgroundColor="#09090a"
-        brightness={1.15}
-        swirl={1.1}
+      <LiquidChrome
+        color="#9aa0a6"
+        speed={0.12}
+        amplitude={0.25}
+        roughness={0.6}
+        exposure={0.6}
+        tilt={0.5}
+        rippleStrength={0.6}
       />
 
-      <div className="overlay">
-        <h1>abstract</h1>
-      </div>
+      <Home onOpen={setSection} />
     </div>
   )
 }

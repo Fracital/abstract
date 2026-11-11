@@ -6,8 +6,8 @@
   --text: #e6e8ea;
   --text-muted: #9aa0a6;
 
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial,
-    sans-serif;
+  font-family: 'Lexend', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica,
+    Arial, sans-serif;
   line-height: 1.5;
   color-scheme: dark;
 }
