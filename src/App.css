@@ -6,33 +6,22 @@
   background: var(--bg);
 }
 
-/* Molten metal fills the viewport as a background */
-.app > .molten-metal-container {
+/* Liquid chrome fills the viewport as a background, dimmed to stay easy on the eyes */
+.app > .liquid-chrome {
   position: fixed;
   inset: 0;
   z-index: 0;
+  opacity: 0.8;
 }
 
-/* Foreground content centered over the background */
-.overlay {
+/* Soft vignette over the background, plus a darker band behind the sidebar so its icons stay readable */
+.app::after {
+  content: '';
   position: fixed;
   inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
+  z-index: 0;
   pointer-events: none;
-  padding: 24px;
-}
-
-.overlay h1 {
-  margin: 0;
-  font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: clamp(56px, 13vw, 150px);
-  font-weight: 700;
-  letter-spacing: -3px;
-  text-transform: lowercase;
-  color: #f4f5f6;
-  text-shadow: 0 2px 40px rgba(0, 0, 0, 0.85);
+  background:
+    linear-gradient(to right, rgba(9, 9, 10, 0.65), transparent 140px),
+    radial-gradient(ellipse at center, transparent 35%, rgba(9, 9, 10, 0.6) 100%);
 }

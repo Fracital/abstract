@@ -1,0 +1,91 @@
+.home {
+  /* Search and bookmarks share one column width so their edges line up */
+  --column-width: 560px;
+
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-height: 100vh;
+  /* Equal side padding keeps the column centered on the page, clear of the 60px sidebar */
+  padding: 40px 76px;
+}
+
+/* Logo + name */
+.home__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* logo.png is 16x16 pixel art at 10x; 96px keeps each pixel a clean 6px.
+   Its art sits half a pixel right of center, so nudge it back. */
+.home__logo {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+  translate: -3.125% 0;
+  filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.8));
+}
+
+.home__title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  line-height: 1;
+  color: #f4f5f6;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85);
+}
+
+/* Search */
+.home__search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(var(--column-width), 100%);
+  height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: rgba(18, 18, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #7d8287;
+  transition: border-color 0.16s ease;
+}
+
+.home__search:focus-within {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.home__search-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.home__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.home__search input::placeholder {
+  color: #6b7075;
+}
+
+@media (max-width: 600px) {
+  .home {
+    padding: 32px 16px 32px 72px;
+  }
+}
