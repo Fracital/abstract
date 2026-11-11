@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BACKGROUNDS, backgroundName } from '../backgrounds'
+import { DEFAULT_WISP_URL } from '../proxy'
 import {
   clearAllData,
   DIM_LEVELS,
   FONTS,
-  OPEN_SITES,
+  isWispUrl,
+  PROXIES,
   SEARCH_ENGINES,
   THEMES,
   updateSettings,
   useSettings,
   type Settings as SettingsValues,
 } from '../settings-store'
-import { CheckIcon, ChevronDownIcon, SearchIcon } from './icons'
+import { CheckIcon, ChevronDownIcon, LinkIcon, SearchIcon } from './icons'
 import './settings.css'
 
 const CREDITS = [
@@ -191,6 +193,49 @@ function BackgroundPicker({ value }: { value: string }) {
   )
 }
 
+function WispServerField({ value }: { value: string }) {
+  const [draft, setDraft] = useState(value)
+  const [error, setError] = useState('')
+
+  const save = () => {
+    const url = draft.trim()
+    if (url && !isWispUrl(url)) {
+      setError('Use a ws:// or wss:// address')
+      return
+    }
+    setError('')
+    setDraft(url)
+    if (url !== value) updateSettings({ wispServer: url })
+  }
+
+  return (
+    <div className="wisp">
+      <label className="field wisp__field">
+        <LinkIcon className="field__icon" />
+        <input
+          className="field__input"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+          }}
+          placeholder={DEFAULT_WISP_URL}
+          aria-label="Wisp server"
+          aria-invalid={error !== ''}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
+      {error && (
+        <p className="wisp__error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function ClearDataButton() {
   const [armed, setArmed] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -294,16 +339,19 @@ function Settings() {
               onChange={(searchEngine) => updateSettings({ searchEngine })}
             />
           </Row>
-          <Row
-            title="Open sites"
-            subtext="Where searches and bookmarks open. A new tab skips the proxy, so blocked sites stay blocked."
-          >
+          <Row title="Proxy" subtext="The engine that loads sites. New tabs use the one picked here.">
             <Select
-              label="Open sites"
-              value={settings.openSites}
-              options={optionsOf(OPEN_SITES)}
-              onChange={(openSites) => updateSettings({ openSites })}
+              label="Proxy"
+              value={settings.proxy}
+              options={optionsOf(PROXIES)}
+              onChange={(proxy) => updateSettings({ proxy })}
             />
+          </Row>
+          <Row
+            title="Wisp server"
+            subtext="Relays the proxy's traffic. Leave empty to use this site's own server."
+          >
+            <WispServerField value={settings.wispServer} />
           </Row>
         </section>
 

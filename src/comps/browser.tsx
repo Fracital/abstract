@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import type { ScramjetController, ScramjetFrame } from '@mercuryworkshop/scramjet'
-import { searchUrl, startProxy } from '../proxy'
+import { searchUrl, startProxy, type ProxyEngine, type ProxyFrame } from '../proxy'
 import {
   BackIcon,
   CloseIcon,
@@ -33,9 +32,9 @@ const hostOf = (url: string) => {
   }
 }
 
-function faviconFor(scramjet: ScramjetController, url: string) {
+async function faviconFor(engine: ProxyEngine, url: string) {
   try {
-    return scramjet.encodeUrl(new URL('/favicon.ico', url).href)
+    return await engine.route(new URL('/favicon.ico', url).href)
   } catch {
     return null
   }
@@ -44,7 +43,7 @@ function faviconFor(scramjet: ScramjetController, url: string) {
 type TabViewProps = {
   tab: Tab
   active: boolean
-  frames: RefObject<Map<number, ScramjetFrame>>
+  frames: RefObject<Map<number, ProxyFrame>>
   onChange: ChangeTab
   onError: (reason: unknown) => void
 }
@@ -58,16 +57,15 @@ function TabView({ tab, active, frames, onChange, onError }: TabViewProps) {
     const holder = holderRef.current
     const tabFrames = frames.current
     let cancelled = false
-    startProxy().then((scramjet) => {
+    startProxy().then((engine) => {
       if (cancelled || !holder) return
-      const frame = scramjet.createFrame()
-      const iframe = frame.frame
+      const frame = engine.createFrame((url) => {
+        onChange(id, { url })
+        faviconFor(engine, url).then((favicon) => onChange(id, { favicon }))
+      })
+      const iframe = frame.iframe
       iframe.className = 'browser__frame'
       iframe.title = 'site'
-      frame.addEventListener('urlchange', (event) =>
-        onChange(id, { url: event.url, favicon: faviconFor(scramjet, event.url) }),
-      )
-      frame.addEventListener('navigate', () => onChange(id, { loading: true }))
       iframe.addEventListener('load', () => {
         try {
           const page = iframe.contentWindow
@@ -143,7 +141,7 @@ type BrowserProps = {
 
 function Browser({ url, onClose }: BrowserProps) {
   const nextId = useRef(2)
-  const frames = useRef(new Map<number, ScramjetFrame>())
+  const frames = useRef(new Map<number, ProxyFrame>())
   const viewRef = useRef<HTMLDivElement>(null)
   const addressRef = useRef<HTMLInputElement>(null)
   const [tabs, setTabs] = useState<Tab[]>([
@@ -203,7 +201,7 @@ function Browser({ url, onClose }: BrowserProps) {
     if (active.loading) {
       changeTab(active.id, { loading: false })
       try {
-        frame()?.frame.contentWindow?.stop()
+        frame()?.iframe.contentWindow?.stop()
       } catch {
         return
       }

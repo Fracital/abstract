@@ -34,9 +34,17 @@ export const SEARCH_ENGINES = {
   brave: { name: 'Brave', url: 'https://search.brave.com/search?q=' },
 }
 
-export const OPEN_SITES = {
-  proxy: { name: 'Through the proxy' },
-  tab: { name: 'In a new browser tab' },
+export const PROXIES = {
+  scramjet: { name: 'Scramjet' },
+  powermouse: { name: 'PowerMouse' },
+}
+
+export const isWispUrl = (value: string) => {
+  try {
+    return /^wss?:$/.test(new URL(value).protocol)
+  } catch {
+    return false
+  }
 }
 
 export type Settings = {
@@ -49,7 +57,8 @@ export type Settings = {
   quotes: boolean
   showBookmarks: boolean
   searchEngine: keyof typeof SEARCH_ENGINES
-  openSites: keyof typeof OPEN_SITES
+  proxy: keyof typeof PROXIES
+  wispServer: string
 }
 
 const STORAGE_KEY = 'abstract:settings'
@@ -63,7 +72,8 @@ const DEFAULTS: Settings = {
   quotes: true,
   showBookmarks: true,
   searchEngine: 'google',
-  openSites: 'proxy',
+  proxy: 'scramjet',
+  wispServer: '',
 }
 
 const oneOf = (options: object) => (value: unknown) => typeof value === 'string' && value in options
@@ -79,7 +89,8 @@ const VALID: { [K in keyof Settings]: (value: unknown) => boolean } = {
   quotes: isBoolean,
   showBookmarks: isBoolean,
   searchEngine: oneOf(SEARCH_ENGINES),
-  openSites: oneOf(OPEN_SITES),
+  proxy: oneOf(PROXIES),
+  wispServer: (value) => value === '' || (typeof value === 'string' && isWispUrl(value)),
 }
 
 function load(): Settings {
@@ -118,14 +129,14 @@ export function updateSettings(change: Partial<Settings>) {
   listeners.forEach((listener) => listener())
 }
 
-function subscribe(listener: () => void) {
+export function onSettingsChange(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
   }
 }
 
-export const useSettings = () => useSyncExternalStore(subscribe, getSettings)
+export const useSettings = () => useSyncExternalStore(onSettingsChange, getSettings)
 
 export async function clearAllData() {
   try {

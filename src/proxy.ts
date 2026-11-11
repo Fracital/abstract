@@ -1,11 +1,25 @@
 import { BareMuxConnection } from '@mercuryworkshop/bare-mux'
-import type { ScramjetController } from '@mercuryworkshop/scramjet'
-import { getSettings, SEARCH_ENGINES } from './settings-store'
+import type { UrlChangeEvent } from '@mercuryworkshop/scramjet'
+import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './settings-store'
 
-const TRANSPORT = '/libcurl/index.mjs'
-const WISP_URL: string =
+export const DEFAULT_WISP_URL: string =
   import.meta.env.VITE_WISP_URL ||
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
+
+const wispUrl = () => getSettings().wispServer || DEFAULT_WISP_URL
+
+export type ProxyFrame = {
+  iframe: HTMLIFrameElement
+  go: (url: string) => void
+  back: () => void
+  forward: () => void
+  reload: () => void
+}
+
+export type ProxyEngine = {
+  route: (url: string) => Promise<string>
+  createFrame: (onUrl: (url: string) => void) => ProxyFrame
+}
 
 export function searchUrl(query: string) {
   if (/^https?:\/\//i.test(query)) return query
@@ -23,10 +37,23 @@ function loadScript(src: string) {
   })
 }
 
-async function start() {
+function requireServiceWorker() {
   if (!('serviceWorker' in navigator)) {
     throw new Error('the proxy only runs over https (or on localhost)')
   }
+}
+
+function whenWispChanges(apply: (url: string) => void) {
+  let current = wispUrl()
+  onSettingsChange(() => {
+    if (wispUrl() === current) return
+    current = wispUrl()
+    apply(current)
+  })
+}
+
+async function startScramjet(): Promise<ProxyEngine> {
+  requireServiceWorker()
   await navigator.serviceWorker.register('/sw.js')
   await navigator.serviceWorker.ready
   await loadScript('/scram/scramjet.all.js')
@@ -40,16 +67,75 @@ async function start() {
     },
   })
   await scramjet.init()
-  await new BareMuxConnection('/baremux/worker.js').setTransport(TRANSPORT, [{ websocket: WISP_URL }])
-  return scramjet
+
+  const connection = new BareMuxConnection('/baremux/worker.js')
+  const connectWisp = (wisp: string) =>
+    connection.setTransport('/libcurl/index.mjs', [{ websocket: wisp }])
+  await connectWisp(wispUrl())
+  whenWispChanges((wisp) => connectWisp(wisp).catch(console.error))
+
+  return {
+    route: async (url) => scramjet.encodeUrl(url),
+    createFrame(onUrl) {
+      const frame = scramjet.createFrame()
+      frame.addEventListener('urlchange', (event: UrlChangeEvent) => onUrl(event.url))
+      return {
+        iframe: frame.frame,
+        go: (url) => frame.go(url),
+        back: () => frame.back(),
+        forward: () => frame.forward(),
+        reload: () => frame.reload(),
+      }
+    },
+  }
 }
 
-let starting: Promise<ScramjetController> | null = null
+async function startPowerMouse(): Promise<ProxyEngine> {
+  requireServiceWorker()
+  const { StompController } = await import('@sysce/stomp')
+  const registration = await StompController.register('/stomp/')
+
+  const transport = (wisp: string) => ({ module: '/epoxy/index.mjs', options: [{ wisp }] })
+  const controller = new StompController({
+    serviceworker: registration,
+    transport: transport(wispUrl()),
+    directory: '/stomp/',
+    codec: 'xor',
+  })
+  await controller.wait()
+  whenWispChanges((wisp) => controller.setTransport(transport(wisp)).catch(console.error))
+
+  return {
+    route: (url) => controller.route(url),
+    createFrame(onUrl) {
+      const frame = controller.createFrame()
+      frame.addEventListener('navigate', (event) => {
+        const { info } = (event as CustomEvent<{ info: { url: string } }>).detail
+        onUrl(info.url)
+      })
+      return {
+        iframe: frame.element,
+        go: (url) => void frame.go(url).catch(console.error),
+        back: () => void frame.back().catch(console.error),
+        forward: () => void frame.forward().catch(console.error),
+        reload: () => void frame.reload().catch(console.error),
+      }
+    },
+  }
+}
+
+const STARTERS: Record<Settings['proxy'], () => Promise<ProxyEngine>> = {
+  scramjet: startScramjet,
+  powermouse: startPowerMouse,
+}
+
+const engines: Partial<Record<Settings['proxy'], Promise<ProxyEngine>>> = {}
 
 export function startProxy() {
-  starting ??= start().catch((error: unknown) => {
-    starting = null
+  const name = getSettings().proxy
+  engines[name] ??= STARTERS[name]().catch((error: unknown) => {
+    delete engines[name]
     throw error
   })
-  return starting
+  return engines[name]
 }
