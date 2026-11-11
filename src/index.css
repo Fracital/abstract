@@ -1,11 +1,3 @@
-@font-face {
-  font-family: 'Ndot';
-  src: url('/fonts/Ndot57-Regular.otf') format('opentype');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
   /* Dark gray theme */
   --bg: #09090a;
