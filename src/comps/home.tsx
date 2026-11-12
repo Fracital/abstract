@@ -32,7 +32,12 @@ const QUOTES = [
   'this is an eighth quote',
   'this is a ninth quote',
   'this is a tenth quote',
-  'claude is my slave.'
+  'claude is my slave.',
+  '5800 belmont ave, texas, 75001',
+  'arnay kumar approved',
+  'nanda kumar approved',
+  'cody fazil approved',
+  'I LOVE THIS SITE - FAIZ'
 ]
 
 type HomeProps = {
