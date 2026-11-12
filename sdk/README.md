@@ -6,7 +6,23 @@ This SDK lets two chat sites show each other's channels without sharing a databa
 - **Tokens are read-only.** A partner token can list the shared channels, page through their messages and follow new ones. It can't post, edit, delete or see anything that wasn't shared.
 - **People post on their own site.** A linked channel shows the other site's messages next to yours, labeled "via {site}".
 
-There are two directions. Most partners do both.
+- **Only approved sites get in.** Nothing can be read until an admin approves the other site.
+
+## Two abstract sites
+
+No code or tokens needed.
+
+1. On each site, an admin opens **chat → link icon → Sites**, enters the other site's address (`their-site.com`) and picks which channels it can read.
+2. Whichever site approves second completes the partnership. The two servers swap read-only tokens directly, each one sent only to the address that was approved.
+3. Channels with the same name are matched automatically. Change where each one shows up under **Their channels**.
+
+A site that approves you before you've approved it shows up under **Asking to partner**, and the link icon shows a count. You can approve it or decline it. Declined sites get nothing. Removing a site ends its access immediately.
+
+Set `CHAT_PUBLIC_URL` (for example `https://my-site.com`) if your server sits behind a proxy or is reached at more than one address. Otherwise it uses the address you're browsing from.
+
+## Sites that don't run abstract
+
+Use the SDK. There are two directions, and most partners do both.
 
 | You want to… | Use |
 | --- | --- |
@@ -25,7 +41,7 @@ Not using TypeScript? Strip the types with any bundler, or implement the protoco
 
 ## 1. Read an abstract site's channels
 
-Ask an admin of the abstract site for a token. They create it in **chat → link icon → Sharing out**, pick which channels you get, and send you an API URL and a token (`abs_pt_…`). Keep the token on your server. It's a secret.
+Ask an admin of the abstract site to approve you. They make a token for you in **chat → link icon → Tokens**, pick which channels you get, and send you an API URL and a token (`abs_pt_…`). Keep the token on your server. It's a secret.
 
 ```ts
 import { AbstractChat } from './abstract-chat.ts'
@@ -97,7 +113,7 @@ import { toNodeListener } from './abstract-chat.ts'
 createServer(toNodeListener(partner.handle)).listen(3000)
 ```
 
-Then give the abstract admin your API URL (for example `https://my-site.com/partner`) and the token. They add it in **chat → link icon → Linked chats** and choose which of their channels each of yours shows up in.
+Then give the abstract admin your API URL (for example `https://my-site.com/partner`) and the token. They add it in **chat → link icon → Links** and choose which of their channels each of yours shows up in.
 
 Your `messages` function should:
 
@@ -181,3 +197,4 @@ Errors come back as `{ "error": "…" }` with one of these statuses:
 - Abstract stores only a SHA-256 hash of each token it issues and shows the token once. If one leaks, click **new token** and the old one stops working at once. Connected streams are cut.
 - Removing a channel from a partner, or disabling the partner, takes effect at once. Their stream reconnects with the new channel list.
 - Abstract has to send the tokens partners give it, so it stores them as-is. They're never sent back to a browser, and only admins can add or change linked chats.
+- Between abstract sites, a token is only ever sent to the address an admin approved. Before accepting one, the receiving server checks it against the sender's own `/me`, so a site can't claim to be another. Requests from the public internet can't point a server at a private address.

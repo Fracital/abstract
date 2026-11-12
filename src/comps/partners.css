@@ -98,6 +98,49 @@
   color: #9ba0a5;
 }
 
+.partners_section {
+  margin: 6px 0 -2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #7d8287;
+}
+
+.partners-form_label {
+  margin: 2px 0 -4px;
+  font-size: 11.5px;
+  color: #7d8287;
+}
+
+.partners-item.partners-item--request {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.partners-item_actions .partners-button {
+  align-self: center;
+}
+
+.partners-tab_count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  font-size: 11px;
+  color: var(--accent-contrast);
+  vertical-align: 1px;
+}
+
+.partners-map_hint strong {
+  color: #c4c8cc;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .partners_empty {
   margin: 4px 0 0;
   font-size: 12.5px;
@@ -380,6 +423,7 @@
 .partners-item_actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 16px;
 }
 
