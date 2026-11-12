@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiChat, type AiConfig } from './server/ai.ts'
 import { createChat } from './server/chat.ts'
+import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
@@ -55,8 +56,11 @@ function chatServer(file: string, owners: string[]): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['NAVY_', 'CHAT_'])
+  const env = loadEnv(mode, process.cwd(), ['NAVY_', 'CHAT_', 'MUSIC_'])
+  const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
   return {
+    server: { proxy: music },
+    preview: { proxy: music },
     plugins: [
       react(),
       proxies(),

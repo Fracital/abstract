@@ -42,11 +42,6 @@ export type ChatRoom = {
   last: ChatMessage | null
 }
 
-export const REACTIONS = [
-  '👍', '👎', '❤️', '😂', '🤣', '😭', '😮', '😢', '😡', '🔥', '💀', '👀', '🙏', '💯', '🎉',
-  '✅', '❌', '🤔', '😎', '🥺', '🤯', '🫡', '👏', '🗿', '💔', '⭐', '😍', '🤡', '😈', '💩',
-]
-
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '💀']
 
 export const TIMEOUTS = [
@@ -56,11 +51,11 @@ export const TIMEOUTS = [
   { minutes: 10_080, label: '1 week' },
 ]
 
-export const emojiUrl = (emoji: string) =>
-  `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/${[...emoji]
-    .map((char) => char.codePointAt(0)?.toString(16) ?? '')
-    .filter((code) => code && code !== 'fe0f')
-    .join('-')}.svg`
+export const emojiUrl = (emoji: string) => {
+  const text = emoji.includes('‍') ? emoji : emoji.replace(/️/g, '')
+  const code = [...text].map((char) => char.codePointAt(0)?.toString(16) ?? '').join('-')
+  return `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/${code}.svg`
+}
 
 export type ChatPage = { messages: ChatMessage[]; more: boolean }
 

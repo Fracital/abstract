@@ -259,6 +259,115 @@ export const CodeIcon = ({ className }: IconProps) => (
   </Icon>
 )
 
+export const PlayIcon = ({ className }: IconProps) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M7 4.6v14.8a1 1 0 0 0 1.52.85l12.03-7.4a1 1 0 0 0 0-1.7L8.52 3.75A1 1 0 0 0 7 4.6z" />
+  </svg>
+)
+
+export const PauseIcon = ({ className }: IconProps) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <rect x="6" y="4" width="4.2" height="16" rx="1.2" />
+    <rect x="13.8" y="4" width="4.2" height="16" rx="1.2" />
+  </svg>
+)
+
+export const SkipBackIcon = ({ className }: IconProps) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M19 5.2v13.6a1 1 0 0 1-1.55.83L8.6 13.66a2 2 0 0 1 0-3.32l8.85-5.97A1 1 0 0 1 19 5.2z" />
+    <rect x="4.5" y="4.5" width="2.4" height="15" rx="1.2" />
+  </svg>
+)
+
+export const SkipForwardIcon = ({ className }: IconProps) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M5 5.2v13.6a1 1 0 0 0 1.55.83l8.85-5.97a2 2 0 0 0 0-3.32L6.55 4.37A1 1 0 0 0 5 5.2z" />
+    <rect x="17.1" y="4.5" width="2.4" height="15" rx="1.2" />
+  </svg>
+)
+
+export const RepeatIcon = ({ className, one }: IconProps & { one?: boolean }) => (
+  <Icon className={className}>
+    <path d="m17 2 4 4-4 4" />
+    <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+    <path d="m7 22-4-4 4-4" />
+    <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    {one && <path d="M11 10h1v4" />}
+  </Icon>
+)
+
+export const VolumeIcon = ({ className, muted }: IconProps & { muted?: boolean }) => (
+  <Icon className={className}>
+    <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+    {muted ? (
+      <>
+        <path d="m22 9-6 6" />
+        <path d="m16 9 6 6" />
+      </>
+    ) : (
+      <>
+        <path d="M16 9a5 5 0 0 1 0 6" />
+        <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
+      </>
+    )}
+  </Icon>
+)
+
+export const HeartIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+  </Icon>
+)
+
+export const QueueIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M21 15V6" />
+    <path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
+    <path d="M12 12H3" />
+    <path d="M16 6H3" />
+    <path d="M12 18H3" />
+  </Icon>
+)
+
+export const LibraryIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m16 6 4 14" />
+    <path d="M12 6v14" />
+    <path d="M8 8v12" />
+    <path d="M4 4v16" />
+  </Icon>
+)
+
+export const ChevronLeftIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m15 18-6-6 6-6" />
+  </Icon>
+)
+
+export const LyricsIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12" />
+    <path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2-2.072-.356-2.775-3.369-1.5-4.5" />
+    <circle cx="16" cy="7" r="5" />
+  </Icon>
+)
+
+export const MinimizeIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+  </Icon>
+)
+
+export const ClockIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 6v6l4 2" />
+  </Icon>
+)
+
 export const SmileIcon = ({ className }: IconProps) => (
   <Icon className={className}>
     <circle cx="12" cy="12" r="10" />

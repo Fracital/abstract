@@ -4,6 +4,7 @@ import Browser from './comps/browser'
 import Chat from './comps/chat'
 import Games from './comps/games'
 import Home from './comps/home'
+import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
 import Settings from './comps/settings'
@@ -50,11 +51,13 @@ function App() {
       {section === 'ai' && <Ai onNavigate={setSite} />}
       {section === 'chat' && <Chat onNavigate={setSite} onOpenProfile={() => setSection('profile')} />}
       {section === 'profile' && <Profile />}
-      {!['settings', 'games', 'ai', 'chat', 'profile'].includes(section) && (
+      {section === 'music' && <Music />}
+      {!['settings', 'games', 'ai', 'chat', 'profile', 'music'].includes(section) && (
         <Home onOpen={setSection} onNavigate={setSite} />
       )}
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
+      {section !== 'music' && <MiniPlayer onOpen={() => select('music')} />}
       <Pet />
     </div>
   )
