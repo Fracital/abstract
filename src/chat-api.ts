@@ -1,0 +1,120 @@
+export type ChatRole = 'owner' | 'admin' | 'mod' | 'member'
+
+export const RANK: Record<ChatRole, number> = { member: 0, mod: 1, admin: 2, owner: 3 }
+
+export type ChatUser = { id: number; name: string; display: string | null; avatar: string | null; role: ChatRole }
+
+export type ChatProfile = ChatUser & {
+  bio: string
+  banner: string | null
+  joined: number
+  mutedUntil: number
+  banned: boolean
+}
+
+export type ChatSession = { profile: ChatProfile; recovery: boolean }
+
+export type ChatReaction = { emoji: string; users: number[] }
+
+export type ChatReply = { id: number; author: Pick<ChatUser, 'id' | 'name' | 'display'>; body: string }
+
+export type ChatMessage = {
+  id: number
+  room: number
+  author: ChatUser
+  body: string
+  created: number
+  edited: number | null
+  everyone: boolean
+  reply: ChatReply | null
+  reactions: ChatReaction[]
+}
+
+export type ChatRoom = {
+  id: number
+  kind: 'room' | 'dm'
+  name: string
+  topic: string
+  category: string
+  locked: boolean
+  with: ChatUser | null
+  unread: number
+  last: ChatMessage | null
+}
+
+export const REACTIONS = [
+  '👍', '👎', '❤️', '😂', '🤣', '😭', '😮', '😢', '😡', '🔥', '💀', '👀', '🙏', '💯', '🎉',
+  '✅', '❌', '🤔', '😎', '🥺', '🤯', '🫡', '👏', '🗿', '💔', '⭐', '😍', '🤡', '😈', '💩',
+]
+
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '💀']
+
+export const TIMEOUTS = [
+  { minutes: 5, label: '5 min' },
+  { minutes: 60, label: '1 hour' },
+  { minutes: 1440, label: '1 day' },
+  { minutes: 10_080, label: '1 week' },
+]
+
+export const emojiUrl = (emoji: string) =>
+  `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/${[...emoji]
+    .map((char) => char.codePointAt(0)?.toString(16) ?? '')
+    .filter((code) => code && code !== 'fe0f')
+    .join('-')}.svg`
+
+export type ChatPage = { messages: ChatMessage[]; more: boolean }
+
+export type ProfileChanges = { name?: string; display?: string; bio?: string; banner?: string | null }
+
+export const MAX_AVATAR = 2 * 1024 * 1024
+
+async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  const binary = body instanceof Blob
+  const response = await fetch(`/api/chat/${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: body === undefined ? undefined : { 'content-type': binary ? body.type : 'application/json' },
+    body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(data?.error ?? `the chat server answered ${response.status}`)
+  return data as T
+}
+
+export const chatApi = {
+  me: () => call<{ profile: ChatProfile | null; recovery: boolean }>('me'),
+  register: (name: string, password: string) => call<ChatSession>('register', { name, password }),
+  login: (name: string, password: string) => call<ChatSession>('login', { name, password }),
+  recover: (name: string, code: string, password: string) => call<ChatSession>('recover', { name, code, password }),
+  logout: () => call<{ ok: true }>('logout', {}),
+  updateProfile: (changes: ProfileChanges) => call<ChatSession>('me', changes),
+  uploadAvatar: (file: File) => call<ChatSession>('me/avatar', file),
+  removeAvatar: () => call<ChatSession>('me/avatar', undefined, 'DELETE'),
+  changePassword: (current: string, next: string) => call<{ ok: true }>('me/password', { current, next }),
+  recoveryCode: () => call<{ code: string }>('me/recovery', {}),
+  profile: (id: number) => call<{ profile: ChatProfile }>(`users/${id}`),
+  rooms: () => call<{ rooms: ChatRoom[] }>('rooms'),
+  messages: (room: number, before?: number) =>
+    call<ChatPage>(`rooms/${room}/messages${before ? `?before=${before}` : ''}`),
+  send: (room: number, body: string, reply?: number) =>
+    call<{ message: ChatMessage }>(`rooms/${room}/messages`, { body, reply }),
+  edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
+  react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),
+  setRole: (id: number, role: ChatRole) => call<ChatSession>(`users/${id}/role`, { role }),
+  timeout: (id: number, minutes: number) => call<ChatSession>(`users/${id}/timeout`, { minutes }),
+  ban: (id: number, banned: boolean) => call<ChatSession>(`users/${id}/ban`, { banned }),
+  read: (room: number, id: number) => call<{ ok: true }>(`rooms/${room}/read`, { id }),
+  typing: (room: number) => call<{ ok: true }>(`rooms/${room}/typing`, {}),
+  remove: (id: number) => call<{ ok: true }>(`messages/${id}`, undefined, 'DELETE'),
+  users: (query: string) => call<{ users: ChatUser[] }>(`users?q=${encodeURIComponent(query)}`),
+  openDm: (name: string) => call<{ room: ChatRoom }>('dms', { name }),
+}
+
+export const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason))
+
+export const displayName = (user: Pick<ChatUser, 'name' | 'display'>) => user.display || user.name
+
+export const hueOf = (name: string) =>
+  [...name.toLowerCase()].reduce((total, char) => (total * 31 + char.charCodeAt(0)) % 360, 7)
+
+export const bannerOf = (profile: Pick<ChatProfile, 'name' | 'banner'>) =>
+  profile.banner ?? `hsl(${hueOf(profile.name)} 38% 32%)`

@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Chat database
+data
+
 # Scramjet files copied from node_modules on dev/build
 public/scram
 public/baremux

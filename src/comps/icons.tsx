@@ -259,6 +259,53 @@ export const CodeIcon = ({ className }: IconProps) => (
   </Icon>
 )
 
+export const SmileIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+    <path d="M9 9h.01" />
+    <path d="M15 9h.01" />
+  </Icon>
+)
+
+export const ReplyIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m9 17-5-5 5-5" />
+    <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+  </Icon>
+)
+
+export const LockIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </Icon>
+)
+
+export const UserIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <circle cx="12" cy="8" r="5" />
+    <path d="M20 21a8 8 0 0 0-16 0" />
+  </Icon>
+)
+
+export const HashIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M4 9h16" />
+    <path d="M4 15h16" />
+    <path d="M10 3 8 21" />
+    <path d="M16 3l-2 18" />
+  </Icon>
+)
+
+export const LogOutIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="m16 17 5-5-5-5" />
+    <path d="M21 12H9" />
+    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+  </Icon>
+)
+
 export const DiscordIcon = ({ className }: IconProps) => (
   <Brand
     className={className}

@@ -60,6 +60,7 @@ export type Settings = {
   searchEngine: keyof typeof SEARCH_ENGINES
   proxy: keyof typeof PROXIES
   wispServer: string
+  cursorCat: boolean
 }
 
 const STORAGE_KEY = 'abstract:settings'
@@ -76,6 +77,7 @@ const DEFAULTS: Settings = {
   searchEngine: 'google',
   proxy: 'scramjet',
   wispServer: '',
+  cursorCat: true,
 }
 
 const oneOf = (options: object) => (value: unknown) => typeof value === 'string' && value in options
@@ -94,6 +96,7 @@ const VALID: { [K in keyof Settings]: (value: unknown) => boolean } = {
   searchEngine: oneOf(SEARCH_ENGINES),
   proxy: oneOf(PROXIES),
   wispServer: (value) => value === '' || (typeof value === 'string' && isWispUrl(value)),
+  cursorCat: isBoolean,
 }
 
 function load(): Settings {
@@ -108,12 +111,11 @@ function load(): Settings {
   return settings
 }
 
-function apply({ theme, font, dim, tintBackground, reduceMotion }: Settings) {
+function apply({ theme, font, dim, reduceMotion }: Settings) {
   const root = document.documentElement
   root.style.setProperty('--accent', THEMES[theme].color)
   root.style.setProperty('--font', FONTS[font].family)
   root.style.setProperty('--dim', String(DIM_LEVELS[dim].opacity))
-  root.style.setProperty('--tint', tintBackground && theme !== 'mono' ? '0.55' : '0')
   root.toggleAttribute('data-reduce-motion', reduceMotion)
 }
 
