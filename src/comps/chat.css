@@ -77,6 +77,17 @@
   color: #7d8287;
 }
 
+.chat-side_partners {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.chat-side_partners .chat-icon-button_icon {
+  width: 15px;
+  height: 15px;
+}
+
 .chat-find {
   position: relative;
 }
@@ -719,6 +730,35 @@
   margin-left: -2px;
 }
 
+.chat-msg_via {
+  margin-left: -2px;
+  padding: 1px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #9ba0a5;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.chat-msg_avatar--static {
+  cursor: default;
+}
+
+.chat-msg_avatar--static:hover {
+  transform: none;
+}
+
+.chat-msg--remote .chat-msg_author {
+  cursor: default;
+}
+
+.chat-msg--remote .chat-msg_reply {
+  cursor: default;
+}
+
 .chat-msg_edited {
   font-size: 11px;
   color: #6b7075;
@@ -815,6 +855,16 @@
 
 .chat-reaction:active {
   transform: scale(0.92);
+}
+
+.chat-reaction--static {
+  cursor: default;
+}
+
+.chat-reaction--static:hover,
+.chat-reaction--static:active {
+  border-color: rgba(255, 255, 255, 0.08);
+  transform: none;
 }
 
 .chat-reaction--mine {
