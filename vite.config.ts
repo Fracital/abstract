@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiChat, type AiConfig } from './server/ai.ts'
-import { createChat } from './server/chat.ts'
+import { createChat, type ChatOptions } from './server/chat.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
@@ -37,11 +37,11 @@ function aiRelay(config: AiConfig): Plugin {
   }
 }
 
-function chatServer(file: string, owners: string[]): Plugin {
+function chatServer(file: string, options: ChatOptions): Plugin {
   let handleChat: ReturnType<typeof createChat> | null = null
   const route: Connect.NextHandleFunction = (request, response, next) => {
     if (!request.url?.startsWith('/api/chat/')) return next()
-    handleChat ??= createChat(file, owners)
+    handleChat ??= createChat(file, options)
     void handleChat(request, response)
   }
   return {
@@ -65,7 +65,11 @@ export default defineConfig(({ mode }) => {
       react(),
       proxies(),
       aiRelay({ apiKey: env.NAVY_API_KEY, baseUrl: env.NAVY_BASE_URL }),
-      chatServer(resolve(env.CHAT_DB_PATH || 'data/chat.db'), (env.CHAT_OWNERS ?? '').split(',')),
+      chatServer(resolve(env.CHAT_DB_PATH || 'data/chat.db'), {
+        owners: (env.CHAT_OWNERS ?? '').split(','),
+        sdkDir: resolve('sdk'),
+        siteName: env.CHAT_SITE_NAME,
+      }),
     ],
     build: {
       rolldownOptions: {

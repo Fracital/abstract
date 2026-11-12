@@ -14,12 +14,13 @@ export type ChatProfile = ChatUser & {
 
 export type ChatSession = { profile: ChatProfile; recovery: boolean }
 
-export type ChatReaction = { emoji: string; users: number[] }
+export type ChatReaction = { emoji: string; users: number[]; count?: number }
 
 export type ChatReply = { id: number; author: Pick<ChatUser, 'id' | 'name' | 'display'>; body: string }
 
 export type ChatMessage = {
-  id: number
+  id: number | string
+  remote?: { link: number; name: string }
   room: number
   author: ChatUser
   body: string
@@ -59,6 +60,37 @@ export const emojiUrl = (emoji: string) => {
 
 export type ChatPage = { messages: ChatMessage[]; more: boolean }
 
+export type SharedPartner = {
+  id: number
+  slug: string
+  name: string
+  created: number
+  lastUsed: number | null
+  active: boolean
+  connected: number
+  channels: string[]
+}
+
+export type SharedChannel = { slug: string; name: string; readOnly: boolean }
+export type PartnerData = { partners: SharedPartner[]; channels: SharedChannel[] }
+export type NewToken = PartnerData & { token: string; slug: string }
+
+export type LinkedChat = {
+  id: number
+  name: string
+  url: string
+  created: number
+  active: boolean
+  status: 'connecting' | 'connected' | 'error' | 'off'
+  error: string
+  remoteName: string
+  remoteChannels: { slug: string; name: string; readOnly: boolean }[]
+  channels: { remote: string; local: string }[]
+}
+
+export type LinkData = { links: LinkedChat[]; localChannels: { slug: string; name: string }[] }
+export type LinkMapping = { remote: string; local: string }
+
 export type ProfileChanges = { name?: string; display?: string; bio?: string; banner?: string | null }
 
 export const MAX_AVATAR = 2 * 1024 * 1024
@@ -90,6 +122,18 @@ export const chatApi = {
   rooms: () => call<{ rooms: ChatRoom[] }>('rooms'),
   messages: (room: number, before?: number) =>
     call<ChatPage>(`rooms/${room}/messages${before ? `?before=${before}` : ''}`),
+  linked: (room: number) => call<{ messages: ChatMessage[] }>(`rooms/${room}/linked`),
+  partners: () => call<PartnerData>('partners'),
+  createPartner: (name: string, channels: string[]) => call<NewToken>('partners', { name, channels }),
+  updatePartner: (id: number, change: { name?: string; active?: boolean; channels?: string[] }) =>
+    call<PartnerData>(`partners/${id}`, change),
+  newPartnerToken: (id: number) => call<NewToken>(`partners/${id}/token`, {}),
+  links: () => call<LinkData>('links'),
+  createLink: (url: string, token: string, name?: string) =>
+    call<LinkData & { created: number }>('links', { url, token, name }),
+  updateLink: (id: number, change: { name?: string; token?: string; active?: boolean; channels?: LinkMapping[] }) =>
+    call<LinkData>(`links/${id}`, change),
+  removeLink: (id: number) => call<LinkData>(`links/${id}`, undefined, 'DELETE'),
   send: (room: number, body: string, reply?: number) =>
     call<{ message: ChatMessage }>(`rooms/${room}/messages`, { body, reply }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),

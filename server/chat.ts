@@ -1,12 +1,14 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
+import { AbstractChat, type ChatMessage as LinkMessage, type ChatChannel as LinkChannel } from '../sdk/abstract-chat.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
 type User = { id: number; name: string; display: string | null; avatar: string | null; role: Role }
+type Partner = { id: number; slug: string; name: string }
 type Account = User & { mutedUntil: number }
 type Profile = User & { bio: string; banner: string | null; joined: number; mutedUntil: number; banned: boolean }
 type Reaction = { emoji: string; users: number[] }
@@ -67,6 +69,8 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 const USER = 'u.id AS uid, u.name AS uname, u.display_name AS udisplay, u.role AS urole, a.updated AS uavatar'
 const AVATAR = 'LEFT JOIN avatars a ON a.user_id = u.id'
+const PARTNER_SLUG = /^[a-z0-9-]{2,24}$/
+const LINK_BUFFER = 100
 const MESSAGE = `
   SELECT m.id, m.room_id, m.body, m.created, m.edited, m.everyone, ${USER},
     r.id AS reply_id, r.body AS reply_body, ru.id AS reply_uid, ru.name AS reply_uname, ru.display_name AS reply_udisplay
@@ -127,6 +131,34 @@ const SCHEMA = `
     emoji TEXT NOT NULL,
     created INTEGER NOT NULL,
     PRIMARY KEY (message_id, user_id, emoji)
+  );
+  CREATE TABLE IF NOT EXISTS partners (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    last_used INTEGER,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS partner_rooms (
+    partner_id INTEGER NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    PRIMARY KEY (partner_id, room_id)
+  );
+  CREATE TABLE IF NOT EXISTS links (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    token TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS link_rooms (
+    link_id INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+    remote_channel TEXT NOT NULL,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    PRIMARY KEY (link_id, remote_channel)
   );
 `
 
@@ -270,7 +302,15 @@ function messageBody(value: unknown) {
   return body
 }
 
-export function createChat(file: string, owners: string[] = []) {
+const SDK_FILES: Record<string, string> = {
+  'abstract-chat.ts': 'text/plain; charset=utf-8',
+  'README.md': 'text/markdown; charset=utf-8',
+}
+
+export type ChatOptions = { owners?: string[]; sdkDir?: string; siteName?: string }
+
+export function createChat(file: string, { owners = [], sdkDir = '', siteName = 'abstract' }: ChatOptions = {}) {
+  const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec(SCHEMA)
@@ -313,6 +353,45 @@ export function createChat(file: string, owners: string[] = []) {
 
   const sql = {
     account: db.prepare('SELECT id, name, password, recovery, banned FROM users WHERE name = ?'),
+    partnerByToken: db.prepare('SELECT id, slug, name, last_used FROM partners WHERE token = ? AND active = 1'),
+    partnerById: db.prepare('SELECT id, slug, name, created, last_used, active FROM partners WHERE id = ?'),
+    partners: db.prepare('SELECT id, slug, name, created, last_used, active FROM partners ORDER BY created DESC'),
+    partnerSlugTaken: db.prepare('SELECT 1 FROM partners WHERE slug = ?'),
+    createPartner: db.prepare('INSERT INTO partners (slug, name, token, created) VALUES (?, ?, ?, ?)'),
+    updatePartner: db.prepare('UPDATE partners SET name = ?, active = ? WHERE id = ?'),
+    setPartnerToken: db.prepare('UPDATE partners SET token = ? WHERE id = ?'),
+    touchPartner: db.prepare('UPDATE partners SET last_used = ? WHERE id = ?'),
+    partnerChannels: db.prepare(`
+      SELECT r.id, r.slug, r.name, r.topic, r.category, r.locked FROM partner_rooms pr JOIN rooms r ON r.id = pr.room_id
+      WHERE pr.partner_id = ? ORDER BY r.position
+    `),
+    partnerChannel: db.prepare(`
+      SELECT r.id, r.kind, r.locked FROM partner_rooms pr JOIN rooms r ON r.id = pr.room_id
+      WHERE pr.partner_id = ? AND r.slug = ?
+    `),
+    allPartnerRooms: db.prepare('SELECT pr.partner_id, r.slug FROM partner_rooms pr JOIN rooms r ON r.id = pr.room_id'),
+    clearPartnerRooms: db.prepare('DELETE FROM partner_rooms WHERE partner_id = ?'),
+    addPartnerRoom: db.prepare(
+      "INSERT OR IGNORE INTO partner_rooms (partner_id, room_id) SELECT ?, id FROM rooms WHERE slug = ? AND kind = 'room'",
+    ),
+    roomPartners: db.prepare(`
+      SELECT pr.partner_id FROM partner_rooms pr JOIN partners pa ON pa.id = pr.partner_id
+      WHERE pr.room_id = ? AND pa.active = 1
+    `),
+    publicRooms: db.prepare("SELECT slug, name, locked FROM rooms WHERE kind = 'room' ORDER BY position"),
+    roomSlug: db.prepare('SELECT slug FROM rooms WHERE id = ?'),
+    links: db.prepare('SELECT id, name, url, token, created, active FROM links ORDER BY created DESC'),
+    linkById: db.prepare('SELECT id, name, url, token, created, active FROM links WHERE id = ?'),
+    createLink: db.prepare('INSERT INTO links (name, url, token, created) VALUES (?, ?, ?, ?)'),
+    updateLink: db.prepare('UPDATE links SET name = ?, token = ?, active = ? WHERE id = ?'),
+    deleteLink: db.prepare('DELETE FROM links WHERE id = ?'),
+    linkRooms: db.prepare(`
+      SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
+    `),
+    clearLinkRooms: db.prepare('DELETE FROM link_rooms WHERE link_id = ?'),
+    addLinkRoom: db.prepare(
+      "INSERT OR REPLACE INTO link_rooms (link_id, remote_channel, room_id) SELECT ?, ?, id FROM rooms WHERE slug = ? AND kind = 'room'",
+    ),
     accountById: db.prepare('SELECT id, password FROM users WHERE id = ?'),
     nameTaken: db.prepare('SELECT id FROM users WHERE name = ? AND id != ?'),
     createUser: db.prepare('INSERT INTO users (name, password, created, role) VALUES (?, ?, ?, ?)'),
@@ -364,6 +443,7 @@ export function createChat(file: string, owners: string[] = []) {
     roomBySlug: db.prepare('SELECT id FROM rooms WHERE slug = ?'),
     addMember: db.prepare('INSERT OR IGNORE INTO members (room_id, user_id) VALUES (?, ?)'),
     page: db.prepare(`${MESSAGE} WHERE m.room_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`),
+    pageAfter: db.prepare(`${MESSAGE} WHERE m.room_id = ? AND m.id > ? ORDER BY m.id ASC LIMIT ?`),
     message: db.prepare(`${MESSAGE} WHERE m.id = ?`),
     messageInRoom: db.prepare('SELECT id FROM messages WHERE id = ? AND room_id = ?'),
     createMessage: db.prepare(
@@ -502,10 +582,49 @@ export function createChat(file: string, owners: string[] = []) {
   const audienceOf = (room: { id: number; kind: string }) =>
     room.kind === 'room' ? 'everyone' : sql.roomMembers.all(room.id).map((row) => Number(row.user_id))
 
+  const partnerStreams = new Map<number, Set<ServerResponse>>()
+
+  const toPartnerMessage = (message: Message, channel: string): LinkMessage => ({
+    id: message.id,
+    channel,
+    author: { name: message.author.name, display: message.author.display, avatar: message.author.avatar },
+    body: message.body,
+    created: message.created,
+    edited: message.edited,
+    reply: message.reply
+      ? { name: message.reply.author.display ?? message.reply.author.name, body: message.reply.body }
+      : null,
+    reactions: message.reactions.map((reaction) => ({ emoji: reaction.emoji, count: reaction.users.length })),
+  })
+
+  const toPartners = (roomId: number, event: string, data: (channel: string) => unknown) => {
+    const partners = sql.roomPartners.all(roomId)
+    if (partners.length === 0) return
+    const payload = data(String(sql.roomSlug.get(roomId)?.slug))
+    for (const row of partners) {
+      for (const stream of partnerStreams.get(Number(row.partner_id)) ?? []) write(stream, event, payload)
+    }
+  }
+
+  const publish = (
+    room: { id: number; kind: string },
+    event: 'message' | 'edit' | 'delete' | 'react',
+    local: unknown,
+    remote: (channel: string) => unknown,
+  ) => {
+    emit(audienceOf(room), event, local)
+    if (room.kind === 'room') toPartners(room.id, event, remote)
+  }
+
+  const disconnectPartner = (partnerId: number) => {
+    for (const stream of partnerStreams.get(partnerId) ?? []) stream.end()
+    partnerStreams.delete(partnerId)
+  }
+
   const online = () => [...streams.keys()]
 
   const heartbeat = setInterval(() => {
-    for (const set of streams.values()) for (const stream of set) stream.write(': ping\n\n')
+    for (const set of [...streams.values(), ...partnerStreams.values()]) for (const stream of set) stream.write(': ping\n\n')
   }, 25_000)
   heartbeat.unref()
 
@@ -631,6 +750,453 @@ export function createChat(file: string, owners: string[] = []) {
     return profileOf(target.id)
   }
 
+  type Place = { id: number; kind: string }
+
+  const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
+    const target = Number(replyTo)
+    const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
+    const result = sql.createMessage.run(room.id, author.id, text, Date.now(), reply, everyone ? 1 : 0)
+    const message = messageById(Number(result.lastInsertRowid))
+    if (!message) throw new ChatError(500, 'the message went missing')
+    publish(room, 'message', { message }, (channel) => ({ message: toPartnerMessage(message, channel) }))
+    return message
+  }
+
+  const editMessage = (room: Place, message: Message, text: string) => {
+    if (text === message.body) return message
+    sql.editMessage.run(text, Date.now(), message.id)
+    const updated = messageById(message.id) ?? message
+    publish(room, 'edit', { message: updated }, (channel) => ({ message: toPartnerMessage(updated, channel) }))
+    return updated
+  }
+
+  const removeMessage = (room: Place, message: Message) => {
+    sql.unlinkReplies.run(message.id)
+    sql.deleteMessage.run(message.id)
+    publish(room, 'delete', { room: room.id, id: message.id }, (channel) => ({ channel, id: message.id }))
+  }
+
+  const toggleReaction = (room: Place, message: Message, userId: number, emoji: unknown) => {
+    if (typeof emoji !== 'string' || emoji.length > 32 || !EMOJI.test(emoji)) {
+      throw new ChatError(400, "that reaction isn't an emoji")
+    }
+    if (sql.hasReaction.get(message.id, userId, emoji)) {
+      sql.removeReaction.run(message.id, userId, emoji)
+    } else {
+      if (Number(sql.reactionCount.get(message.id)?.count) >= 20) throw new ChatError(400, 'that message has enough reactions')
+      sql.addReaction.run(message.id, userId, emoji, Date.now())
+    }
+    const reactions = messageById(message.id)?.reactions ?? []
+    publish(room, 'react', { room: room.id, id: message.id, reactions }, (channel) => ({
+      channel,
+      id: message.id,
+      reactions: reactions.map((reaction) => ({ emoji: reaction.emoji, count: reaction.users.length })),
+    }))
+    return reactions
+  }
+
+  const partnerFrom = (request: IncomingMessage): Partner => {
+    const header = request.headers.authorization ?? ''
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+    const row = token ? sql.partnerByToken.get(sha256(token)) : undefined
+    if (!row) throw new ChatError(401, 'missing or invalid partner token')
+    const partner = { id: Number(row.id), slug: String(row.slug), name: String(row.name) }
+    if (Date.now() - Number(row.last_used ?? 0) > 60_000) sql.touchPartner.run(Date.now(), partner.id)
+    return partner
+  }
+
+  const partnerChannelList = (partnerId: number) =>
+    sql.partnerChannels.all(partnerId).map((row) => ({
+      slug: String(row.slug),
+      name: String(row.name),
+      topic: String(row.topic),
+      category: String(row.category),
+      readOnly: Number(row.locked) === 1,
+    }))
+
+  const openPartnerStream = (request: IncomingMessage, response: ServerResponse, partner: Partner) => {
+    response.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    })
+    const set = partnerStreams.get(partner.id) ?? new Set()
+    set.add(response)
+    partnerStreams.set(partner.id, set)
+    write(response, 'ready', { site, partner: { slug: partner.slug, name: partner.name }, channels: partnerChannelList(partner.id) })
+    request.on('close', () => {
+      set.delete(response)
+      if (set.size === 0 && partnerStreams.get(partner.id) === set) partnerStreams.delete(partner.id)
+    })
+  }
+
+  const partnerRoutes = async (request: IncomingMessage, response: ServerResponse, path: string[], query: URLSearchParams) => {
+    const method = request.method ?? 'GET'
+    const partner = partnerFrom(request)
+    limit(`partner:${partner.id}`, 300, 10_000, 'too many requests from this partner, slow down')
+
+    const channelOf = (slug: string) => {
+      const row = sql.partnerChannel.get(partner.id, slug)
+      if (!row) throw new ChatError(404, `the "${slug}" channel isn't shared with you`)
+      return { id: Number(row.id), kind: 'room', locked: Number(row.locked) === 1, slug }
+    }
+
+    if (method === 'GET' && path[0] === 'me') {
+      return { site, partner: { slug: partner.slug, name: partner.name }, channels: partnerChannelList(partner.id) }
+    }
+
+    if (method === 'GET' && path[0] === 'events') {
+      openPartnerStream(request, response, partner)
+      return undefined
+    }
+
+    if (method === 'GET' && path[0] === 'channels' && path[1] && path[2] === 'messages' && path.length === 3) {
+      const channel = channelOf(path[1])
+      const max = Math.min(100, Math.max(1, Number(query.get('limit')) || PAGE))
+      const after = Number(query.get('after'))
+      const rows = query.has('after') && Number.isInteger(after) && after >= 0
+        ? sql.pageAfter.all(channel.id, after, max)
+        : sql.page.all(channel.id, Number(query.get('before')) || Number.MAX_SAFE_INTEGER, max).reverse()
+      return { messages: toMessages(rows).map((message) => toPartnerMessage(message, channel.slug)) }
+    }
+
+    throw new ChatError(404, 'unknown partner route')
+  }
+
+  type LinkState = {
+    id: number
+    name: string
+    url: string
+    status: 'connecting' | 'connected' | 'error'
+    error: string
+    remoteName: string
+    remoteChannels: LinkChannel[]
+    rooms: Map<string, number>
+    buffers: Map<string, LinkMessage[]>
+    stop: () => void
+  }
+
+  const links = new Map<number, LinkState>()
+
+  const toLinked = (link: LinkState, message: LinkMessage, room: number) => {
+    let avatar: string | null = null
+    try {
+      avatar = message.author.avatar ? new URL(message.author.avatar, link.url).href : null
+    } catch {}
+    return {
+      id: `link-${link.id}-${message.id}`,
+      room,
+      author: {
+        id: 0,
+        name: cleanText(message.author.name, 40, false) || 'someone',
+        display: cleanText(message.author.display, MAX_DISPLAY, false) || null,
+        avatar: avatar && /^https?:/.test(avatar) ? avatar : null,
+        role: 'member',
+      },
+      body: cleanText(message.body, MAX_BODY, true),
+      created: Number(message.created) || Date.now(),
+      edited: message.edited ? Number(message.edited) : null,
+      everyone: false,
+      reply: message.reply
+        ? { id: 0, author: { id: 0, name: cleanText(message.reply.name, 40, false), display: null }, body: cleanText(message.reply.body, 140, true) }
+        : null,
+      reactions: (message.reactions ?? []).slice(0, 20).map((reaction) => ({
+        emoji: String(reaction.emoji),
+        users: [] as number[],
+        count: Number(reaction.count) || 0,
+      })),
+      remote: { link: link.id, name: link.remoteName || link.name },
+    }
+  }
+
+  const linkedFor = (room: number) =>
+    [...links.values()]
+      .flatMap((link) =>
+        [...link.rooms]
+          .filter(([, target]) => target === room)
+          .flatMap(([channel]) => (link.buffers.get(channel) ?? []).map((message) => toLinked(link, message, room))),
+      )
+      .sort((a, b) => a.created - b.created)
+
+  const stopLink = (id: number) => {
+    links.get(id)?.stop()
+    links.delete(id)
+  }
+
+  const startLink = (row: Row) => {
+    const id = Number(row.id)
+    stopLink(id)
+    if (Number(row.active) !== 1) return
+    const link: LinkState = {
+      id,
+      name: String(row.name),
+      url: String(row.url),
+      status: 'connecting',
+      error: '',
+      remoteName: '',
+      remoteChannels: [],
+      rooms: new Map(sql.linkRooms.all(id).map((room) => [String(room.remote_channel), Number(room.room_id)])),
+      buffers: new Map(),
+      stop: () => {},
+    }
+    links.set(id, link)
+
+    let client: AbstractChat
+    try {
+      client = new AbstractChat({ api: link.url, token: String(row.token) })
+    } catch (reason) {
+      link.status = 'error'
+      link.error = reason instanceof Error ? reason.message : String(reason)
+      return
+    }
+
+    const keep = (message: LinkMessage) => {
+      const buffer = (link.buffers.get(message.channel) ?? []).filter((item) => item.id !== message.id)
+      buffer.push(message)
+      buffer.sort((a, b) => a.created - b.created)
+      link.buffers.set(message.channel, buffer.slice(-LINK_BUFFER))
+    }
+
+    const relay = (channel: string, send: (room: number) => void) => {
+      const room = link.rooms.get(channel)
+      if (room !== undefined && links.get(id) === link) send(room)
+    }
+
+    const histories = [...link.rooms.keys()].map((channel) =>
+      client.history(channel, { limit: LINK_BUFFER }).then(
+        (messages) => {
+          for (const message of messages) keep(message)
+        },
+        (reason: unknown) => {
+          link.error = reason instanceof Error ? reason.message : String(reason)
+        },
+      ),
+    )
+    if (histories.length > 0) {
+      void Promise.all(histories).then(() => {
+        if (links.get(id) === link) emit('everyone', 'links', {})
+      })
+    }
+
+    link.stop = client.subscribe({
+      ready: (info) => {
+        link.status = 'connected'
+        link.error = ''
+        link.remoteName = cleanText(info.site.name, 40, false)
+        link.remoteChannels = info.channels
+      },
+      message: (message) => {
+        if (!link.rooms.has(message.channel)) return
+        keep(message)
+        relay(message.channel, (room) => emit('everyone', 'message', { message: toLinked(link, message, room) }))
+      },
+      edit: (message) => {
+        if (!link.rooms.has(message.channel)) return
+        keep(message)
+        relay(message.channel, (room) => emit('everyone', 'edit', { message: toLinked(link, message, room) }))
+      },
+      delete: (event) => {
+        const buffer = link.buffers.get(event.channel)
+        if (buffer) link.buffers.set(event.channel, buffer.filter((item) => item.id !== event.id))
+        relay(event.channel, (room) => emit('everyone', 'delete', { room, id: `link-${link.id}-${event.id}` }))
+      },
+      react: (event) => {
+        const buffer = link.buffers.get(event.channel)
+        const message = buffer?.find((item) => item.id === event.id)
+        if (message) message.reactions = event.reactions
+        relay(event.channel, (room) =>
+          emit('everyone', 'react', {
+            room,
+            id: `link-${link.id}-${event.id}`,
+            reactions: (event.reactions ?? []).slice(0, 20).map((reaction) => ({
+              emoji: String(reaction.emoji),
+              users: [],
+              count: Number(reaction.count) || 0,
+            })),
+          }),
+        )
+      },
+      error: (error) => {
+        link.status = 'error'
+        link.error = error.message
+      },
+    })
+  }
+
+  for (const row of sql.links.all()) startLink(row)
+
+  const linkList = () => ({
+    links: sql.links.all().map((row) => {
+      const id = Number(row.id)
+      const state = links.get(id)
+      return {
+        id,
+        name: String(row.name),
+        url: String(row.url),
+        created: Number(row.created),
+        active: Number(row.active) === 1,
+        status: state?.status ?? 'off',
+        error: state?.error ?? '',
+        remoteName: state?.remoteName ?? '',
+        remoteChannels: state?.remoteChannels ?? [],
+        channels: sql.linkRooms.all(id).map((room) => ({ remote: String(room.remote_channel), local: String(room.slug) })),
+      }
+    }),
+    localChannels: sql.publicRooms.all().map((row) => ({ slug: String(row.slug), name: String(row.name) })),
+  })
+
+  const mapLinkChannels = (id: number, channels: unknown) => {
+    if (!Array.isArray(channels)) return
+    sql.clearLinkRooms.run(id)
+    for (const item of channels) {
+      if (!item || typeof item !== 'object') continue
+      const { remote, local } = item as Record<string, unknown>
+      if (typeof remote === 'string' && remote && typeof local === 'string') sql.addLinkRoom.run(id, remote.slice(0, 64), local)
+    }
+  }
+
+  const linkUrl = (value: unknown) => {
+    try {
+      const url = new URL(typeof value === 'string' ? value.trim() : '')
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error()
+      return url.href.replace(/\/+$/, '')
+    } catch {
+      throw new ChatError(400, "that isn't a valid partner api url")
+    }
+  }
+
+  const manageLinks = async (request: IncomingMessage, user: Account, path: string[]) => {
+    const method = request.method ?? 'GET'
+    if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can manage linked chats')
+    if (method === 'GET' && path.length === 1) return linkList()
+
+    if (method === 'POST' && path.length === 1) {
+      limit(`links:${user.id}`, 20, 600_000, 'too many new links, wait a few minutes')
+      const body = await readJson(request)
+      const url = linkUrl(body.url)
+      const token = typeof body.token === 'string' ? body.token.trim() : ''
+      let info
+      try {
+        info = await new AbstractChat({ api: url, token }).me()
+      } catch (reason) {
+        throw new ChatError(400, `couldn't connect: ${reason instanceof Error ? reason.message : String(reason)}`)
+      }
+      const name = cleanText(body.name, 40, false) || cleanText(info.site.name, 40, false) || new URL(url).host
+      const result = sql.createLink.run(name, url, token, Date.now())
+      const id = Number(result.lastInsertRowid)
+      mapLinkChannels(id, body.channels)
+      const row = sql.linkById.get(id)
+      if (row) startLink(row)
+      return { ...linkList(), created: id, remoteChannels: info.channels }
+    }
+
+    const row = sql.linkById.get(Number(path[1]))
+    if (!row) throw new ChatError(404, 'no linked chat with that id')
+    const id = Number(row.id)
+
+    if (method === 'DELETE' && path.length === 2) {
+      stopLink(id)
+      sql.deleteLink.run(id)
+      emit('everyone', 'links', {})
+      return linkList()
+    }
+
+    if (method === 'POST' && path.length === 2) {
+      const body = await readJson(request)
+      const name = body.name === undefined ? String(row.name) : cleanText(body.name, 40, false) || String(row.name)
+      const token = typeof body.token === 'string' && body.token.trim() ? body.token.trim() : String(row.token)
+      const active = body.active === undefined ? Number(row.active) === 1 : body.active === true
+      sql.updateLink.run(name, token, active ? 1 : 0, id)
+      mapLinkChannels(id, body.channels)
+      const updated = sql.linkById.get(id)
+      if (updated) startLink(updated)
+      emit('everyone', 'links', {})
+      return linkList()
+    }
+
+    throw new ChatError(404, 'unknown link route')
+  }
+
+  const partnerList = () => {
+    const shared = new Map<number, string[]>()
+    for (const row of sql.allPartnerRooms.all()) {
+      const id = Number(row.partner_id)
+      shared.set(id, [...(shared.get(id) ?? []), String(row.slug)])
+    }
+    return {
+      partners: sql.partners.all().map((row) => ({
+        id: Number(row.id),
+        slug: String(row.slug),
+        name: String(row.name),
+        created: Number(row.created),
+        lastUsed: row.last_used === null ? null : Number(row.last_used),
+        active: Number(row.active) === 1,
+        connected: partnerStreams.get(Number(row.id))?.size ?? 0,
+        channels: shared.get(Number(row.id)) ?? [],
+      })),
+      channels: sql.publicRooms.all().map((row) => ({
+        slug: String(row.slug),
+        name: String(row.name),
+        readOnly: Number(row.locked) === 1,
+      })),
+    }
+  }
+
+  const shareChannels = (partnerId: number, channels: unknown) => {
+    if (!Array.isArray(channels)) return
+    sql.clearPartnerRooms.run(partnerId)
+    for (const slug of channels) if (typeof slug === 'string') sql.addPartnerRoom.run(partnerId, slug)
+  }
+
+  const newPartnerToken = () => `abs_pt_${randomBytes(24).toString('base64url')}`
+
+  const managePartners = async (request: IncomingMessage, user: Account, path: string[]) => {
+    const method = request.method ?? 'GET'
+    if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can manage partners')
+    if (method === 'GET' && path.length === 1) return partnerList()
+
+    if (method === 'POST' && path.length === 1) {
+      limit(`partners:${user.id}`, 20, 600_000, 'too many new partners, wait a few minutes')
+      const body = await readJson(request)
+      const name = cleanText(body.name, 40, false)
+      if (!name) throw new ChatError(400, 'give the partner a name')
+      const raw = typeof body.slug === 'string' && body.slug.trim() ? body.slug : name
+      const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
+      if (!PARTNER_SLUG.test(slug)) throw new ChatError(400, 'the short name needs 2-24 letters, numbers or dashes')
+      if (sql.partnerSlugTaken.get(slug)) throw new ChatError(409, 'a partner already uses that short name')
+      const token = newPartnerToken()
+      const result = sql.createPartner.run(slug, name, sha256(token), Date.now())
+      shareChannels(Number(result.lastInsertRowid), body.channels)
+      return { ...partnerList(), token, slug }
+    }
+
+    const row = sql.partnerById.get(Number(path[1]))
+    if (!row) throw new ChatError(404, 'no partner with that id')
+    const id = Number(row.id)
+
+    if (method === 'POST' && path.length === 2) {
+      const body = await readJson(request)
+      const name = body.name === undefined ? String(row.name) : cleanText(body.name, 40, false)
+      if (!name) throw new ChatError(400, 'give the partner a name')
+      const active = body.active === undefined ? Number(row.active) === 1 : body.active === true
+      sql.updatePartner.run(name, active ? 1 : 0, id)
+      shareChannels(id, body.channels)
+      // a reconnect hands the partner its new channel list in the ready event
+      if (!active || Array.isArray(body.channels)) disconnectPartner(id)
+      return partnerList()
+    }
+
+    if (method === 'POST' && path[2] === 'token' && path.length === 3) {
+      const token = newPartnerToken()
+      sql.setPartnerToken.run(sha256(token), id)
+      disconnectPartner(id)
+      return { ...partnerList(), token, slug: String(row.slug) }
+    }
+
+    throw new ChatError(404, 'unknown partner route')
+  }
+
   const routes = async (request: IncomingMessage, response: ServerResponse, path: string[], query: URLSearchParams) => {
     const method = request.method ?? 'GET'
     const address = clientAddress(request)
@@ -641,6 +1207,24 @@ export function createChat(file: string, owners: string[] = []) {
 
     if (method === 'GET' && path[0] === 'avatars' && path[1]) {
       sendAvatar(response, Number(path[1]))
+      return undefined
+    }
+
+    if (path[0] === 'partner' && path[1] === 'v1') return partnerRoutes(request, response, path.slice(2), query)
+
+    if (method === 'GET' && path[0] === 'sdk' && path[1] && sdkDir && Object.hasOwn(SDK_FILES, path[1])) {
+      let text: string
+      try {
+        text = readFileSync(`${sdkDir}/${path[1]}`, 'utf8')
+      } catch {
+        throw new ChatError(404, 'the sdk files are missing on this server')
+      }
+      response.writeHead(200, {
+        'content-type': SDK_FILES[path[1]],
+        'content-disposition': `attachment; filename="${path[1]}"`,
+        'cache-control': 'no-cache',
+      })
+      response.end(text)
       return undefined
     }
 
@@ -776,6 +1360,10 @@ export function createChat(file: string, owners: string[] = []) {
       return undefined
     }
 
+    if (path[0] === 'partners') return managePartners(request, user, path)
+
+    if (path[0] === 'links') return manageLinks(request, user, path)
+
     if (method === 'GET' && path[0] === 'rooms' && path.length === 1) return { rooms: roomsFor(user) }
 
     if (path[0] === 'users' && path[1]) {
@@ -811,6 +1399,8 @@ export function createChat(file: string, owners: string[] = []) {
     if (path[0] === 'rooms' && path.length >= 3) {
       const room = findRoom(user, Number(path[1]))
 
+      if (method === 'GET' && path[2] === 'linked') return { messages: room.kind === 'room' ? linkedFor(room.id) : [] }
+
       if (method === 'GET' && path[2] === 'messages') {
         const before = Number(query.get('before')) || Number.MAX_SAFE_INTEGER
         const rows = sql.page.all(room.id, before, PAGE + 1)
@@ -823,13 +1413,9 @@ export function createChat(file: string, owners: string[] = []) {
         if (room.locked && RANK[user.role] < RANK.mod) throw new ChatError(403, 'only staff can post here')
         const body = await readJson(request)
         const text = messageBody(body.body)
-        const replyTo = Number(body.reply)
-        const reply = Number.isInteger(replyTo) && replyTo > 0 && sql.messageInRoom.get(replyTo, room.id) ? replyTo : null
         const everyone = room.kind === 'room' && RANK[user.role] >= RANK.mod && EVERYONE.test(text)
-        const result = sql.createMessage.run(room.id, user.id, text, Date.now(), reply, everyone ? 1 : 0)
-        const message = messageById(Number(result.lastInsertRowid))
-        sql.markRead.run(user.id, room.id, Number(result.lastInsertRowid))
-        emit(audienceOf(room), 'message', { message })
+        const message = postMessage(room, user, text, body.reply, everyone)
+        sql.markRead.run(user.id, room.id, message.id)
         return { message }
       }
 
@@ -863,39 +1449,20 @@ export function createChat(file: string, owners: string[] = []) {
       if (method === 'DELETE' && path.length === 2) {
         const staff = RANK[user.role] >= RANK.mod && RANK[user.role] > RANK[message.author.role]
         if (!mine && !staff) throw new ChatError(403, "you can't delete that message")
-        sql.unlinkReplies.run(message.id)
-        sql.deleteMessage.run(message.id)
-        emit(audienceOf(room), 'delete', { room: room.id, id: message.id })
+        removeMessage(room, message)
         return { ok: true }
       }
 
       if (method === 'POST' && path.length === 2) {
         if (!mine) throw new ChatError(403, 'you can only edit your own messages')
         limit(`edit:${user.id}`, 20, 60_000)
-        const text = messageBody((await readJson(request)).body)
-        if (text !== message.body) {
-          sql.editMessage.run(text, Date.now(), message.id)
-          emit(audienceOf(room), 'edit', { message: messageById(message.id) })
-        }
-        return { message: messageById(message.id) }
+        return { message: editMessage(room, message, messageBody((await readJson(request)).body)) }
       }
 
       if (method === 'POST' && path[2] === 'reactions') {
         limit(`react:${user.id}`, 30, 10_000, "you're reacting too fast")
         checkNotMuted(user)
-        const emoji = (await readJson(request)).emoji
-        if (typeof emoji !== 'string' || emoji.length > 32 || !EMOJI.test(emoji)) {
-          throw new ChatError(400, "that reaction isn't an emoji")
-        }
-        if (sql.hasReaction.get(message.id, user.id, emoji)) {
-          sql.removeReaction.run(message.id, user.id, emoji)
-        } else {
-          if (Number(sql.reactionCount.get(message.id)?.count) >= 20) throw new ChatError(400, 'that message has enough reactions')
-          sql.addReaction.run(message.id, user.id, emoji, Date.now())
-        }
-        const reactions = messageById(message.id)?.reactions ?? []
-        emit(audienceOf(room), 'react', { room: room.id, id: message.id, reactions })
-        return { reactions }
+        return { reactions: toggleReaction(room, message, user.id, (await readJson(request)).emoji) }
       }
     }
 

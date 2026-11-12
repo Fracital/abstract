@@ -12,10 +12,11 @@ try {
 
 const ai = { apiKey: process.env.NAVY_API_KEY, baseUrl: process.env.NAVY_BASE_URL }
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
-const handleChat = createChat(
-  resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')),
-  (process.env.CHAT_OWNERS ?? '').split(','),
-)
+const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')), {
+  owners: (process.env.CHAT_OWNERS ?? '').split(','),
+  sdkDir: resolve(import.meta.dirname, '../sdk'),
+  siteName: process.env.CHAT_SITE_NAME,
+})
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080

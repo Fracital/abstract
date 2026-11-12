@@ -30,12 +30,14 @@ import {
 import AuthCard from './auth'
 import Avatar from './avatar'
 import EmojiPicker, { Emoji } from './emoji-picker'
+import PartnersPanel from './partners'
 import { useFitOnScreen, useOutside } from './popover'
 import {
   ArrowUpIcon,
   ChevronDownIcon,
   CloseIcon,
   HashIcon,
+  LinkIcon,
   LockIcon,
   LogOutIcon,
   PanelIcon,
@@ -64,6 +66,12 @@ function dayLabel(at: number) {
   if (day === now.toDateString()) return 'yesterday'
   return new Date(at).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
 }
+
+const localId = (message: ChatMessage | null | undefined) => (typeof message?.id === 'number' ? message.id : undefined)
+const lastLocalId = (messages: ChatMessage[]) => localId(messages.findLast((message) => typeof message.id === 'number'))
+const firstLocalId = (messages: ChatMessage[]) => localId(messages.find((message) => typeof message.id === 'number'))
+const authorKey = (message: ChatMessage) =>
+  message.remote ? `${message.remote.link}:${message.author.name}` : String(message.author.id)
 
 const roomName = (room: ChatRoom) => (room.kind === 'room' ? room.name : room.with ? displayName(room.with) : 'someone')
 
@@ -342,13 +350,21 @@ type RowProps = {
 
 function MessageRow(props: RowProps) {
   const { message, grouped, me, editing, canDelete } = props
-  const mine = message.author.id === me.id
-  const pinged = mentionsMe(message, me)
+  const remote = message.remote
+  const mine = !remote && message.author.id === me.id
+  const pinged = !remote && mentionsMe(message, me)
 
   return (
-    <div id={`message-${message.id}`} className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''}`}>
+    <div
+      id={`message-${message.id}`}
+      className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''} ${remote ? 'chat-msg--remote' : ''}`}
+    >
       {grouped ? (
         <span className="chat-msg_side-time">{time(message.created)}</span>
+      ) : remote ? (
+        <span className="chat-msg_avatar chat-msg_avatar--static">
+          <Avatar user={message.author} />
+        </span>
       ) : (
         <button
           type="button"
@@ -361,7 +377,12 @@ function MessageRow(props: RowProps) {
       )}
       <div className="chat-msg_main">
         {message.reply && (
-          <button type="button" className="chat-msg_reply" onClick={() => props.onJump(message.reply!.id)}>
+          <button
+            type="button"
+            className="chat-msg_reply"
+            onClick={() => props.onJump(message.reply!.id)}
+            disabled={Boolean(remote)}
+          >
             <ReplyIcon className="chat-msg_reply-icon" />
             <span className="chat-msg_reply-name">{displayName(message.reply.author)}</span>
             <span className="chat-msg_reply-body">{message.reply.body}</span>
@@ -369,15 +390,27 @@ function MessageRow(props: RowProps) {
         )}
         {!grouped && (
           <div className="chat-msg_head">
-            <button
-              type="button"
-              className={`chat-msg_author chat-msg_author--${message.author.role}`}
-              onClick={(event) => props.onCard(message.author, event)}
-              title={`@${message.author.name}`}
-            >
-              {displayName(message.author)}
-            </button>
-            <RoleBadge role={message.author.role} />
+            {remote ? (
+              <span className="chat-msg_author chat-msg_author--member" title={`@${message.author.name} on ${remote.name}`}>
+                {displayName(message.author)}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className={`chat-msg_author chat-msg_author--${message.author.role}`}
+                onClick={(event) => props.onCard(message.author, event)}
+                title={`@${message.author.name}`}
+              >
+                {displayName(message.author)}
+              </button>
+            )}
+            {remote ? (
+              <span className="chat-msg_via" title={`this message lives on ${remote.name}'s server`}>
+                via {remote.name}
+              </span>
+            ) : (
+              <RoleBadge role={message.author.role} />
+            )}
             <span className="chat-msg_time">{time(message.created)}</span>
           </div>
         )}
@@ -396,24 +429,31 @@ function MessageRow(props: RowProps) {
         )}
         {message.reactions.length > 0 && (
           <div className="chat-reactions">
-            {message.reactions.map((reaction) => (
-              <button
-                key={reaction.emoji}
-                type="button"
-                className={`chat-reaction ${reaction.users.includes(me.id) ? 'chat-reaction--mine' : ''}`}
-                onClick={() => props.onReact(reaction.emoji)}
-                aria-pressed={reaction.users.includes(me.id)}
-                aria-label={`${reaction.emoji} ${reaction.users.length}`}
-              >
-                <Emoji emoji={reaction.emoji} />
-                <span>{reaction.users.length}</span>
-              </button>
-            ))}
+            {message.reactions.map((reaction) =>
+              remote ? (
+                <span key={reaction.emoji} className="chat-reaction chat-reaction--static" aria-label={`${reaction.emoji} ${reaction.count ?? 0}`}>
+                  <Emoji emoji={reaction.emoji} />
+                  <span>{reaction.count ?? reaction.users.length}</span>
+                </span>
+              ) : (
+                <button
+                  key={reaction.emoji}
+                  type="button"
+                  className={`chat-reaction ${reaction.users.includes(me.id) ? 'chat-reaction--mine' : ''}`}
+                  onClick={() => props.onReact(reaction.emoji)}
+                  aria-pressed={reaction.users.includes(me.id)}
+                  aria-label={`${reaction.emoji} ${reaction.users.length}`}
+                >
+                  <Emoji emoji={reaction.emoji} />
+                  <span>{reaction.users.length}</span>
+                </button>
+              ),
+            )}
           </div>
         )}
       </div>
 
-      {!editing && (
+      {!editing && !remote && (
         <div className="chat-tools" role="toolbar" aria-label="message actions">
           {QUICK_REACTIONS.map((emoji) => (
             <button key={emoji} type="button" className="chat-tool" onClick={() => props.onReact(emoji)} aria-label={`react ${emoji}`}>
@@ -473,6 +513,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [card, setCard] = useState<Card | null>(null)
   const [picker, setPicker] = useState<Popover | null>(null)
+  const [partnersOpen, setPartnersOpen] = useState(false)
   const [clock, setClock] = useState(() => Date.now())
   const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
   const listRef = useRef<HTMLDivElement>(null)
@@ -531,15 +572,21 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     if (loadingRef.current.has(room)) return
     loadingRef.current.add(room)
     try {
+      const linked = before ? Promise.resolve({ messages: [] }) : chatApi.linked(room).catch(() => ({ messages: [] }))
       const page = await chatApi.messages(room, before)
+      const floor = page.more ? (page.messages[0]?.created ?? 0) : 0
+      const extra = (await linked).messages.filter((message) => message.created >= floor)
+      const merged = extra.length
+        ? [...page.messages, ...extra].sort((a, b) => a.created - b.created)
+        : page.messages
       if (before && listRef.current) restoreRef.current = listRef.current.scrollHeight - listRef.current.scrollTop
       setThreads((current) => ({
         ...current,
         [room]: before && current[room]
           ? { messages: [...page.messages, ...current[room].messages], more: page.more }
-          : page,
+          : { messages: merged, more: page.more },
       }))
-      if (!before) markRead(room, page.messages.at(-1)?.id)
+      if (!before) markRead(room, lastLocalId(page.messages))
     } catch (reason) {
       setError(messageOf(reason))
     } finally {
@@ -558,7 +605,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setRooms((list) => list.map((room) => (room.last?.id === message.id ? { ...room, last: message } : room)))
   }
 
-  const setReactions = (room: number, id: number, reactions: ChatReaction[]) =>
+  const setReactions = (room: number, id: number | string, reactions: ChatReaction[]) =>
     patchMessages(room, (item) => (item.id === id ? { ...item, reactions } : item))
 
   const addMessage = (message: ChatMessage) => {
@@ -580,7 +627,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     }
     const mine = message.author.id === me.id
     const viewing = message.room === activeId && document.visibilityState === 'visible'
-    const pinged = mentionsMe(message, me) || (room.kind === 'dm' && !mine)
+    const pinged = !message.remote && (mentionsMe(message, me) || (room.kind === 'dm' && !mine))
     setRooms((list) =>
       list.map((item) =>
         item.id === message.room ? { ...item, last: message, unread: mine || viewing ? item.unread : item.unread + 1 } : item,
@@ -590,10 +637,10 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
       setPings((current) => ({ ...current, [message.room]: (current[message.room] ?? 0) + 1 }))
       playPing()
     }
-    if (viewing && !mine) chatApi.read(message.room, message.id).catch(() => {})
+    if (viewing && !mine && typeof message.id === 'number') chatApi.read(message.room, message.id).catch(() => {})
   }
 
-  const dropMessage = (room: number, id: number) => {
+  const dropMessage = (room: number, id: number | string) => {
     setThreads((current) =>
       current[room]
         ? {
@@ -683,8 +730,9 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('presence', (data) => setOnline(data.online as number[]))
     on('message', (data) => receive(data.message as ChatMessage))
     on('edit', (data) => edited(data.message as ChatMessage))
-    on('delete', (data) => forget(data.room as number, data.id as number))
-    on('react', (data) => reacted(data.room as number, data.id as number, data.reactions as ChatReaction[]))
+    on('delete', (data) => forget(data.room as number, data.id as number | string))
+    on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
+    on('links', () => void reconnected())
     on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
     on('user', (data) => updateUser(data.user as ChatProfile))
     on('banned', () => {
@@ -718,7 +766,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   }, [me.mutedUntil])
 
   const readActive = useEffectEvent(() => {
-    if (activeId !== null && document.visibilityState === 'visible') markRead(activeId, thread?.messages.at(-1)?.id)
+    if (activeId !== null && document.visibilityState === 'visible') markRead(activeId, lastLocalId(thread?.messages ?? []))
   })
 
   useEffect(() => {
@@ -753,7 +801,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setEditingId(null)
     setMentionQuery(null)
     const loaded = threads[room]
-    if (loaded) markRead(room, loaded.messages.at(-1)?.id)
+    if (loaded) markRead(room, lastLocalId(loaded.messages))
     else void loadThread(room)
     if (!window.matchMedia('(min-width: 900px)').matches) setSideOpen(false)
     inputRef.current?.focus()
@@ -809,6 +857,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
 
   const react = async (message: ChatMessage, emoji: string) => {
     setPicker(null)
+    if (typeof message.id !== 'number') return
     try {
       const { reactions } = await chatApi.react(message.id, emoji)
       setReactions(message.room, message.id, reactions)
@@ -819,7 +868,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
 
   const saveEdit = async (message: ChatMessage, body: string) => {
     setEditingId(null)
-    if (body.trim() === message.body) return
+    if (body.trim() === message.body || typeof message.id !== 'number') return
     try {
       replaceMessage((await chatApi.edit(message.id, body)).message)
     } catch (reason) {
@@ -845,7 +894,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setMentionQuery(null)
     stickRef.current = true
     try {
-      const { message } = await chatApi.send(activeId, body, reply?.id)
+      const { message } = await chatApi.send(activeId, body, localId(reply))
       addMessage(message)
     } catch (reason) {
       setDraft(body)
@@ -855,6 +904,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   }
 
   const remove = async (message: ChatMessage) => {
+    if (typeof message.id !== 'number') return
     try {
       await chatApi.remove(message.id)
       dropMessage(message.room, message.id)
@@ -915,10 +965,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
       return
     }
     if (event.key === 'ArrowUp' && !draft && thread) {
-      const last = thread.messages.findLast((message) => message.author.id === me.id)
-      if (last) {
+      const last = thread.messages.findLast((message) => !message.remote && message.author.id === me.id)
+      const id = localId(last)
+      if (id !== undefined) {
         event.preventDefault()
-        setEditingId(last.id)
+        setEditingId(id)
       }
       return
     }
@@ -933,7 +984,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     if (!list) return
     stickRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80
     if (list.scrollTop < 120 && activeId !== null && thread?.more) {
-      void loadThread(activeId, thread.messages[0]?.id)
+      void loadThread(activeId, firstLocalId(thread.messages))
     }
   }
 
@@ -994,6 +1045,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           <img className="chat-side_logo" src="/logo.png" alt="" />
           <span className="chat-side_name">chat</span>
           <span className="chat-side_online">{online.length} online</span>
+          {RANK[me.role] >= RANK.admin && (
+            <button
+              type="button"
+              className="chat-icon-button chat-side_partners"
+              onClick={() => setPartnersOpen(true)}
+              aria-label="partners and linked chats"
+              title="partners and linked chats"
+            >
+              <LinkIcon className="chat-icon-button_icon" />
+            </button>
+          )}
         </div>
 
         <div className="chat-find">
@@ -1122,10 +1184,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             const grouped =
               !newDay &&
               !message.reply &&
-              previous.author.id === message.author.id &&
+              authorKey(previous) === authorKey(message) &&
               message.created - previous.created < 5 * 60_000
             const canDelete =
-              message.author.id === me.id || (staff && RANK[me.role] > RANK[message.author.role])
+              !message.remote &&
+              (message.author.id === me.id || (staff && RANK[me.role] > RANK[message.author.role]))
             return (
               <Fragment key={message.id}>
                 {newDay && (
@@ -1140,12 +1203,12 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
                   editing={editingId === message.id}
                   canDelete={canDelete}
                   onReact={(emoji) => void react(message, emoji)}
-                  onPicker={(event) => openPicker(message.id, event)}
+                  onPicker={(event) => openPicker(localId(message) ?? null, event)}
                   onReply={() => {
                     setReplyTo(message)
                     inputRef.current?.focus()
                   }}
-                  onEdit={() => setEditingId(message.id)}
+                  onEdit={() => setEditingId(localId(message) ?? null)}
                   onSaveEdit={(body) => void saveEdit(message, body)}
                   onCancelEdit={() => setEditingId(null)}
                   onDelete={() => void remove(message)}
@@ -1259,6 +1322,8 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           }}
         />
       )}
+
+      {partnersOpen && <PartnersPanel onClose={() => setPartnersOpen(false)} />}
 
       {card && (
         <ProfileCard
