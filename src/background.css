@@ -11,3 +11,13 @@ body,
   overflow: hidden;
   background: transparent;
 }
+
+.recolored::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: var(--accent);
+  mix-blend-mode: color;
+  opacity: 0.8;
+}

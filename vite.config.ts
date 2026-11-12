@@ -1,6 +1,8 @@
+import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiChat, type AiConfig } from './server/ai.ts'
+import { createChat } from './server/chat.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
@@ -34,10 +36,33 @@ function aiRelay(config: AiConfig): Plugin {
   }
 }
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'NAVY_')
+function chatServer(file: string, owners: string[]): Plugin {
+  let handleChat: ReturnType<typeof createChat> | null = null
+  const route: Connect.NextHandleFunction = (request, response, next) => {
+    if (!request.url?.startsWith('/api/chat/')) return next()
+    handleChat ??= createChat(file, owners)
+    void handleChat(request, response)
+  }
   return {
-    plugins: [react(), proxies(), aiRelay({ apiKey: env.NAVY_API_KEY, baseUrl: env.NAVY_BASE_URL })],
+    name: 'chat-server',
+    configureServer(server) {
+      server.middlewares.use(route)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(route)
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), ['NAVY_', 'CHAT_'])
+  return {
+    plugins: [
+      react(),
+      proxies(),
+      aiRelay({ apiKey: env.NAVY_API_KEY, baseUrl: env.NAVY_BASE_URL }),
+      chatServer(resolve(env.CHAT_DB_PATH || 'data/chat.db'), (env.CHAT_OWNERS ?? '').split(',')),
+    ],
     build: {
       rolldownOptions: {
         input: { main: 'index.html', background: 'background.html' },

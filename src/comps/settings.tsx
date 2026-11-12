@@ -18,9 +18,19 @@ import './settings.css'
 
 const CREDITS = [
   { name: 'Scramjet', role: 'Web proxy, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop/scramjet' },
+  { name: 'Stomp', role: 'Second proxy engine (PowerMouse), by sysce', href: 'https://github.com/Fracital/powerMouse' },
+  { name: 'wisp-js', role: 'Wisp server, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop/wisp-js' },
+  { name: 'bare-mux, libcurl.js and epoxy', role: 'Proxy transports, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop' },
   { name: 'React Bits', role: 'Backgrounds, by David Haz', href: 'https://reactbits.dev' },
+  { name: 'three.js and OGL', role: 'WebGL behind the backgrounds', href: 'https://threejs.org' },
+  { name: 'GmShelf', role: 'Game collections', href: 'https://github.com/gmshelf' },
+  { name: 'oneko.js', role: 'Pixel cat cursor pet, by adryd (MIT)', href: 'https://github.com/adryd325/oneko.js' },
+  { name: 'Twemoji', role: 'Chat reaction emoji, by Twitter (CC-BY 4.0)', href: 'https://github.com/jdecked/twemoji' },
+  { name: 'api.navy', role: 'AI models behind the AI page', href: 'https://api.navy' },
   { name: 'Lucide', role: 'Icons', href: 'https://lucide.dev' },
   { name: 'Simple Icons', role: 'Brand icons', href: 'https://simpleicons.org' },
+  { name: 'Lexend, Inter and JetBrains Mono', role: 'Fonts, from Google Fonts', href: 'https://fonts.google.com' },
+  { name: 'React, Vite and Node.js', role: 'What abstract is built on', href: 'https://react.dev' },
 ]
 
 function Row({ title, subtext, children }: { title: string; subtext: string; children: ReactNode }) {
@@ -279,7 +289,7 @@ function Settings() {
 
         <section className="settings__card">
           <h2 className="settings__card-header">Appearance</h2>
-          <Row title="Theme color" subtext="Accent for selections and switches, and the background tint.">
+          <Row title="Theme color" subtext="Accent for selections and switches, and the background's colors.">
             <ThemeSwatches value={settings.theme} />
           </Row>
           <BackgroundPicker value={settings.background} />
@@ -290,11 +300,18 @@ function Settings() {
               onChange={(interactiveBackground) => updateSettings({ interactiveBackground })}
             />
           </Row>
-          <Row title="Tint background" subtext="Recolors the background with your theme color (not with Mono).">
+          <Row title="Match theme color" subtext="Draws the background in your theme color. Turn off for its original colors.">
             <Toggle
-              label="Tint background"
+              label="Match theme color"
               on={settings.tintBackground}
               onChange={(tintBackground) => updateSettings({ tintBackground })}
+            />
+          </Row>
+          <Row title="Cursor cat" subtext="A little pixel cat that chases your cursor around.">
+            <Toggle
+              label="Cursor cat"
+              on={settings.cursorCat}
+              onChange={(cursorCat) => updateSettings({ cursorCat })}
             />
           </Row>
           <Row title="Dim background" subtext="Darkens the background so pages are easier to read.">

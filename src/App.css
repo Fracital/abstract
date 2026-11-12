@@ -23,24 +23,14 @@
   }
 }
 
-.app_tint,
 .app_dim {
   position: fixed;
   inset: 0;
   z-index: 0;
-  pointer-events: none;
-  transition: opacity 0.4s ease, background-color 0.4s ease;
-}
-
-.app_tint {
-  background: var(--accent);
-  mix-blend-mode: color;
-  opacity: var(--tint);
-}
-
-.app_dim {
   background: #000000;
   opacity: var(--dim);
+  pointer-events: none;
+  transition: opacity 0.4s ease;
 }
 
 .app::after {

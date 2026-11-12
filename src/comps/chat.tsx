@@ -1,0 +1,1345 @@
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
+import {
+  bannerOf,
+  chatApi,
+  displayName,
+  emojiUrl,
+  messageOf,
+  QUICK_REACTIONS,
+  RANK,
+  REACTIONS,
+  TIMEOUTS,
+  type ChatMessage,
+  type ChatPage,
+  type ChatProfile,
+  type ChatReaction,
+  type ChatRole,
+  type ChatRoom,
+  type ChatSession,
+  type ChatUser,
+} from '../chat-api'
+import AuthCard from './auth'
+import Avatar from './avatar'
+import {
+  ArrowUpIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  HashIcon,
+  LockIcon,
+  LogOutIcon,
+  PanelIcon,
+  PenIcon,
+  ReplyIcon,
+  SearchIcon,
+  SmileIcon,
+  TrashIcon,
+} from './icons'
+import './chat.css'
+
+const MAX_BODY = 2000
+const COLLAPSED_KEY = 'abstract:chat-collapsed'
+const TOKENS = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'"])|((?<![^\s])@(?:everyone|here|[a-z0-9_.-]{3,20}))/gi
+const MENTION_DRAFT = /(?:^|\s)@([a-z0-9_.-]{0,20})$/i
+
+const order = (index: number) => ({ '--order': index }) as CSSProperties
+const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const dayKey = (at: number) => new Date(at).toDateString()
+
+function dayLabel(at: number) {
+  const day = new Date(at).toDateString()
+  const now = new Date()
+  if (day === now.toDateString()) return 'today'
+  now.setDate(now.getDate() - 1)
+  if (day === now.toDateString()) return 'yesterday'
+  return new Date(at).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+}
+
+const roomName = (room: ChatRoom) => (room.kind === 'room' ? room.name : room.with ? displayName(room.with) : 'someone')
+
+const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')
+
+const mentionsMe = (message: ChatMessage, me: ChatUser) =>
+  message.author.id !== me.id &&
+  (message.everyone || new RegExp(`(^|\\s)@${escapeName(me.name)}(?![a-z0-9_.-])`, 'i').test(message.body))
+
+let audio: AudioContext | null = null
+
+function playPing() {
+  try {
+    audio ??= new AudioContext()
+    const start = audio.currentTime
+    const tone = audio.createOscillator()
+    const volume = audio.createGain()
+    tone.type = 'sine'
+    tone.frequency.setValueAtTime(880, start)
+    tone.frequency.setValueAtTime(1320, start + 0.09)
+    volume.gain.setValueAtTime(0.0001, start)
+    volume.gain.exponentialRampToValueAtTime(0.12, start + 0.02)
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.35)
+    tone.connect(volume).connect(audio.destination)
+    tone.start(start)
+    tone.stop(start + 0.36)
+  } catch {
+    audio = null
+  }
+}
+
+function loadCollapsed(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function useOutside(ref: { current: HTMLElement | null }, onClose: () => void) {
+  const close = useEffectEvent(onClose)
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) close()
+    }
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [ref])
+}
+
+function useFitOnScreen(ref: { current: HTMLElement | null }, layout: unknown) {
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    if (rect.bottom > window.innerHeight - 8) element.style.top = `${Math.max(8, window.innerHeight - 8 - rect.height)}px`
+    if (rect.right > window.innerWidth - 8) element.style.left = `${Math.max(8, window.innerWidth - 8 - rect.width)}px`
+    else if (rect.left < 8) element.style.left = '8px'
+  }, [ref, layout])
+}
+
+function Emoji({ emoji }: { emoji: string }) {
+  return <img className="chat-emoji" src={emojiUrl(emoji)} alt={emoji} draggable={false} />
+}
+
+function RoleBadge({ role }: { role: ChatRole }) {
+  if (role === 'member') return null
+  return <span className={`chat-role chat-role--${role}`}>{role}</span>
+}
+
+function MessageBody({ text, me, everyone, onLink }: { text: string; me: ChatUser; everyone: boolean; onLink: (url: string) => void }) {
+  const nodes: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(TOKENS)) {
+    const [token] = match
+    if (match.index > last) nodes.push(text.slice(last, match.index))
+    if (match[1]) {
+      nodes.push(
+        <a
+          key={match.index}
+          href={token}
+          onClick={(event) => {
+            event.preventDefault()
+            onLink(token)
+          }}
+        >
+          {token}
+        </a>,
+      )
+    } else {
+      const name = token.slice(1).toLowerCase()
+      const group = name === 'everyone' || name === 'here'
+      const highlight = group ? everyone : name === me.name.toLowerCase()
+      nodes.push(
+        <span key={match.index} className={`chat-mention ${highlight ? 'chat-mention--me' : ''}`}>
+          {token}
+        </span>,
+      )
+    }
+    last = match.index + token.length
+  }
+  if (last < text.length) nodes.push(text.slice(last))
+  return <>{nodes}</>
+}
+
+type Popover = { id: number; x: number; y: number }
+
+function ReactionPicker({ at, onPick, onClose }: { at: Popover; onPick: (emoji: string) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useOutside(ref, onClose)
+  useFitOnScreen(ref, at)
+
+  return (
+    <div ref={ref} className="chat-picker" style={{ left: at.x, top: at.y }} role="dialog" aria-label="pick a reaction">
+      {REACTIONS.map((emoji) => (
+        <button key={emoji} type="button" className="chat-picker_emoji" onClick={() => onPick(emoji)} aria-label={emoji}>
+          <Emoji emoji={emoji} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (body: string) => void; onCancel: () => void }) {
+  const [value, setValue] = useState(initial)
+  const ref = useRef<HTMLTextAreaElement>(null)
+
+  useLayoutEffect(() => {
+    const input = ref.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 220)}px`
+  }, [value])
+
+  useEffect(() => {
+    const input = ref.current
+    input?.focus()
+    input?.setSelectionRange(input.value.length, input.value.length)
+  }, [])
+
+  return (
+    <div className="chat-edit">
+      <textarea
+        ref={ref}
+        className="chat-edit_input"
+        value={value}
+        maxLength={MAX_BODY}
+        rows={1}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onCancel()
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            if (value.trim()) onSave(value)
+          }
+        }}
+        aria-label="edit message"
+      />
+      <p className="chat-edit_hint">
+        escape to <button type="button" onClick={onCancel}>cancel</button> · enter to{' '}
+        <button type="button" onClick={() => value.trim() && onSave(value)}>save</button>
+      </p>
+    </div>
+  )
+}
+
+type Card = { user: ChatUser; profile: ChatProfile | null; x: number; y: number }
+
+type CardProps = {
+  card: Card
+  me: ChatProfile
+  now: number
+  online: boolean
+  onMessage: () => void
+  onEdit: () => void
+  onClose: () => void
+  onProfile: (profile: ChatProfile) => void
+}
+
+function ProfileCard({ card, me, now, online, onMessage, onEdit, onClose, onProfile }: CardProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [armed, setArmed] = useState(false)
+  const profile: ChatProfile = card.profile ?? { ...card.user, bio: '', banner: null, joined: 0, mutedUntil: 0, banned: false }
+  const mine = profile.id === me.id
+  const canModerate = Boolean(card.profile) && !mine && RANK[me.role] >= RANK.mod && RANK[me.role] > RANK[profile.role]
+  const admin = RANK[me.role] >= RANK.admin
+  const muted = profile.mutedUntil > now
+
+  useOutside(ref, onClose)
+  useFitOnScreen(ref, card.profile)
+
+  const act = async (action: () => Promise<ChatSession>) => {
+    setBusy(true)
+    setError('')
+    try {
+      onProfile((await action()).profile)
+    } catch (reason) {
+      setError(messageOf(reason))
+    } finally {
+      setBusy(false)
+      setArmed(false)
+    }
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="chat-card"
+      style={{ left: card.x, top: card.y }}
+      role="dialog"
+      aria-label={`${displayName(profile)}'s profile`}
+    >
+      <div className="chat-card_banner" style={{ background: bannerOf(profile) }} />
+      <div className="chat-card_body">
+        <Avatar user={profile} size="lg" className="chat-card_avatar" />
+        <h3 className="chat-card_name">
+          {displayName(profile)}
+          <RoleBadge role={profile.role} />
+        </h3>
+        <p className="chat-card_meta">
+          @{profile.name}
+          {online ? ' · online' : ''}
+          {profile.banned ? ' · banned' : muted ? ` · timed out until ${time(profile.mutedUntil)}` : ''}
+        </p>
+        {profile.bio && <p className="chat-card_bio">{profile.bio}</p>}
+        {profile.joined > 0 && (
+          <p className="chat-card_joined">
+            joined {new Date(profile.joined).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}
+          </p>
+        )}
+        <button type="button" className="chat-card_action" onClick={mine ? onEdit : onMessage}>
+          {mine ? 'edit profile' : `message ${displayName(profile)}`}
+        </button>
+
+        {canModerate && (
+          <div className="chat-card_mod">
+            <p className="chat-card_label">moderation</p>
+            {admin && (
+              <div className="chat-card_row" role="group" aria-label="role">
+                {(['member', 'mod', 'admin'] as ChatRole[])
+                  .filter((role) => RANK[role] < RANK[me.role])
+                  .map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      className="chat-card_chip"
+                      aria-pressed={profile.role === role}
+                      disabled={busy || profile.role === role}
+                      onClick={() => void act(() => chatApi.setRole(profile.id, role))}
+                    >
+                      {role}
+                    </button>
+                  ))}
+              </div>
+            )}
+            <div className="chat-card_row" role="group" aria-label="timeout">
+              {muted ? (
+                <button type="button" className="chat-card_chip" disabled={busy} onClick={() => void act(() => chatApi.timeout(profile.id, 0))}>
+                  end timeout
+                </button>
+              ) : (
+                TIMEOUTS.map((option) => (
+                  <button
+                    key={option.minutes}
+                    type="button"
+                    className="chat-card_chip"
+                    disabled={busy}
+                    onClick={() => void act(() => chatApi.timeout(profile.id, option.minutes))}
+                    title={`time out for ${option.label}`}
+                  >
+                    {option.label}
+                  </button>
+                ))
+              )}
+            </div>
+            {admin && (
+              <button
+                type="button"
+                className={`chat-card_ban ${armed ? 'chat-card_ban--armed' : ''}`}
+                disabled={busy}
+                onClick={() => {
+                  if (profile.banned) void act(() => chatApi.ban(profile.id, false))
+                  else if (armed) void act(() => chatApi.ban(profile.id, true))
+                  else setArmed(true)
+                }}
+              >
+                {profile.banned ? 'unban' : armed ? `click again to ban ${profile.name}` : 'ban'}
+              </button>
+            )}
+            {error && <p className="chat-card_error">{error}</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+type RowProps = {
+  message: ChatMessage
+  grouped: boolean
+  me: ChatProfile
+  editing: boolean
+  canDelete: boolean
+  onReact: (emoji: string) => void
+  onPicker: (event: MouseEvent<HTMLElement>) => void
+  onReply: () => void
+  onEdit: () => void
+  onSaveEdit: (body: string) => void
+  onCancelEdit: () => void
+  onDelete: () => void
+  onCard: (user: ChatUser, event: MouseEvent<HTMLElement>) => void
+  onJump: (id: number) => void
+  onLink: (url: string) => void
+}
+
+function MessageRow(props: RowProps) {
+  const { message, grouped, me, editing, canDelete } = props
+  const mine = message.author.id === me.id
+  const pinged = mentionsMe(message, me)
+
+  return (
+    <div id={`message-${message.id}`} className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''}`}>
+      {grouped ? (
+        <span className="chat-msg_side-time">{time(message.created)}</span>
+      ) : (
+        <button
+          type="button"
+          className="chat-msg_avatar"
+          onClick={(event) => props.onCard(message.author, event)}
+          aria-label={`${displayName(message.author)}'s profile`}
+        >
+          <Avatar user={message.author} />
+        </button>
+      )}
+      <div className="chat-msg_main">
+        {message.reply && (
+          <button type="button" className="chat-msg_reply" onClick={() => props.onJump(message.reply!.id)}>
+            <ReplyIcon className="chat-msg_reply-icon" />
+            <span className="chat-msg_reply-name">{displayName(message.reply.author)}</span>
+            <span className="chat-msg_reply-body">{message.reply.body}</span>
+          </button>
+        )}
+        {!grouped && (
+          <div className="chat-msg_head">
+            <button
+              type="button"
+              className={`chat-msg_author chat-msg_author--${message.author.role}`}
+              onClick={(event) => props.onCard(message.author, event)}
+              title={`@${message.author.name}`}
+            >
+              {displayName(message.author)}
+            </button>
+            <RoleBadge role={message.author.role} />
+            <span className="chat-msg_time">{time(message.created)}</span>
+          </div>
+        )}
+        {editing ? (
+          <EditBox initial={message.body} onSave={props.onSaveEdit} onCancel={props.onCancelEdit} />
+        ) : (
+          <p className="chat-msg_body">
+            <MessageBody text={message.body} me={me} everyone={message.everyone} onLink={props.onLink} />
+            {message.edited && (
+              <span className="chat-msg_edited" title={`edited ${new Date(message.edited).toLocaleString()}`}>
+                {' '}
+                (edited)
+              </span>
+            )}
+          </p>
+        )}
+        {message.reactions.length > 0 && (
+          <div className="chat-reactions">
+            {message.reactions.map((reaction) => (
+              <button
+                key={reaction.emoji}
+                type="button"
+                className={`chat-reaction ${reaction.users.includes(me.id) ? 'chat-reaction--mine' : ''}`}
+                onClick={() => props.onReact(reaction.emoji)}
+                aria-pressed={reaction.users.includes(me.id)}
+                aria-label={`${reaction.emoji} ${reaction.users.length}`}
+              >
+                <Emoji emoji={reaction.emoji} />
+                <span>{reaction.users.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {!editing && (
+        <div className="chat-tools" role="toolbar" aria-label="message actions">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button key={emoji} type="button" className="chat-tool" onClick={() => props.onReact(emoji)} aria-label={`react ${emoji}`}>
+              <Emoji emoji={emoji} />
+            </button>
+          ))}
+          <button type="button" className="chat-tool" onClick={props.onPicker} aria-label="more reactions" title="more reactions">
+            <SmileIcon className="chat-tool_icon" />
+          </button>
+          <button type="button" className="chat-tool" onClick={props.onReply} aria-label="reply" title="reply">
+            <ReplyIcon className="chat-tool_icon" />
+          </button>
+          {mine && (
+            <button type="button" className="chat-tool" onClick={props.onEdit} aria-label="edit" title="edit">
+              <PenIcon className="chat-tool_icon" />
+            </button>
+          )}
+          {canDelete && (
+            <button type="button" className="chat-tool chat-tool--danger" onClick={props.onDelete} aria-label="delete" title="delete">
+              <TrashIcon className="chat-tool_icon" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type Typing = Record<number, Record<number, { name: string; until: number }>>
+type Suggestion = { key: string; insert: string; label: string; user: ChatUser | null }
+
+type RoomsProps = {
+  me: ChatProfile
+  onMeChange: (profile: ChatProfile) => void
+  onSignedOut: () => void
+  onNavigate: (url: string) => void
+  onOpenProfile: () => void
+}
+
+function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: RoomsProps) {
+  const [rooms, setRooms] = useState<ChatRoom[]>([])
+  const [activeId, setActiveId] = useState<number | null>(null)
+  const [threads, setThreads] = useState<Record<number, ChatPage>>({})
+  const [online, setOnline] = useState<number[]>([])
+  const [typing, setTyping] = useState<Typing>({})
+  const [pings, setPings] = useState<Record<number, number>>({})
+  const [connected, setConnected] = useState(true)
+  const [draft, setDraft] = useState('')
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<ChatUser[]>([])
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionUsers, setMentionUsers] = useState<ChatUser[]>([])
+  const [mentionIndex, setMentionIndex] = useState(0)
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [card, setCard] = useState<Card | null>(null)
+  const [picker, setPicker] = useState<Popover | null>(null)
+  const [clock, setClock] = useState(() => Date.now())
+  const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const loadingRef = useRef(new Set<number>())
+  const stickRef = useRef(true)
+  const restoreRef = useRef<number | null>(null)
+  const typingSentRef = useRef(0)
+
+  const active = rooms.find((room) => room.id === activeId) ?? null
+  const thread = activeId === null ? undefined : threads[activeId]
+  const staff = RANK[me.role] >= RANK.mod
+  const muted = me.mutedUntil > clock
+  const locked = Boolean(active?.locked) && !staff
+  const categories = rooms
+    .filter((room) => room.kind === 'room')
+    .reduce<{ name: string; rooms: ChatRoom[] }[]>((groups, room) => {
+      const last = groups.at(-1)
+      if (last && last.name === room.category) last.rooms.push(room)
+      else groups.push({ name: room.category, rooms: [room] })
+      return groups
+    }, [])
+  const dms = rooms
+    .filter((room) => room.kind === 'dm')
+    .sort((a, b) => (b.last?.created ?? 0) - (a.last?.created ?? 0) || roomName(a).localeCompare(roomName(b)))
+  const typers = Object.values((activeId !== null && typing[activeId]) || {}).map((entry) => entry.name)
+  const searching = query.trim().length > 0
+  const suggestions: Suggestion[] =
+    mentionQuery === null
+      ? []
+      : [
+          ...(staff && active?.kind === 'room' ? ['everyone', 'here'] : [])
+            .filter((group) => group.startsWith(mentionQuery.toLowerCase()))
+            .map((group) => ({ key: group, insert: group, label: `@${group}`, user: null })),
+          ...mentionUsers.map((user) => ({ key: String(user.id), insert: user.name, label: displayName(user), user })),
+        ].slice(0, 8)
+
+  const loadRooms = async () => {
+    try {
+      const { rooms: list } = await chatApi.rooms()
+      setRooms(list)
+      return list
+    } catch (reason) {
+      setError(messageOf(reason))
+      return []
+    }
+  }
+
+  const markRead = (room: number, id: number | undefined) => {
+    setRooms((list) => list.map((item) => (item.id === room ? { ...item, unread: 0 } : item)))
+    setPings((current) => (current[room] ? { ...current, [room]: 0 } : current))
+    if (id) chatApi.read(room, id).catch(() => {})
+  }
+
+  const loadThread = async (room: number, before?: number) => {
+    if (loadingRef.current.has(room)) return
+    loadingRef.current.add(room)
+    try {
+      const page = await chatApi.messages(room, before)
+      if (before && listRef.current) restoreRef.current = listRef.current.scrollHeight - listRef.current.scrollTop
+      setThreads((current) => ({
+        ...current,
+        [room]: before && current[room]
+          ? { messages: [...page.messages, ...current[room].messages], more: page.more }
+          : page,
+      }))
+      if (!before) markRead(room, page.messages.at(-1)?.id)
+    } catch (reason) {
+      setError(messageOf(reason))
+    } finally {
+      loadingRef.current.delete(room)
+    }
+  }
+
+  const patchMessages = (room: number, change: (message: ChatMessage) => ChatMessage) => {
+    setThreads((current) =>
+      current[room] ? { ...current, [room]: { ...current[room], messages: current[room].messages.map(change) } } : current,
+    )
+  }
+
+  const replaceMessage = (message: ChatMessage) => {
+    patchMessages(message.room, (item) => (item.id === message.id ? message : item))
+    setRooms((list) => list.map((room) => (room.last?.id === message.id ? { ...room, last: message } : room)))
+  }
+
+  const setReactions = (room: number, id: number, reactions: ChatReaction[]) =>
+    patchMessages(room, (item) => (item.id === id ? { ...item, reactions } : item))
+
+  const addMessage = (message: ChatMessage) => {
+    setThreads((current) => {
+      const existing = current[message.room]
+      if (!existing || existing.messages.some((item) => item.id === message.id)) return current
+      return { ...current, [message.room]: { ...existing, messages: [...existing.messages, message] } }
+    })
+    setTyping((current) => {
+      if (!current[message.room]?.[message.author.id]) return current
+      const { [message.author.id]: _, ...rest } = current[message.room]
+      return { ...current, [message.room]: rest }
+    })
+    const room = rooms.find((item) => item.id === message.room)
+    if (!room) {
+      void loadRooms()
+      if (message.author.id !== me.id) playPing()
+      return
+    }
+    const mine = message.author.id === me.id
+    const viewing = message.room === activeId && document.visibilityState === 'visible'
+    const pinged = mentionsMe(message, me) || (room.kind === 'dm' && !mine)
+    setRooms((list) =>
+      list.map((item) =>
+        item.id === message.room ? { ...item, last: message, unread: mine || viewing ? item.unread : item.unread + 1 } : item,
+      ),
+    )
+    if (pinged && !viewing) {
+      setPings((current) => ({ ...current, [message.room]: (current[message.room] ?? 0) + 1 }))
+      playPing()
+    }
+    if (viewing && !mine) chatApi.read(message.room, message.id).catch(() => {})
+  }
+
+  const dropMessage = (room: number, id: number) => {
+    setThreads((current) =>
+      current[room]
+        ? {
+            ...current,
+            [room]: {
+              ...current[room],
+              messages: current[room].messages
+                .filter((item) => item.id !== id)
+                .map((item) => (item.reply?.id === id ? { ...item, reply: null } : item)),
+            },
+          }
+        : current,
+    )
+  }
+
+  const receive = useEffectEvent(addMessage)
+  const forget = useEffectEvent(dropMessage)
+  const edited = useEffectEvent(replaceMessage)
+  const reacted = useEffectEvent(setReactions)
+
+  const updateUser = useEffectEvent((user: ChatProfile) => {
+    const compact: ChatUser = { id: user.id, name: user.name, display: user.display, avatar: user.avatar, role: user.role }
+    const patch = (author: ChatUser): ChatUser => (author.id === user.id ? compact : author)
+    setThreads((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([room, page]) => [
+          room,
+          {
+            ...page,
+            messages: page.messages.map((item) => ({
+              ...item,
+              author: patch(item.author),
+              reply: item.reply && item.reply.author.id === user.id ? { ...item.reply, author: compact } : item.reply,
+            })),
+          },
+        ]),
+      ),
+    )
+    setRooms((list) =>
+      list.map((room) => ({
+        ...room,
+        with: room.with ? patch(room.with) : null,
+        last: room.last ? { ...room.last, author: patch(room.last.author) } : null,
+      })),
+    )
+    setCard((current) => (current && current.user.id === user.id ? { ...current, user: compact, profile: user } : current))
+    setClock(Date.now())
+    if (user.id === me.id) onMeChange(user)
+  })
+
+  const showTyping = useEffectEvent((room: number, user: ChatUser) => {
+    if (user.id === me.id) return
+    const until = Date.now() + 4000
+    setTyping((current) => ({ ...current, [room]: { ...current[room], [user.id]: { name: displayName(user), until } } }))
+    window.setTimeout(() => {
+      setTyping((current) => {
+        const entry = current[room]?.[user.id]
+        if (!entry || entry.until > Date.now()) return current
+        const { [user.id]: _, ...rest } = current[room]
+        return { ...current, [room]: rest }
+      })
+    }, 4100)
+  })
+
+  const reconnected = useEffectEvent(async () => {
+    setThreads({})
+    const list = await loadRooms()
+    const room = activeId ?? list.find((item) => item.name === 'general')?.id ?? list[0]?.id ?? null
+    if (room === null) return
+    setActiveId(room)
+    void loadThread(room)
+  })
+
+  const kicked = useEffectEvent(() => onSignedOut())
+
+  useEffect(() => {
+    const source = new EventSource('/api/chat/events')
+    const on = (type: string, handler: (data: Record<string, unknown>) => void) =>
+      source.addEventListener(type, (event) => handler(JSON.parse((event as MessageEvent<string>).data)))
+
+    source.onopen = () => setConnected(true)
+    source.onerror = () => setConnected(false)
+    on('ready', (data) => {
+      setOnline(data.online as number[])
+      void reconnected()
+    })
+    on('presence', (data) => setOnline(data.online as number[]))
+    on('message', (data) => receive(data.message as ChatMessage))
+    on('edit', (data) => edited(data.message as ChatMessage))
+    on('delete', (data) => forget(data.room as number, data.id as number))
+    on('react', (data) => reacted(data.room as number, data.id as number, data.reactions as ChatReaction[]))
+    on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
+    on('user', (data) => updateUser(data.user as ChatProfile))
+    on('banned', () => {
+      source.close()
+      kicked()
+    })
+    return () => source.close()
+  }, [])
+
+  useEffect(() => {
+    if (!searching) return
+    const timer = window.setTimeout(() => {
+      chatApi.users(query.trim()).then(({ users }) => setResults(users), () => setResults([]))
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [query, searching])
+
+  useEffect(() => {
+    if (!mentionQuery) return
+    const timer = window.setTimeout(() => {
+      chatApi.users(mentionQuery).then(({ users }) => setMentionUsers(users), () => setMentionUsers([]))
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [mentionQuery])
+
+  useEffect(() => {
+    const left = me.mutedUntil - Date.now()
+    if (left <= 0) return
+    const timer = window.setTimeout(() => setClock(Date.now()), left + 500)
+    return () => window.clearTimeout(timer)
+  }, [me.mutedUntil])
+
+  const readActive = useEffectEvent(() => {
+    if (activeId !== null && document.visibilityState === 'visible') markRead(activeId, thread?.messages.at(-1)?.id)
+  })
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', readActive)
+    return () => document.removeEventListener('visibilitychange', readActive)
+  }, [])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    if (restoreRef.current !== null) {
+      list.scrollTop = list.scrollHeight - restoreRef.current
+      restoreRef.current = null
+    } else if (stickRef.current) {
+      list.scrollTop = list.scrollHeight
+    }
+  }, [thread, typers.length])
+
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`
+  }, [draft])
+
+  const select = (room: number) => {
+    stickRef.current = true
+    setActiveId(room)
+    setError('')
+    setCard(null)
+    setReplyTo(null)
+    setEditingId(null)
+    setMentionQuery(null)
+    const loaded = threads[room]
+    if (loaded) markRead(room, loaded.messages.at(-1)?.id)
+    else void loadThread(room)
+    if (!window.matchMedia('(min-width: 900px)').matches) setSideOpen(false)
+    inputRef.current?.focus()
+  }
+
+  const toggleCategory = (name: string) => {
+    const next = collapsed.includes(name) ? collapsed.filter((item) => item !== name) : [...collapsed, name]
+    setCollapsed(next)
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next))
+    } catch {}
+  }
+
+  const openDm = async (name: string) => {
+    try {
+      const { room } = await chatApi.openDm(name)
+      setRooms((list) => (list.some((item) => item.id === room.id) ? list : [...list, room]))
+      setQuery('')
+      select(room.id)
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const showCard = (user: ChatUser, event: MouseEvent<HTMLElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setPicker(null)
+    setClock(Date.now())
+    setCard({ user, profile: null, x: rect.left, y: rect.bottom + 8 })
+    chatApi.profile(user.id).then(
+      ({ profile }) => setCard((current) => (current && current.user.id === user.id ? { ...current, profile } : current)),
+      () => {},
+    )
+  }
+
+  const openPicker = (id: number, event: MouseEvent<HTMLElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setCard(null)
+    setPicker({ id, x: rect.right - 292, y: rect.bottom + 6 })
+  }
+
+  const react = async (message: ChatMessage, emoji: string) => {
+    setPicker(null)
+    try {
+      const { reactions } = await chatApi.react(message.id, emoji)
+      setReactions(message.room, message.id, reactions)
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const saveEdit = async (message: ChatMessage, body: string) => {
+    setEditingId(null)
+    if (body.trim() === message.body) return
+    try {
+      replaceMessage((await chatApi.edit(message.id, body)).message)
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const jumpTo = (id: number) => {
+    const element = document.getElementById(`message-${id}`)
+    if (!element) return
+    element.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    element.classList.remove('chat-msg--flash')
+    void element.offsetWidth
+    element.classList.add('chat-msg--flash')
+  }
+
+  const send = async () => {
+    const body = draft.trim()
+    if (!body || activeId === null) return
+    const reply = replyTo
+    setDraft('')
+    setReplyTo(null)
+    setMentionQuery(null)
+    stickRef.current = true
+    try {
+      const { message } = await chatApi.send(activeId, body, reply?.id)
+      addMessage(message)
+    } catch (reason) {
+      setDraft(body)
+      setReplyTo(reply)
+      setError(messageOf(reason))
+    }
+  }
+
+  const remove = async (message: ChatMessage) => {
+    try {
+      await chatApi.remove(message.id)
+      dropMessage(message.room, message.id)
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const signOut = async () => {
+    await chatApi.logout().catch(() => {})
+    onSignedOut()
+  }
+
+  const pickSuggestion = (suggestion: Suggestion) => {
+    const input = inputRef.current
+    const caret = input?.selectionStart ?? draft.length
+    const before = draft.slice(0, caret).replace(/@[a-z0-9_.-]*$/i, `@${suggestion.insert} `)
+    const next = before + draft.slice(caret)
+    setDraft(next)
+    setMentionQuery(null)
+    window.requestAnimationFrame(() => {
+      input?.focus()
+      input?.setSelectionRange(before.length, before.length)
+    })
+  }
+
+  const onInput = (value: string, caret: number) => {
+    setDraft(value)
+    const match = MENTION_DRAFT.exec(value.slice(0, caret))
+    setMentionQuery(match ? match[1] : null)
+    setMentionIndex(0)
+    if (activeId !== null && value && Date.now() - typingSentRef.current > 2500) {
+      typingSentRef.current = Date.now()
+      chatApi.typing(activeId).catch(() => {})
+    }
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setMentionIndex((index) => (index + step + suggestions.length) % suggestions.length)
+        return
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault()
+        pickSuggestion(suggestions[Math.min(mentionIndex, suggestions.length - 1)])
+        return
+      }
+      if (event.key === 'Escape') {
+        setMentionQuery(null)
+        return
+      }
+    }
+    if (event.key === 'Escape' && replyTo) {
+      setReplyTo(null)
+      return
+    }
+    if (event.key === 'ArrowUp' && !draft && thread) {
+      const last = thread.messages.findLast((message) => message.author.id === me.id)
+      if (last) {
+        event.preventDefault()
+        setEditingId(last.id)
+      }
+      return
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      void send()
+    }
+  }
+
+  const onScroll = () => {
+    const list = listRef.current
+    if (!list) return
+    stickRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80
+    if (list.scrollTop < 120 && activeId !== null && thread?.more) {
+      void loadThread(activeId, thread.messages[0]?.id)
+    }
+  }
+
+  const typingText =
+    typers.length === 0
+      ? ''
+      : typers.length === 1
+        ? `${typers[0]} is typing…`
+        : typers.length === 2
+          ? `${typers[0]} and ${typers[1]} are typing…`
+          : 'several people are typing…'
+
+  const blockedText = muted
+    ? `you're timed out until ${time(me.mutedUntil)}`
+    : locked && active
+      ? `only staff can post in #${active.name}`
+      : ''
+
+  const roomRow = (room: ChatRoom, index: number) => {
+    const pinged = pings[room.id] ?? 0
+    const loud = pinged > 0 || (room.kind === 'dm' && room.unread > 0)
+    return (
+      <button
+        key={room.id}
+        type="button"
+        className={`chat-room ${room.id === activeId ? 'chat-room--active' : ''} ${room.unread > 0 ? 'chat-room--unread' : ''}`}
+        style={order(index)}
+        onClick={() => select(room.id)}
+        aria-current={room.id === activeId ? 'page' : undefined}
+      >
+        {room.kind === 'room' ? (
+          room.locked ? <LockIcon className="chat-room_icon" /> : <HashIcon className="chat-room_icon" />
+        ) : (
+          <Avatar user={room.with ?? { name: '?', avatar: null }} size="sm" />
+        )}
+        <span className="chat-room_text">
+          <span className="chat-room_name">{roomName(room)}</span>
+          {room.kind === 'dm' && room.last && (
+            <span className="chat-room_preview">
+              {room.last.author.id === me.id ? 'you: ' : ''}
+              {room.last.body}
+            </span>
+          )}
+        </span>
+        {room.unread > 0 && room.id !== activeId && (
+          <span className={`chat-room_badge ${loud ? 'chat-room_badge--loud' : ''}`}>
+            {pinged > 0 && room.kind === 'room' ? `@${pinged}` : room.unread > 99 ? '99+' : room.unread}
+          </span>
+        )}
+      </button>
+    )
+  }
+
+  return (
+    <main className={`chat ${sideOpen ? '' : 'chat--side-closed'}`}>
+      <aside className="chat-side" aria-label="conversations" inert={!sideOpen}>
+        <div className="chat-side_brand">
+          <img className="chat-side_logo" src="/logo.png" alt="" />
+          <span className="chat-side_name">chat</span>
+          <span className="chat-side_online">{online.length} online</span>
+        </div>
+
+        <div className="chat-find">
+          <label className="chat-find_field">
+            <SearchIcon className="chat-find_icon" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="message someone by username"
+              aria-label="find a user"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          {searching && (
+            <div className="chat-find_results">
+              {results.length === 0 && <p className="chat-find_empty">no one found</p>}
+              {results.map((user) => (
+                <button key={user.id} type="button" className="chat-find_result" onClick={() => void openDm(user.name)}>
+                  <Avatar user={user} size="sm" />
+                  <span className="chat-find_names">
+                    <span className="chat-find_display">{displayName(user)}</span>
+                    {user.display && <span className="chat-find_handle">@{user.name}</span>}
+                  </span>
+                  {online.includes(user.id) && <span className="chat-find_status">online</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <nav className="chat-side_list">
+          {categories.map((category) => {
+            const closed = collapsed.includes(category.name)
+            const shown = closed
+              ? category.rooms.filter((room) => room.id === activeId || room.unread > 0)
+              : category.rooms
+            return (
+              <section key={category.name} className="chat-category">
+                <button
+                  type="button"
+                  className={`chat-category_toggle ${closed ? 'chat-category_toggle--closed' : ''}`}
+                  onClick={() => toggleCategory(category.name)}
+                  aria-expanded={!closed}
+                >
+                  <ChevronDownIcon className="chat-category_chevron" />
+                  {category.name}
+                </button>
+                {shown.map(roomRow)}
+              </section>
+            )
+          })}
+          <section className="chat-category">
+            <h2 className="chat-category_title">direct messages</h2>
+            {dms.length === 0 && <p className="chat-side_empty">search a username above to start one</p>}
+            {dms.map(roomRow)}
+          </section>
+        </nav>
+
+        <div className="chat-me">
+          <button type="button" className="chat-me_profile" onClick={onOpenProfile} title="edit your profile">
+            <Avatar user={me} />
+            <span className="chat-me_names">
+              <span className="chat-me_name">
+                {displayName(me)}
+                <RoleBadge role={me.role} />
+              </span>
+              <span className="chat-me_handle">@{me.name}</span>
+            </span>
+          </button>
+          <button type="button" className="chat-icon-button" onClick={() => void signOut()} aria-label="sign out" title="sign out">
+            <LogOutIcon className="chat-icon-button_icon" />
+          </button>
+        </div>
+      </aside>
+
+      <button type="button" className="chat-scrim" onClick={() => setSideOpen(false)} aria-label="close conversations" tabIndex={-1} />
+
+      <section className="chat-main">
+        <header className="chat-main_head">
+          <button
+            type="button"
+            className="chat-icon-button"
+            onClick={() => setSideOpen(!sideOpen)}
+            aria-label={sideOpen ? 'hide conversations' : 'show conversations'}
+            aria-expanded={sideOpen}
+          >
+            <PanelIcon className="chat-icon-button_icon" />
+          </button>
+          {active && (
+            <div className="chat-main_title">
+              {active.kind === 'room' ? (
+                active.locked ? <LockIcon className="chat-main_hash" /> : <HashIcon className="chat-main_hash" />
+              ) : (
+                <Avatar user={active.with ?? { name: '?', avatar: null }} size="sm" />
+              )}
+              <h1 className="chat-main_name">{roomName(active)}</h1>
+              <span className="chat-main_meta">
+                {active.kind === 'room'
+                  ? active.topic
+                  : active.with && online.includes(active.with.id)
+                    ? 'online'
+                    : 'offline'}
+              </span>
+            </div>
+          )}
+          {!connected && <span className="chat-main_status">reconnecting…</span>}
+        </header>
+
+        <div ref={listRef} className="chat-list" onScroll={onScroll}>
+          {thread && thread.messages.length === 0 && active && (
+            <div className="chat-empty">
+              <img className="chat-empty_logo" src="/logo.png" alt="" />
+              <p className="chat-empty_title">
+                {active.kind === 'room' ? `this is the start of #${active.name}` : `this is the start of your DMs with ${roomName(active)}`}
+              </p>
+              <p className="chat-empty_text">{active.kind === 'room' ? active.topic : 'say hi 👋'}</p>
+            </div>
+          )}
+          {!thread && activeId !== null && <div className="chat-loading">loading messages…</div>}
+          {thread?.more && <div className="chat-loading">loading older messages…</div>}
+
+          {thread?.messages.map((message, index) => {
+            const previous = thread.messages[index - 1]
+            const newDay = !previous || dayKey(previous.created) !== dayKey(message.created)
+            const grouped =
+              !newDay &&
+              !message.reply &&
+              previous.author.id === message.author.id &&
+              message.created - previous.created < 5 * 60_000
+            const canDelete =
+              message.author.id === me.id || (staff && RANK[me.role] > RANK[message.author.role])
+            return (
+              <Fragment key={message.id}>
+                {newDay && (
+                  <div className="chat-day">
+                    <span>{dayLabel(message.created)}</span>
+                  </div>
+                )}
+                <MessageRow
+                  message={message}
+                  grouped={grouped}
+                  me={me}
+                  editing={editingId === message.id}
+                  canDelete={canDelete}
+                  onReact={(emoji) => void react(message, emoji)}
+                  onPicker={(event) => openPicker(message.id, event)}
+                  onReply={() => {
+                    setReplyTo(message)
+                    inputRef.current?.focus()
+                  }}
+                  onEdit={() => setEditingId(message.id)}
+                  onSaveEdit={(body) => void saveEdit(message, body)}
+                  onCancelEdit={() => setEditingId(null)}
+                  onDelete={() => void remove(message)}
+                  onCard={showCard}
+                  onJump={jumpTo}
+                  onLink={onNavigate}
+                />
+              </Fragment>
+            )
+          })}
+        </div>
+
+        <form
+          className="chat-composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void send()
+          }}
+        >
+          <p className="chat-composer_status" role={error ? 'alert' : undefined}>
+            {error ? (
+              <span className="chat-composer_error">
+                {error}
+                <button type="button" className="chat-composer_dismiss" onClick={() => setError('')}>
+                  ok
+                </button>
+              </span>
+            ) : (
+              typingText
+            )}
+          </p>
+
+          {suggestions.length > 0 && (
+            <div className="chat-suggest" role="listbox" aria-label="mention someone">
+              {suggestions.map((suggestion, index) => (
+                <button
+                  key={suggestion.key}
+                  type="button"
+                  role="option"
+                  aria-selected={index === mentionIndex}
+                  className="chat-suggest_item"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickSuggestion(suggestion)}
+                >
+                  {suggestion.user ? <Avatar user={suggestion.user} size="sm" /> : <span className="chat-suggest_at">@</span>}
+                  <span className="chat-suggest_label">{suggestion.label}</span>
+                  {suggestion.user ? (
+                    <span className="chat-suggest_handle">@{suggestion.user.name}</span>
+                  ) : (
+                    <span className="chat-suggest_handle">{suggestion.insert === 'here' ? 'people online' : 'everyone'}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {replyTo && (
+            <div className="chat-replying">
+              <ReplyIcon className="chat-replying_icon" />
+              <span className="chat-replying_text">
+                replying to <strong>{displayName(replyTo.author)}</strong>
+              </span>
+              <button type="button" className="chat-replying_close" onClick={() => setReplyTo(null)} aria-label="cancel reply">
+                <CloseIcon className="chat-replying_icon" />
+              </button>
+            </div>
+          )}
+
+          <div className={`chat-composer_box ${replyTo ? 'chat-composer_box--reply' : ''}`}>
+            <textarea
+              ref={inputRef}
+              className="chat-composer_input"
+              rows={1}
+              value={draft}
+              maxLength={MAX_BODY}
+              onChange={(event) => onInput(event.target.value, event.target.selectionStart)}
+              onKeyDown={onKeyDown}
+              onBlur={() => setMentionQuery(null)}
+              placeholder={
+                blockedText ||
+                (active ? `message ${active.kind === 'room' ? '#' : ''}${roomName(active)}` : 'message')
+              }
+              aria-label="message"
+              disabled={!active || Boolean(blockedText)}
+            />
+            <button type="submit" className="chat-send" disabled={!draft.trim() || !active || Boolean(blockedText)} aria-label="send">
+              <ArrowUpIcon className="chat-send_icon" />
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {picker && (
+        <ReactionPicker
+          at={picker}
+          onClose={() => setPicker(null)}
+          onPick={(emoji) => {
+            const message = thread?.messages.find((item) => item.id === picker.id)
+            if (message) void react(message, emoji)
+          }}
+        />
+      )}
+
+      {card && (
+        <ProfileCard
+          card={card}
+          me={me}
+          now={clock}
+          online={online.includes(card.user.id)}
+          onMessage={() => {
+            setCard(null)
+            void openDm(card.user.name)
+          }}
+          onEdit={onOpenProfile}
+          onClose={() => setCard(null)}
+          onProfile={(profile) =>
+            setCard((current) => (current && current.user.id === profile.id ? { ...current, profile } : current))
+          }
+        />
+      )}
+    </main>
+  )
+}
+
+type ChatProps = {
+  onNavigate: (url: string) => void
+  onOpenProfile: () => void
+}
+
+function Chat({ onNavigate, onOpenProfile }: ChatProps) {
+  const [me, setMe] = useState<ChatProfile | null | undefined>(undefined)
+
+  useEffect(() => {
+    chatApi.me().then(
+      ({ profile }) => setMe(profile),
+      () => setMe(null),
+    )
+  }, [])
+
+  if (me === undefined) {
+    return (
+      <main className="auth">
+        <img className="auth_logo auth_logo--waiting" src="/logo.png" alt="loading chat" />
+      </main>
+    )
+  }
+  if (!me) return <AuthCard onSignedIn={(session) => setMe(session.profile)} />
+  return (
+    <ChatRooms
+      key={me.id}
+      me={me}
+      onMeChange={setMe}
+      onSignedOut={() => setMe(null)}
+      onNavigate={onNavigate}
+      onOpenProfile={onOpenProfile}
+    />
+  )
+}
+
+export default Chat

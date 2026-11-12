@@ -3,8 +3,7 @@ import type { UrlChangeEvent } from '@mercuryworkshop/scramjet'
 import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './settings-store'
 
 export const DEFAULT_WISP_URL: string =
-  import.meta.env.VITE_WISP_URL ||
-  'wss://artemata.it/stream/534141f4509ce83f5bd805d11df1d7ce5d30a6679fd4c27dbf28fc7c2fb4a710/'
+  import.meta.env.VITE_WISP_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
 
 const wispUrl = () => getSettings().wispServer || DEFAULT_WISP_URL
 
