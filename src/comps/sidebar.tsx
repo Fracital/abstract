@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { CloudIcon, GamesIcon, Icon, MediaIcon, MusicIcon, SparklesIcon } from './icons'
+import { ChatIcon, GamesIcon, Icon, MediaIcon, MusicIcon, SparklesIcon } from './icons'
 import './sidebar.css'
 
 type NavItem = {
@@ -26,7 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'ai',
-    label: 'Create',
+    label: 'ai (free!!!)',
     icon: <SparklesIcon className="nav__icon" />,
   },
   {
@@ -35,9 +35,9 @@ const NAV_ITEMS: NavItem[] = [
     icon: <MusicIcon className="nav__icon" />,
   },
   {
-    id: 'cloud',
-    label: 'Cloud',
-    icon: <CloudIcon className="nav__icon" />,
+    id: 'chat',
+    label: 'Chat',
+    icon: <ChatIcon className="nav__icon" />,
   },
 ]
 

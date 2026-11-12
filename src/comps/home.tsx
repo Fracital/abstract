@@ -70,7 +70,14 @@ function Home({ onOpen, onNavigate }: HomeProps) {
   return (
     <main className="home">
       <header className="home__brand">
-        <img className="home__logo" src="/logo.png" alt="" />
+        <button
+          type="button"
+          className="home__logo-button"
+          onClick={() => onNavigate('https://discord.gg/goguardian')}
+          aria-label="join our discord"
+        >
+          <img className="home__logo" src="/logo.png" alt="" />
+        </button>
         <h1 className="home__title">abstract</h1>
       </header>
 

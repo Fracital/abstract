@@ -35,6 +35,20 @@
   scale: 1.12;
 }
 
+.home__logo-button {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: 50%;
+}
+
+.home__logo-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+
 .home__title {
   margin: 0;
   font-size: 30px;
