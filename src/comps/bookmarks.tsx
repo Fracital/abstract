@@ -36,7 +36,7 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
   { id: 'instagram', label: 'instagram', url: 'https://www.instagram.com/' },
   { id: 'tiktok', label: 'tiktok', url: 'https://www.tiktok.com/' },
   { id: 'youtube', label: 'youtube', url: 'https://www.youtube.com/' },
-  { id: 'claude', label: 'claude', url: 'https://claude.ai/' },
+  { id: 'music', label: 'music', url: '#music' },
   { id: 'games', label: 'games', url: '#games' },
   { id: 'movies', label: 'movies', url: '#media' },
   { id: 'ai', label: 'ai', url: '#ai' },

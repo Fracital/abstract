@@ -36,7 +36,7 @@ export const SEARCH_ENGINES = {
 
 export const PROXIES = {
   scramjet: { name: 'Scramjet' },
-  powermouse: { name: 'PowerMouse' },
+  powermouse: { name: 'Stomp' },
 }
 
 export const isWispUrl = (value: string) => {
