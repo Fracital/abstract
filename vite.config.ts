@@ -69,6 +69,7 @@ export default defineConfig(({ mode }) => {
         owners: (env.CHAT_OWNERS ?? '').split(','),
         sdkDir: resolve('sdk'),
         siteName: env.CHAT_SITE_NAME,
+        publicUrl: env.CHAT_PUBLIC_URL,
       }),
     ],
     build: {

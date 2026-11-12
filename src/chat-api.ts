@@ -91,6 +91,29 @@ export type LinkedChat = {
 export type LinkData = { links: LinkedChat[]; localChannels: { slug: string; name: string }[] }
 export type LinkMapping = { remote: string; local: string }
 
+export type PartnerSite = {
+  id: number
+  address: string
+  api: string
+  name: string
+  state: 'approved' | 'pending'
+  created: number
+  remoteState: '' | 'pending' | 'linked'
+  error: string
+  partnerId: number | null
+  sharing: string[]
+  readers: number
+  link: LinkedChat | null
+}
+
+export type SiteData = {
+  you: string
+  pending: number
+  channels: SharedChannel[]
+  localChannels: { slug: string; name: string }[]
+  sites: PartnerSite[]
+}
+
 export type ProfileChanges = { name?: string; display?: string; bio?: string; banner?: string | null }
 
 export const MAX_AVATAR = 2 * 1024 * 1024
@@ -134,6 +157,11 @@ export const chatApi = {
   updateLink: (id: number, change: { name?: string; token?: string; active?: boolean; channels?: LinkMapping[] }) =>
     call<LinkData>(`links/${id}`, change),
   removeLink: (id: number) => call<LinkData>(`links/${id}`, undefined, 'DELETE'),
+  sites: () => call<SiteData>('sites'),
+  approveSite: (address: string, channels: string[]) => call<SiteData>('sites', { address, channels }),
+  acceptSite: (id: number, channels: string[]) => call<SiteData>(`sites/${id}/approve`, { channels }),
+  resendSite: (id: number) => call<SiteData>(`sites/${id}/retry`, {}),
+  removeSite: (id: number) => call<SiteData>(`sites/${id}`, undefined, 'DELETE'),
   send: (room: number, body: string, reply?: number) =>
     call<{ message: ChatMessage }>(`rooms/${room}/messages`, { body, reply }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),

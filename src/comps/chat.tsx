@@ -514,6 +514,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [card, setCard] = useState<Card | null>(null)
   const [picker, setPicker] = useState<Popover | null>(null)
   const [partnersOpen, setPartnersOpen] = useState(false)
+  const [siteRequests, setSiteRequests] = useState(0)
   const [clock, setClock] = useState(() => Date.now())
   const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
   const listRef = useRef<HTMLDivElement>(null)
@@ -733,6 +734,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('delete', (data) => forget(data.room as number, data.id as number | string))
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
+    on('sites', (data) => setSiteRequests(data.pending as number))
     on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
     on('user', (data) => updateUser(data.user as ChatProfile))
     on('banned', () => {
@@ -741,6 +743,16 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     })
     return () => source.close()
   }, [])
+
+  const isAdmin = RANK[me.role] >= RANK.admin
+
+  useEffect(() => {
+    if (!isAdmin) return
+    chatApi.sites().then(
+      (data) => setSiteRequests(data.pending),
+      () => {},
+    )
+  }, [isAdmin])
 
   useEffect(() => {
     if (!searching) return
@@ -1045,15 +1057,16 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           <img className="chat-side_logo" src="/logo.png" alt="" />
           <span className="chat-side_name">chat</span>
           <span className="chat-side_online">{online.length} online</span>
-          {RANK[me.role] >= RANK.admin && (
+          {isAdmin && (
             <button
               type="button"
               className="chat-icon-button chat-side_partners"
               onClick={() => setPartnersOpen(true)}
-              aria-label="partners and linked chats"
-              title="partners and linked chats"
+              aria-label={siteRequests > 0 ? `partners, ${siteRequests} waiting for approval` : 'partners'}
+              title={siteRequests > 0 ? `${siteRequests} site${siteRequests === 1 ? '' : 's'} asking to partner` : 'partners'}
             >
               <LinkIcon className="chat-icon-button_icon" />
+              {siteRequests > 0 && <span className="chat-side_partners-count">{siteRequests}</span>}
             </button>
           )}
         </div>

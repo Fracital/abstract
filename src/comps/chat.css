@@ -83,9 +83,30 @@
   border-radius: 10px;
 }
 
+.chat-side_partners {
+  position: relative;
+}
+
 .chat-side_partners .chat-icon-button_icon {
   width: 15px;
   height: 15px;
+}
+
+.chat-side_partners-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-contrast);
+  animation: pop 0.3s var(--spring);
 }
 
 .chat-find {

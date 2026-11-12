@@ -1,9 +1,16 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
 import { mkdirSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isIP, isIPv4 } from 'node:net'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
-import { AbstractChat, type ChatMessage as LinkMessage, type ChatChannel as LinkChannel } from '../sdk/abstract-chat.ts'
+import {
+  AbstractChat,
+  type ChatChannel as LinkChannel,
+  type ChatMessage as LinkMessage,
+  type PartnerInfo,
+} from '../sdk/abstract-chat.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -160,6 +167,19 @@ const SCHEMA = `
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     PRIMARY KEY (link_id, remote_channel)
   );
+  CREATE TABLE IF NOT EXISTS sites (
+    id INTEGER PRIMARY KEY,
+    api TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,
+    their_token TEXT,
+    partner_id INTEGER REFERENCES partners(id) ON DELETE SET NULL,
+    link_id INTEGER REFERENCES links(id) ON DELETE SET NULL,
+    remote_state TEXT NOT NULL DEFAULT '',
+    our_api TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL
+  );
 `
 
 const COLUMNS = {
@@ -181,6 +201,9 @@ const COLUMNS = {
     edited: 'INTEGER',
     reply_to: 'INTEGER',
     everyone: 'INTEGER NOT NULL DEFAULT 0',
+  },
+  sites: {
+    our_api: "TEXT NOT NULL DEFAULT ''",
   },
 }
 
@@ -270,6 +293,39 @@ function clientAddress(request: IncomingMessage) {
   return local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote
 }
 
+function privateAddress(ip: string) {
+  const address = ip.toLowerCase().replace(/^::ffff:/, '')
+  if (isIPv4(address)) {
+    const [a, b] = address.split('.').map(Number)
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    )
+  }
+  return address === '::' || address === '::1' || /^f[cd]/.test(address) || /^fe[89ab]/.test(address)
+}
+
+/** Whether a url points at this machine or a private network (or can't be resolved at all). */
+async function reachesPrivate(url: string) {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+  if (isIP(host)) return privateAddress(host)
+  if (host === 'localhost' || host.endsWith('.localhost')) return true
+  try {
+    return (await lookup(host, { all: true })).some((entry) => privateAddress(entry.address))
+  } catch {
+    return true
+  }
+}
+
+/** fetch for talking to other sites: no redirects (they could point anywhere) and a time limit. */
+const siteFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, redirect: 'manual', signal: init?.signal ?? AbortSignal.timeout(10_000) })
+
 function cookieToken(request: IncomingMessage) {
   for (const part of (request.headers.cookie ?? '').split(';')) {
     const [key, ...value] = part.trim().split('=')
@@ -307,9 +363,12 @@ const SDK_FILES: Record<string, string> = {
   'README.md': 'text/markdown; charset=utf-8',
 }
 
-export type ChatOptions = { owners?: string[]; sdkDir?: string; siteName?: string }
+export type ChatOptions = { owners?: string[]; sdkDir?: string; siteName?: string; publicUrl?: string }
 
-export function createChat(file: string, { owners = [], sdkDir = '', siteName = 'abstract' }: ChatOptions = {}) {
+export function createChat(
+  file: string,
+  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '' }: ChatOptions = {},
+) {
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -385,6 +444,19 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
     createLink: db.prepare('INSERT INTO links (name, url, token, created) VALUES (?, ?, ?, ?)'),
     updateLink: db.prepare('UPDATE links SET name = ?, token = ?, active = ? WHERE id = ?'),
     deleteLink: db.prepare('DELETE FROM links WHERE id = ?'),
+    deletePartner: db.prepare('DELETE FROM partners WHERE id = ?'),
+    sites: db.prepare('SELECT * FROM sites ORDER BY created DESC'),
+    siteById: db.prepare('SELECT * FROM sites WHERE id = ?'),
+    siteByApi: db.prepare('SELECT * FROM sites WHERE api = ?'),
+    pendingSites: db.prepare("SELECT COUNT(*) AS count FROM sites WHERE state = 'pending'"),
+    createSite: db.prepare('INSERT INTO sites (api, name, state, their_token, created) VALUES (?, ?, ?, ?, ?)'),
+    requestSite: db.prepare("UPDATE sites SET name = ?, their_token = ?, state = 'pending' WHERE id = ?"),
+    approveSite: db.prepare("UPDATE sites SET state = 'approved', their_token = NULL WHERE id = ?"),
+    siteParts: db.prepare('UPDATE sites SET name = ?, partner_id = ?, link_id = ? WHERE id = ?'),
+    siteResult: db.prepare('UPDATE sites SET remote_state = ?, error = ? WHERE id = ?'),
+    siteOurApi: db.prepare('UPDATE sites SET our_api = ? WHERE id = ?'),
+    deleteSite: db.prepare('DELETE FROM sites WHERE id = ?'),
+    admins: db.prepare("SELECT id FROM users WHERE role IN ('owner', 'admin')"),
     linkRooms: db.prepare(`
       SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
     `),
@@ -1026,8 +1098,25 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
 
   for (const row of sql.links.all()) startLink(row)
 
-  const linkList = () => ({
-    links: sql.links.all().map((row) => {
+  /** Partners and links that belong to an approved site are managed on the sites tab, not by hand. */
+  const siteManaged = () => {
+    const rows = sql.sites.all()
+    return {
+      partners: new Set(rows.map((row) => Number(row.partner_id)).filter(Boolean)),
+      links: new Set(rows.map((row) => Number(row.link_id)).filter(Boolean)),
+    }
+  }
+
+  const linkList = (includeManaged = false) => {
+    const managed = siteManaged().links
+    return {
+      links: allLinks().filter((link) => includeManaged || !managed.has(link.id)),
+      localChannels: sql.publicRooms.all().map((row) => ({ slug: String(row.slug), name: String(row.name) })),
+    }
+  }
+
+  const allLinks = () =>
+    sql.links.all().map((row) => {
       const id = Number(row.id)
       const state = links.get(id)
       return {
@@ -1042,9 +1131,7 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
         remoteChannels: state?.remoteChannels ?? [],
         channels: sql.linkRooms.all(id).map((room) => ({ remote: String(room.remote_channel), local: String(room.slug) })),
       }
-    }),
-    localChannels: sql.publicRooms.all().map((row) => ({ slug: String(row.slug), name: String(row.name) })),
-  })
+    })
 
   const mapLinkChannels = (id: number, channels: unknown) => {
     if (!Array.isArray(channels)) return
@@ -1118,29 +1205,34 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
     throw new ChatError(404, 'unknown link route')
   }
 
-  const partnerList = () => {
+  const allPartners = () => {
     const shared = new Map<number, string[]>()
     for (const row of sql.allPartnerRooms.all()) {
       const id = Number(row.partner_id)
       shared.set(id, [...(shared.get(id) ?? []), String(row.slug)])
     }
-    return {
-      partners: sql.partners.all().map((row) => ({
-        id: Number(row.id),
-        slug: String(row.slug),
-        name: String(row.name),
-        created: Number(row.created),
-        lastUsed: row.last_used === null ? null : Number(row.last_used),
-        active: Number(row.active) === 1,
-        connected: partnerStreams.get(Number(row.id))?.size ?? 0,
-        channels: shared.get(Number(row.id)) ?? [],
-      })),
-      channels: sql.publicRooms.all().map((row) => ({
-        slug: String(row.slug),
-        name: String(row.name),
-        readOnly: Number(row.locked) === 1,
-      })),
-    }
+    return sql.partners.all().map((row) => ({
+      id: Number(row.id),
+      slug: String(row.slug),
+      name: String(row.name),
+      created: Number(row.created),
+      lastUsed: row.last_used === null ? null : Number(row.last_used),
+      active: Number(row.active) === 1,
+      connected: partnerStreams.get(Number(row.id))?.size ?? 0,
+      channels: shared.get(Number(row.id)) ?? [],
+    }))
+  }
+
+  const shareableChannels = () =>
+    sql.publicRooms.all().map((row) => ({
+      slug: String(row.slug),
+      name: String(row.name),
+      readOnly: Number(row.locked) === 1,
+    }))
+
+  const partnerList = () => {
+    const managed = siteManaged().partners
+    return { partners: allPartners().filter((partner) => !managed.has(partner.id)), channels: shareableChannels() }
   }
 
   const shareChannels = (partnerId: number, channels: unknown) => {
@@ -1197,6 +1289,266 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
     throw new ChatError(404, 'unknown partner route')
   }
 
+  // Approved sites. Two abstract sites partner only once each has approved the other's address. Their servers then
+  // swap read-only tokens directly: a token is only ever sent to the address it was approved for, and nobody copies it.
+
+  const PARTNER_PATH = '/api/chat/partner/v1'
+
+  /** The address other sites reach this one at: CHAT_PUBLIC_URL, or else the address the admin's browser is using. */
+  const publicOrigin = (request: IncomingMessage) => {
+    const forwarded = String(request.headers['x-forwarded-proto'] ?? '').split(',')[0].trim()
+    const host = request.headers.host ? `${forwarded || 'http'}://${request.headers.host}` : ''
+    for (const candidate of [publicUrl, String(request.headers.origin ?? ''), host]) {
+      try {
+        const url = new URL(candidate)
+        if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin
+      } catch {}
+    }
+    return ''
+  }
+
+  /** Turns "their-site.com", "https://their-site.com" or a full partner api url into the partner api url. */
+  const siteApi = (value: unknown) => {
+    let text = typeof value === 'string' ? value.trim() : ''
+    if (text && !/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`
+    try {
+      const url = new URL(text)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error()
+      return `${url.origin}${url.pathname.replace(/\/+$/, '') || PARTNER_PATH}`
+    } catch {
+      throw new ChatError(400, "that isn't a valid site address")
+    }
+  }
+
+  const slugFor = (name: string, api: string) => {
+    const base =
+      (name || new URL(api).host).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'site'
+    const first = base.length >= 2 ? base : `${base}-site`
+    let slug = first
+    for (let n = 2; sql.partnerSlugTaken.get(slug); n += 1) slug = `${first}-${n}`
+    return slug
+  }
+
+  const pendingCount = () => Number(sql.pendingSites.get()?.count ?? 0)
+
+  const notifyAdmins = () =>
+    emit(
+      sql.admins.all().map((row) => Number(row.id)),
+      'sites',
+      { pending: pendingCount() },
+    )
+
+  /** Asks their server who it is with a token they gave us. Only the site at that address could have issued it. */
+  const verifySite = (api: string, token: string) => new AbstractChat({ api, token, fetch: siteFetch }).me()
+
+  /** Reads their channels with the token they gave us, showing same-named channels in ours by default. */
+  const attachLink = (row: Row, name: string, token: string, info: PartnerInfo) => {
+    let linkId = row.link_id === null ? 0 : Number(row.link_id)
+    if (linkId && sql.linkById.get(linkId)) sql.updateLink.run(name, token, 1, linkId)
+    else {
+      linkId = Number(sql.createLink.run(name, String(row.api), token, Date.now()).lastInsertRowid)
+      const local = new Set(sql.publicRooms.all().map((room) => String(room.slug)))
+      mapLinkChannels(
+        linkId,
+        info.channels.filter((channel) => local.has(channel.slug)).map((channel) => ({ remote: channel.slug, local: channel.slug })),
+      )
+    }
+    sql.siteParts.run(name, row.partner_id, linkId, Number(row.id))
+    const link = sql.linkById.get(linkId)
+    if (link) startLink(link)
+  }
+
+  /** Gives the site a fresh token (the old one stops working) and returns it along with its partner row. */
+  const issueToken = (id: number) => {
+    const row = sql.siteById.get(id)
+    if (!row) return null
+    const token = newPartnerToken()
+    const name = String(row.name)
+    let partnerId = row.partner_id === null ? 0 : Number(row.partner_id)
+    if (partnerId && sql.partnerById.get(partnerId)) {
+      sql.setPartnerToken.run(sha256(token), partnerId)
+      sql.updatePartner.run(name, 1, partnerId)
+      disconnectPartner(partnerId)
+    } else {
+      partnerId = Number(sql.createPartner.run(slugFor(name, String(row.api)), name, sha256(token), Date.now()).lastInsertRowid)
+      sql.siteParts.run(name, partnerId, row.link_id, id)
+    }
+    return { token, partnerId }
+  }
+
+  /** Hands our token straight to their server. `want` asks them to send theirs back. */
+  const deliver = async (id: number, token: string, ourApi: string, want: boolean) => {
+    const row = sql.siteById.get(id)
+    if (!row) return
+    if (!ourApi) {
+      sql.siteResult.run('', "couldn't work out this site's public address, set CHAT_PUBLIC_URL", id)
+      return
+    }
+    sql.siteOurApi.run(ourApi, id)
+    try {
+      const response = await siteFetch(`${String(row.api)}/handshake`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ api: ourApi, name: site.name, token, want }),
+      })
+      const data = (await response.json().catch(() => null)) as { linked?: boolean; error?: string } | null
+      if (!response.ok) throw new Error(data?.error ?? `their server answered ${response.status}`)
+      sql.siteResult.run(data?.linked ? 'linked' : 'pending', '', id)
+    } catch (reason) {
+      sql.siteResult.run('', `couldn't reach them: ${reason instanceof Error ? reason.message : String(reason)}`, id)
+    }
+  }
+
+  /** Approves a site (new, or one that asked us) and sends it a token. `channels` replaces what we share with it. */
+  const approve = async (id: number, channels: unknown, ourApi: string, retry = false) => {
+    const before = sql.siteById.get(id)
+    if (!before) return
+    sql.approveSite.run(id)
+
+    // they asked first, so we already hold the token they made for us
+    const theirToken = before.their_token === null ? '' : String(before.their_token)
+    if (theirToken) {
+      try {
+        const info = await verifySite(String(before.api), theirToken)
+        attachLink(sql.siteById.get(id) ?? before, cleanText(info.site?.name, 40, false) || String(before.name), theirToken, info)
+      } catch (reason) {
+        sql.siteResult.run('', `their token didn't work: ${reason instanceof Error ? reason.message : String(reason)}`, id)
+      }
+    }
+
+    const issued = issueToken(id)
+    if (!issued) return
+    // share first, so their server sees the channels when it checks the token
+    if (Array.isArray(channels)) shareChannels(issued.partnerId, channels)
+    await deliver(id, issued.token, ourApi, retry || !sql.siteById.get(id)?.link_id)
+    notifyAdmins()
+  }
+
+  const removeSite = (row: Row) => {
+    if (row.link_id !== null) {
+      stopLink(Number(row.link_id))
+      sql.deleteLink.run(Number(row.link_id))
+      emit('everyone', 'links', {})
+    }
+    if (row.partner_id !== null) {
+      disconnectPartner(Number(row.partner_id))
+      sql.deletePartner.run(Number(row.partner_id))
+    }
+    sql.deleteSite.run(Number(row.id))
+    notifyAdmins()
+  }
+
+  /** Another site sends the token it made for us. Unknown sites wait for an admin here to approve them. */
+  const receiveHandshake = async (request: IncomingMessage) => {
+    const address = clientAddress(request)
+    limit(`handshake:${address}`, 20, 600_000, 'too many partnership requests from this network, wait a few minutes')
+    const body = await readJson(request)
+    const api = siteApi(body.api)
+    const token = typeof body.token === 'string' ? body.token.trim().slice(0, 200) : ''
+    if (!token) throw new ChatError(400, 'send the token you made for this site')
+    // a public request can't make this server call into its own private network
+    if (!privateAddress(address) && (await reachesPrivate(api))) throw new ChatError(400, "that address isn't reachable from here")
+
+    let info: PartnerInfo
+    try {
+      info = await verifySite(api, token)
+    } catch {
+      throw new ChatError(400, `couldn't verify that token at ${api}`)
+    }
+    const name = cleanText(info.site?.name, 40, false) || new URL(api).host
+    const row = sql.siteByApi.get(api)
+
+    if (row && String(row.state) === 'approved') {
+      const id = Number(row.id)
+      attachLink(row, name, token, info)
+      sql.siteResult.run('linked', '', id)
+      const ourApi = String(row.our_api) || (publicUrl ? `${publicOrigin(request)}${PARTNER_PATH}` : '')
+      const issued = body.want === true && ourApi ? issueToken(id) : null
+      // reply after this request finishes, so their server has saved our approval first
+      if (issued) setTimeout(() => void deliver(id, issued.token, ourApi, false).then(notifyAdmins), 50)
+      notifyAdmins()
+      return { linked: true }
+    }
+
+    if (row) sql.requestSite.run(name, token, Number(row.id))
+    else {
+      if (pendingCount() >= 25) throw new ChatError(429, 'this site already has too many partnership requests waiting')
+      sql.createSite.run(api, name, 'pending', token, Date.now())
+    }
+    notifyAdmins()
+    return { pending: true }
+  }
+
+  const siteList = (request: IncomingMessage) => {
+    const partners = new Map(allPartners().map((partner) => [partner.id, partner]))
+    const linked = new Map(allLinks().map((link) => [link.id, link]))
+    return {
+      you: publicOrigin(request),
+      pending: pendingCount(),
+      channels: shareableChannels(),
+      localChannels: sql.publicRooms.all().map((row) => ({ slug: String(row.slug), name: String(row.name) })),
+      sites: sql.sites.all().map((row) => {
+        const partner = row.partner_id === null ? undefined : partners.get(Number(row.partner_id))
+        return {
+          id: Number(row.id),
+          address: new URL(String(row.api)).origin,
+          api: String(row.api),
+          name: String(row.name),
+          state: String(row.state) === 'approved' ? 'approved' : 'pending',
+          created: Number(row.created),
+          remoteState: String(row.remote_state),
+          error: String(row.error),
+          partnerId: partner?.id ?? null,
+          sharing: partner?.channels ?? [],
+          readers: partner?.connected ?? 0,
+          link: (row.link_id === null ? undefined : linked.get(Number(row.link_id))) ?? null,
+        }
+      }),
+    }
+  }
+
+  const manageSites = async (request: IncomingMessage, user: Account, path: string[]) => {
+    const method = request.method ?? 'GET'
+    if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can approve partner sites')
+    if (method === 'GET' && path.length === 1) return siteList(request)
+
+    const origin = publicOrigin(request)
+    const ourApi = origin ? `${origin}${PARTNER_PATH}` : ''
+    limit(`sites:${user.id}`, 40, 600_000, 'too many site changes, wait a few minutes')
+
+    if (method === 'POST' && path.length === 1) {
+      const body = await readJson(request)
+      const api = siteApi(body.address)
+      if (api === ourApi) throw new ChatError(400, "that's this site's own address")
+      const existing = sql.siteByApi.get(api)
+      const id = existing ? Number(existing.id) : Number(sql.createSite.run(api, new URL(api).host, 'approved', null, Date.now()).lastInsertRowid)
+      await approve(id, Array.isArray(body.channels) ? body.channels : [], ourApi)
+      return siteList(request)
+    }
+
+    const row = sql.siteById.get(Number(path[1]))
+    if (!row) throw new ChatError(404, 'no site with that id')
+    const id = Number(row.id)
+
+    if (method === 'POST' && path[2] === 'approve' && path.length === 3) {
+      const body = await readJson(request)
+      await approve(id, Array.isArray(body.channels) ? body.channels : [], ourApi)
+      return siteList(request)
+    }
+
+    if (method === 'POST' && path[2] === 'retry' && path.length === 3) {
+      await approve(id, undefined, ourApi, true)
+      return siteList(request)
+    }
+
+    if (method === 'DELETE' && path.length === 2) {
+      removeSite(row)
+      return siteList(request)
+    }
+
+    throw new ChatError(404, 'unknown site route')
+  }
+
   const routes = async (request: IncomingMessage, response: ServerResponse, path: string[], query: URLSearchParams) => {
     const method = request.method ?? 'GET'
     const address = clientAddress(request)
@@ -1210,7 +1562,10 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
       return undefined
     }
 
-    if (path[0] === 'partner' && path[1] === 'v1') return partnerRoutes(request, response, path.slice(2), query)
+    if (path[0] === 'partner' && path[1] === 'v1') {
+      if (method === 'POST' && path[2] === 'handshake' && path.length === 3) return receiveHandshake(request)
+      return partnerRoutes(request, response, path.slice(2), query)
+    }
 
     if (method === 'GET' && path[0] === 'sdk' && path[1] && sdkDir && Object.hasOwn(SDK_FILES, path[1])) {
       let text: string
@@ -1363,6 +1718,8 @@ export function createChat(file: string, { owners = [], sdkDir = '', siteName = 
     if (path[0] === 'partners') return managePartners(request, user, path)
 
     if (path[0] === 'links') return manageLinks(request, user, path)
+
+    if (path[0] === 'sites') return manageSites(request, user, path)
 
     if (method === 'GET' && path[0] === 'rooms' && path.length === 1) return { rooms: roomsFor(user) }
 

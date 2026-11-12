@@ -16,6 +16,7 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   owners: (process.env.CHAT_OWNERS ?? '').split(','),
   sdkDir: resolve(import.meta.dirname, '../sdk'),
   siteName: process.env.CHAT_SITE_NAME,
+  publicUrl: process.env.CHAT_PUBLIC_URL,
 })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
