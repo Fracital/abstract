@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import Ai from './comps/ai'
 import Browser from './comps/browser'
 import Games from './comps/games'
 import Home from './comps/home'
@@ -29,19 +30,20 @@ function App() {
       <iframe
         key={backgroundSrc}
         ref={backgroundRef}
-        className="app__background"
+        className="app_background"
         src={backgroundSrc}
         title="background"
         tabIndex={-1}
         aria-hidden="true"
         hidden={site !== null}
       />
-      <div className="app__tint" />
-      <div className="app__dim" />
+      <div className="app_tint" />
+      <div className="app_dim" />
 
       {section === 'settings' && <Settings />}
       {section === 'games' && <Games />}
-      {section !== 'settings' && section !== 'games' && (
+      {section === 'ai' && <Ai onNavigate={setSite} />}
+      {section !== 'settings' && section !== 'games' && section !== 'ai' && (
         <Home onOpen={setSection} onNavigate={setSite} />
       )}
 

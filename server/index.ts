@@ -1,8 +1,14 @@
 import { createReadStream, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
+import { handleAiChat } from './ai.ts'
 import { handleWispUpgrade } from './proxy.ts'
 
+try {
+  process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
+} catch {}
+
+const ai = { apiKey: process.env.NAVY_API_KEY, baseUrl: process.env.NAVY_BASE_URL }
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080
@@ -31,7 +37,8 @@ function findFile(pathname: string) {
 
 createServer((request, response) => {
   const { pathname } = new URL(request.url ?? '/', 'http://localhost')
-  const file = findFile(pathname) ?? resolve(root, 'index.html')
+  if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
+  const file =findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
