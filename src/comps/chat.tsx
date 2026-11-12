@@ -14,11 +14,9 @@ import {
   bannerOf,
   chatApi,
   displayName,
-  emojiUrl,
   messageOf,
   QUICK_REACTIONS,
   RANK,
-  REACTIONS,
   TIMEOUTS,
   type ChatMessage,
   type ChatPage,
@@ -31,6 +29,8 @@ import {
 } from '../chat-api'
 import AuthCard from './auth'
 import Avatar from './avatar'
+import EmojiPicker, { Emoji } from './emoji-picker'
+import { useFitOnScreen, useOutside } from './popover'
 import {
   ArrowUpIcon,
   ChevronDownIcon,
@@ -104,39 +104,6 @@ function loadCollapsed(): string[] {
   }
 }
 
-function useOutside(ref: { current: HTMLElement | null }, onClose: () => void) {
-  const close = useEffectEvent(onClose)
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) close()
-    }
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [ref])
-}
-
-function useFitOnScreen(ref: { current: HTMLElement | null }, layout: unknown) {
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const rect = element.getBoundingClientRect()
-    if (rect.bottom > window.innerHeight - 8) element.style.top = `${Math.max(8, window.innerHeight - 8 - rect.height)}px`
-    if (rect.right > window.innerWidth - 8) element.style.left = `${Math.max(8, window.innerWidth - 8 - rect.width)}px`
-    else if (rect.left < 8) element.style.left = '8px'
-  }, [ref, layout])
-}
-
-function Emoji({ emoji }: { emoji: string }) {
-  return <img className="chat-emoji" src={emojiUrl(emoji)} alt={emoji} draggable={false} />
-}
-
 function RoleBadge({ role }: { role: ChatRole }) {
   if (role === 'member') return null
   return <span className={`chat-role chat-role--${role}`}>{role}</span>
@@ -177,23 +144,7 @@ function MessageBody({ text, me, everyone, onLink }: { text: string; me: ChatUse
   return <>{nodes}</>
 }
 
-type Popover = { id: number; x: number; y: number }
-
-function ReactionPicker({ at, onPick, onClose }: { at: Popover; onPick: (emoji: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useOutside(ref, onClose)
-  useFitOnScreen(ref, at)
-
-  return (
-    <div ref={ref} className="chat-picker" style={{ left: at.x, top: at.y }} role="dialog" aria-label="pick a reaction">
-      {REACTIONS.map((emoji) => (
-        <button key={emoji} type="button" className="chat-picker_emoji" onClick={() => onPick(emoji)} aria-label={emoji}>
-          <Emoji emoji={emoji} />
-        </button>
-      ))}
-    </div>
-  )
-}
+type Popover = { id: number | null; x: number; y: number }
 
 function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (body: string) => void; onCancel: () => void }) {
   const [value, setValue] = useState(initial)
@@ -838,10 +789,22 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     )
   }
 
-  const openPicker = (id: number, event: MouseEvent<HTMLElement>) => {
+  const openPicker = (id: number | null, event: MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     setCard(null)
-    setPicker({ id, x: rect.right - 292, y: rect.bottom + 6 })
+    setPicker(id === null ? { id, x: rect.right - 380, y: rect.top - 468 } : { id, x: rect.right - 380, y: rect.bottom + 6 })
+  }
+
+  const insertEmoji = (emoji: string) => {
+    setPicker(null)
+    const input = inputRef.current
+    const start = input?.selectionStart ?? draft.length
+    const end = input?.selectionEnd ?? draft.length
+    setDraft(draft.slice(0, start) + emoji + draft.slice(end))
+    window.requestAnimationFrame(() => {
+      input?.focus()
+      input?.setSelectionRange(start + emoji.length, start + emoji.length)
+    })
   }
 
   const react = async (message: ChatMessage, emoji: string) => {
@@ -1268,6 +1231,16 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
               aria-label="message"
               disabled={!active || Boolean(blockedText)}
             />
+            <button
+              type="button"
+              className="chat-emoji-button"
+              onClick={(event) => openPicker(null, event)}
+              disabled={!active || Boolean(blockedText)}
+              aria-label="add an emoji"
+              title="add an emoji"
+            >
+              <SmileIcon className="chat-emoji-button_icon" />
+            </button>
             <button type="submit" className="chat-send" disabled={!draft.trim() || !active || Boolean(blockedText)} aria-label="send">
               <ArrowUpIcon className="chat-send_icon" />
             </button>
@@ -1276,10 +1249,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
       </section>
 
       {picker && (
-        <ReactionPicker
+        <EmojiPicker
           at={picker}
           onClose={() => setPicker(null)}
           onPick={(emoji) => {
+            if (picker.id === null) return insertEmoji(emoji)
             const message = thread?.messages.find((item) => item.id === picker.id)
             if (message) void react(message, emoji)
           }}

@@ -48,10 +48,7 @@ const CHANNELS = [
   { category: 'support', slug: 'suggestions', name: 'suggestions', topic: 'ideas to make abstract better' },
 ]
 
-export const REACTIONS = [
-  '👍', '👎', '❤️', '😂', '🤣', '😭', '😮', '😢', '😡', '🔥', '💀', '👀', '🙏', '💯', '🎉',
-  '✅', '❌', '🤔', '😎', '🥺', '🤯', '🫡', '👏', '🗿', '💔', '⭐', '😍', '🤡', '😈', '💩',
-]
+const EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v')
 
 const RANK: Record<Role, number> = { member: 0, mod: 1, admin: 2, owner: 3 }
 const TIMEOUTS = [0, 5, 60, 1440, 10_080]
@@ -647,8 +644,6 @@ export function createChat(file: string, owners: string[] = []) {
       return undefined
     }
 
-    if (method === 'GET' && path[0] === 'reactions') return { reactions: REACTIONS }
-
     if (method === 'POST' && path[0] === 'register') {
       const body = await readJson(request)
       const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -889,7 +884,9 @@ export function createChat(file: string, owners: string[] = []) {
         limit(`react:${user.id}`, 30, 10_000, "you're reacting too fast")
         checkNotMuted(user)
         const emoji = (await readJson(request)).emoji
-        if (typeof emoji !== 'string' || !REACTIONS.includes(emoji)) throw new ChatError(400, "that reaction isn't available")
+        if (typeof emoji !== 'string' || emoji.length > 32 || !EMOJI.test(emoji)) {
+          throw new ChatError(400, "that reaction isn't an emoji")
+        }
         if (sql.hasReaction.get(message.id, user.id, emoji)) {
           sql.removeReaction.run(message.id, user.id, emoji)
         } else {

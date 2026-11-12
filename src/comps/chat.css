@@ -1133,6 +1133,37 @@
   color: #6b7075;
 }
 
+.chat-emoji-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: #9aa0a6;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.3s var(--spring);
+}
+
+.chat-emoji-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  transform: rotate(-10deg) scale(1.08);
+}
+
+.chat-emoji-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chat-emoji-button_icon {
+  width: 20px;
+  height: 20px;
+}
+
 .chat-send {
   display: grid;
   flex: none;
