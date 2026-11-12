@@ -1,105 +1,756 @@
-import { useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import Markdown from './markdown'
+import {
+  ArrowUpIcon,
+  CapIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  CodeIcon,
+  CopyIcon,
+  LightbulbIcon,
+  NewChatIcon,
+  PanelIcon,
+  PaperclipIcon,
+  PenIcon,
+  ReloadIcon,
+  SearchIcon,
+  StopIcon,
+  TrashIcon,
+} from './icons'
 import './ai.css'
 
-type Message = { role: 'user' | 'assistant'; content: string }
-
 const MODELS = [
-  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
-  { id: 'gemini-3.8-flash-thinking', name: 'Gemini 3.8 Thinking' },
-  { id: 'gpt-5.5', name: 'GPT-5.5' },
-  { id: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
+  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', maker: 'Google', note: 'fast, good for most things' },
+  { id: 'gemini-3.8-flash-thinking', name: 'Gemini 3.8 Thinking', maker: 'Google', note: 'thinks it through before answering' },
+  { id: 'gpt-5.5', name: 'GPT-5.5', maker: 'OpenAI', note: 'strong all-rounder' },
+  { id: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5', maker: 'Anthropic', note: 'great at writing and code' },
 ]
 
-function Ai() {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [input, setInput] = useState('')
-  const [model, setModel] = useState(MODELS[0].id)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const listRef = useRef<HTMLDivElement>(null)
+const IDEAS: { icon: ReactNode; title: string; prompt: string }[] = [
+  {
+    icon: <LightbulbIcon className="ai-idea_icon" />,
+    title: 'explain it simply',
+    prompt: 'How do black holes actually form?',
+  },
+  {
+    icon: <CapIcon className="ai-idea_icon" />,
+    title: 'homework help',
+    prompt: 'Walk me through solving 3x - 7 = 11 step by step.',
+  },
+  {
+    icon: <PenIcon className="ai-idea_icon" />,
+    title: 'write something',
+    prompt: 'Write a short story about a haunted vending machine.',
+  },
+  {
+    icon: <CodeIcon className="ai-idea_icon" />,
+    title: 'fix my code',
+    prompt: 'Why does my for loop skip the last item in a list?',
+  },
+]
 
-  const scrollDown = () =>
-    requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight }))
+const MESSAGE_LIMIT = 8000
+const FILE_LIMIT = 200_000
+const MAX_FILES = 4
+const MAX_CHATS = 60
+const CHATS_KEY = 'abstract:ai-chats'
+const MODEL_KEY = 'abstract:ai-model'
+const USAGE_KEY = 'abstract:ai-usage'
+const TEXT_FILES = '.txt,.md,.csv,.json,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.lua,.sh,.xml,.yml,.yaml,.sql,.log'
 
-  const send = async (event: FormEvent) => {
-    event.preventDefault()
-    const text = input.trim()
-    if (!text || busy) return
-    setError('')
-    const next: Message[] = [...messages, { role: 'user', content: text }]
-    setMessages(next)
-    setInput('')
-    setBusy(true)
-    scrollDown()
-    try {
-      const response = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages: next }),
-      })
-      const data = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
-      const reply = data?.choices?.[0]?.message?.content ?? '(no response)'
-      setMessages((current) => [...current, { role: 'assistant', content: reply }])
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setBusy(false)
-      scrollDown()
+type Attachment = { name: string; text: string }
+type Message = { role: 'user' | 'assistant'; content: string; files?: Attachment[] }
+type Chat = { id: string; title: string; messages: Message[]; updated: number }
+type Usage = { day: string; messages: number; tokens: number }
+
+const NO_MESSAGES: Message[] = []
+const today = () => new Date().toLocaleDateString('en-CA')
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+const order = (index: number) => ({ '--order': index }) as CSSProperties
+
+const isChat = (value: unknown): value is Chat =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as Chat).id === 'string' &&
+  typeof (value as Chat).title === 'string' &&
+  Array.isArray((value as Chat).messages)
+
+function readJson(key: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null')
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {}
+}
+
+function loadChats(): Chat[] {
+  const saved = readJson(CHATS_KEY)
+  return Array.isArray(saved) ? saved.filter(isChat) : []
+}
+
+function loadModel() {
+  const saved = readJson(MODEL_KEY)
+  return MODELS.some((option) => option.id === saved) ? (saved as string) : MODELS[0].id
+}
+
+function loadUsage(): Usage {
+  const saved = readJson(USAGE_KEY) as Usage | null
+  return saved?.day === today() ? saved : { day: today(), messages: 0, tokens: 0 }
+}
+
+function addUsage(usage: Usage, messages: number, tokens: number): Usage {
+  const base = usage.day === today() ? usage : { day: today(), messages: 0, tokens: 0 }
+  return { ...base, messages: base.messages + messages, tokens: base.tokens + tokens }
+}
+
+const compact = (value: number) =>
+  value < 1000 ? String(value) : `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}K`
+
+function greeting() {
+  const hour = new Date().getHours()
+  if (hour < 5) return 'up late?'
+  if (hour < 12) return 'good morning'
+  if (hour < 18) return 'good afternoon'
+  return 'good evening'
+}
+
+function groupChats(chats: Chat[]) {
+  const midnight = new Date().setHours(0, 0, 0, 0)
+  const groups = [
+    { label: 'today', chats: [] as Chat[] },
+    { label: 'yesterday', chats: [] as Chat[] },
+    { label: 'earlier', chats: [] as Chat[] },
+  ]
+  for (const chat of [...chats].sort((a, b) => b.updated - a.updated)) {
+    const group = chat.updated >= midnight ? 0 : chat.updated >= midnight - 86_400_000 ? 1 : 2
+    groups[group].chats.push(chat)
+  }
+  return groups.filter((group) => group.chats.length > 0)
+}
+
+function withFiles(content: string, files: Attachment[] = []) {
+  let room = MESSAGE_LIMIT - content.length
+  const parts: string[] = []
+  for (const file of files) {
+    const header = `--- ${file.name} ---\n`
+    const body = file.text.slice(0, Math.max(0, room - header.length - 2))
+    if (!body) break
+    parts.push(`${header}${body}\n\n`)
+    room -= header.length + body.length + 2
+  }
+  return parts.join('') + content
+}
+
+function errorOf(data: unknown): string | null {
+  if (!data || typeof data !== 'object' || !('error' in data)) return null
+  const { error } = data as { error: unknown }
+  if (typeof error === 'string') return error
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message
+  }
+  return 'the ai request failed'
+}
+
+type ReplyOptions = {
+  model: string
+  messages: Message[]
+  signal: AbortSignal
+  onText: (text: string) => void
+}
+
+async function streamReply({ model, messages, signal, onText }: ReplyOptions) {
+  const response = await fetch('/api/ai/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      stream: true,
+      messages: messages.map(({ role, content, files }) => ({ role, content: withFiles(content, files) })),
+    }),
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(errorOf(await response.json().catch(() => null)) ?? `the ai answered with ${response.status}`)
+  }
+
+  if (!response.headers.get('content-type')?.includes('event-stream') || !response.body) {
+    const data = await response.json()
+    const failure = errorOf(data)
+    if (failure) throw new Error(failure)
+    onText(data?.choices?.[0]?.message?.content ?? '')
+    return typeof data?.usage?.total_tokens === 'number' ? (data.usage.total_tokens as number) : null
+  }
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  let text = ''
+  let tokens: number | null = null
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      const payload = line.startsWith('data:') ? line.slice(5).trim() : ''
+      if (!payload || payload === '[DONE]') continue
+      let chunk
+      try {
+        chunk = JSON.parse(payload)
+      } catch {
+        continue
+      }
+      const failure = errorOf(chunk)
+      if (failure) throw new Error(failure)
+      const delta = chunk?.choices?.[0]?.delta?.content
+      if (typeof delta === 'string' && delta) {
+        text += delta
+        onText(text)
+      }
+      if (typeof chunk?.usage?.total_tokens === 'number') tokens = chunk.usage.total_tokens
     }
+  }
+  return tokens
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const copy = () => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1400)
+    })
   }
 
   return (
-    <main className="ai">
-      <header className="ai__head">
-        <h1 className="ai__title">ai</h1>
-        <select
-          className="ai__model"
-          value={model}
-          onChange={(event) => setModel(event.target.value)}
-          aria-label="model"
-        >
-          {MODELS.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-      </header>
+    <button type="button" className="ai-action" onClick={copy}>
+      {copied ? <CheckIcon className="ai-action_icon" /> : <CopyIcon className="ai-action_icon" />}
+      {copied ? 'copied' : 'copy'}
+    </button>
+  )
+}
 
-      <div ref={listRef} className="ai__messages">
-        {messages.length === 0 && !error && (
-          <div className="ai__empty">
-            <p>ask me anything</p>
-          </div>
-        )}
-        {messages.map((message, index) => (
-          <div key={index} className={`ai__msg ai__msg--${message.role}`}>
-            {message.content}
-          </div>
-        ))}
-        {busy && <div className="ai__msg ai__msg--assistant ai__msg--typing">…</div>}
-        {error && (
-          <div className="ai__error" role="alert">
-            couldn't reach the ai: {error}
-          </div>
-        )}
-      </div>
+type AiProps = {
+  onNavigate: (url: string) => void
+}
 
-      <form className="ai__form" onSubmit={send}>
-        <input
-          className="ai__input"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          placeholder="message"
-          aria-label="message"
-          autoComplete="off"
-          enterKeyHint="send"
-        />
-        <button className="ai__send" type="submit" disabled={busy || !input.trim()}>
-          send
+function Ai({ onNavigate }: AiProps) {
+  const [chats, setChats] = useState(loadChats)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [model, setModel] = useState(loadModel)
+  const [usage, setUsage] = useState(loadUsage)
+  const [draft, setDraft] = useState('')
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [query, setQuery] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
+  const abortRef = useRef<AbortController | null>(null)
+  const threadRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+
+  const chat = chats.find((item) => item.id === activeId) ?? null
+  const messages = chat?.messages ?? NO_MESSAGES
+  const current = MODELS.find((option) => option.id === model) ?? MODELS[0]
+  const search = query.trim().toLowerCase()
+  const groups = groupChats(search ? chats.filter((item) => item.title.toLowerCase().includes(search)) : chats)
+
+  useEffect(() => {
+    if (!busy) store(CHATS_KEY, chats)
+  }, [chats, busy])
+
+  useEffect(() => store(MODEL_KEY, model), [model])
+  useEffect(() => store(USAGE_KEY, usage), [usage])
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  useEffect(() => {
+    const thread = threadRef.current
+    if (thread && stickRef.current) thread.scrollTop = thread.scrollHeight
+  }, [messages, error])
+
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 200)}px`
+  }, [draft])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menuOpen])
+
+  const patchChat = (id: string, change: (item: Chat) => Chat) =>
+    setChats((list) => list.map((item) => (item.id === id ? change(item) : item)))
+
+  const reply = async (id: string, history: Message[]) => {
+    const controller = new AbortController()
+    abortRef.current = controller
+    stickRef.current = true
+    setBusy(true)
+    setError('')
+    patchChat(id, (item) => ({
+      ...item,
+      messages: [...history, { role: 'assistant', content: '' }],
+      updated: Date.now(),
+    }))
+
+    let text = ''
+    try {
+      const tokens = await streamReply({
+        model,
+        messages: history,
+        signal: controller.signal,
+        onText: (next) => {
+          text = next
+          patchChat(id, (item) => ({ ...item, messages: [...history, { role: 'assistant', content: next }] }))
+        },
+      })
+      const prompt = history.reduce((total, message) => total + withFiles(message.content, message.files).length, 0)
+      setUsage((value) => addUsage(value, 0, tokens ?? Math.ceil((prompt + text.length) / 4)))
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      if (!text) patchChat(id, (item) => ({ ...item, messages: history }))
+      if (abortRef.current === controller) abortRef.current = null
+      setBusy(false)
+    }
+  }
+
+  const send = (text: string) => {
+    const content = text.trim()
+    if ((!content && files.length === 0) || busy) return
+    const message: Message = files.length ? { role: 'user', content, files } : { role: 'user', content }
+    const id = chat?.id ?? newId()
+    if (!chat) {
+      const title = (content || files[0].name).replace(/\s+/g, ' ').slice(0, 60)
+      setChats((list) => [{ id, title, messages: [], updated: Date.now() }, ...list].slice(0, MAX_CHATS))
+      setActiveId(id)
+    }
+    setDraft('')
+    setFiles([])
+    setNotice('')
+    setUsage((value) => addUsage(value, 1, 0))
+    void reply(id, [...messages, message])
+  }
+
+  const retry = () => {
+    if (!chat || busy) return
+    const lastUser = chat.messages.findLastIndex((message) => message.role === 'user')
+    if (lastUser >= 0) void reply(chat.id, chat.messages.slice(0, lastUser + 1))
+  }
+
+  const stop = () => abortRef.current?.abort()
+
+  const openChat = (id: string | null) => {
+    stop()
+    setActiveId(id)
+    setError('')
+    setNotice('')
+    if (!window.matchMedia('(min-width: 900px)').matches) setSideOpen(false)
+    inputRef.current?.focus()
+  }
+
+  const removeChat = (id: string) => {
+    if (id === activeId) openChat(null)
+    setChats((list) => list.filter((item) => item.id !== id))
+  }
+
+  const addFiles = async (list: FileList | null) => {
+    const picked = Array.from(list ?? [])
+    const added: Attachment[] = []
+    for (const file of picked) {
+      if (file.size > FILE_LIMIT) {
+        setNotice(`${file.name} is too big (200 KB max)`)
+        continue
+      }
+      const text = await file.text()
+      if (text.includes('\u0000')) {
+        setNotice(`${file.name} isn't a text file`)
+        continue
+      }
+      added.push({ name: file.name, text })
+    }
+    if (added.length) setFiles((value) => [...value, ...added].slice(0, MAX_FILES))
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      send(draft)
+    }
+  }
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault()
+    setDragging(false)
+    void addFiles(event.dataTransfer.files)
+  }
+
+  const onScroll = () => {
+    const thread = threadRef.current
+    if (thread) stickRef.current = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80
+  }
+
+  return (
+    <main className={`ai ${sideOpen ? '' : 'ai--side-closed'}`}>
+      <aside className="ai-side" aria-label="chats" inert={!sideOpen}>
+        <div className="ai-side_brand">
+          <img className="ai-side_logo" src="/logo.png" alt="" />
+          <span className="ai-side_name">abstract ai</span>
+          <span className="ai-side_tag">free</span>
+        </div>
+
+        <button type="button" className="ai-side_new" onClick={() => openChat(null)}>
+          <NewChatIcon className="ai-side_new-icon" />
+          new chat
         </button>
-      </form>
+
+        <label className="ai-side_search">
+          <SearchIcon className="ai-side_search-icon" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="search chats"
+            aria-label="search chats"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+
+        <nav className="ai-side_list">
+          {groups.length === 0 && (
+            <p className="ai-side_empty">{search ? 'no chats match that' : 'no chats yet, say hi!'}</p>
+          )}
+          {groups.map((group) => (
+            <section key={group.label} className="ai-side_group">
+              <h2 className="ai-side_label">{group.label}</h2>
+              {group.chats.map((item, index) => (
+                <div
+                  key={item.id}
+                  className={`ai-chat ${item.id === activeId ? 'ai-chat--active' : ''}`}
+                  style={order(index)}
+                >
+                  <button type="button" className="ai-chat_open" onClick={() => openChat(item.id)} title={item.title}>
+                    {item.title}
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-chat_delete"
+                    onClick={() => removeChat(item.id)}
+                    aria-label={`delete ${item.title}`}
+                  >
+                    <TrashIcon className="ai-chat_delete-icon" />
+                  </button>
+                </div>
+              ))}
+            </section>
+          ))}
+        </nav>
+
+        <div className="ai-usage">
+          <div className="ai-usage_head">
+            <span>today</span>
+            <span className="ai-usage_reset">resets at midnight</span>
+          </div>
+          <div className="ai-usage_stats">
+            <div className="ai-usage_stat">
+              <strong>{usage.messages}</strong>
+              <span>{usage.messages === 1 ? 'message' : 'messages'}</span>
+            </div>
+            <div className="ai-usage_stat">
+              <strong>{compact(usage.tokens)}</strong>
+              <span>tokens</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <button
+        type="button"
+        className="ai-scrim"
+        onClick={() => setSideOpen(false)}
+        aria-label="close chats"
+        tabIndex={-1}
+      />
+
+      <section
+        className={`ai-main ${dragging ? 'ai-main--dragging' : ''}`}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false)
+        }}
+        onDrop={onDrop}
+      >
+        <header className="ai-main_head">
+          <button
+            type="button"
+            className="ai-icon-button"
+            onClick={() => setSideOpen(!sideOpen)}
+            aria-label={sideOpen ? 'hide chats' : 'show chats'}
+            aria-expanded={sideOpen}
+          >
+            <PanelIcon className="ai-icon-button_icon" />
+          </button>
+          <h1 className="ai-main_title">{chat?.title ?? 'new chat'}</h1>
+          {chat && (
+            <button type="button" className="ai-icon-button" onClick={() => openChat(null)} aria-label="new chat">
+              <NewChatIcon className="ai-icon-button_icon" />
+            </button>
+          )}
+        </header>
+
+        <div ref={threadRef} className="ai-thread" onScroll={onScroll}>
+          {messages.length === 0 ? (
+            <div className="ai-welcome">
+              <img className="ai-welcome_logo" src="/logo.png" alt="" />
+              <h2 className="ai-welcome_title">{greeting()}</h2>
+              <p className="ai-welcome_text">what are we getting into today?</p>
+              <div className="ai-ideas">
+                {IDEAS.map((idea, index) => (
+                  <button
+                    key={idea.title}
+                    type="button"
+                    className="ai-idea"
+                    style={order(index)}
+                    onClick={() => send(idea.prompt)}
+                  >
+                    <span className="ai-idea_badge">{idea.icon}</span>
+                    <span className="ai-idea_title">{idea.title}</span>
+                    <span className="ai-idea_prompt">{idea.prompt}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="ai-thread_inner">
+              {messages.map((message, index) =>
+                message.role === 'user' ? (
+                  <div key={index} className="ai-msg ai-msg--user">
+                    {message.files && (
+                      <div className="ai-files">
+                        {message.files.map((file, fileIndex) => (
+                          <span key={fileIndex} className="ai-file">
+                            <PaperclipIcon className="ai-file_icon" />
+                            {file.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {message.content && <p className="ai-msg_text">{message.content}</p>}
+                  </div>
+                ) : (
+                  <div key={index} className="ai-msg ai-msg--assistant">
+                    <img className="ai-msg_avatar" src="/logo.png" alt="" />
+                    <div className="ai-msg_body">
+                      {message.content ? (
+                        <Markdown text={message.content} onLink={onNavigate} />
+                      ) : (
+                        <span className="ai-typing" aria-label="thinking">
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                      )}
+                      {message.content && !(busy && index === messages.length - 1) && (
+                        <div className="ai-msg_actions">
+                          <CopyButton text={message.content} />
+                          {index === messages.length - 1 && (
+                            <button type="button" className="ai-action" onClick={retry}>
+                              <ReloadIcon className="ai-action_icon" />
+                              retry
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ),
+              )}
+              {error && (
+                <div className="ai-error" role="alert">
+                  <span>{error}</span>
+                  <button type="button" className="ai-error_retry" onClick={retry}>
+                    try again
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <form
+          className="ai-composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            send(draft)
+          }}
+        >
+          <div className="ai-composer_box">
+            {files.length > 0 && (
+              <div className="ai-files ai-files--draft">
+                {files.map((file, index) => (
+                  <span key={index} className="ai-file">
+                    <PaperclipIcon className="ai-file_icon" />
+                    {file.name}
+                    <button
+                      type="button"
+                      className="ai-file_remove"
+                      onClick={() => setFiles(files.filter((_, fileIndex) => fileIndex !== index))}
+                      aria-label={`remove ${file.name}`}
+                    >
+                      <CloseIcon className="ai-file_icon" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              ref={inputRef}
+              className="ai-composer_input"
+              rows={1}
+              value={draft}
+              maxLength={MESSAGE_LIMIT}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={`message ${current.name}…`}
+              aria-label="message"
+            />
+
+            <div className="ai-composer_tools">
+              <button
+                type="button"
+                className="ai-tool"
+                onClick={() => fileRef.current?.click()}
+                disabled={files.length >= MAX_FILES}
+                aria-label="attach a text file"
+                title="attach a text file"
+              >
+                <PaperclipIcon className="ai-tool_icon" />
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={TEXT_FILES}
+                multiple
+                hidden
+                onChange={(event) => {
+                  void addFiles(event.target.files)
+                  event.target.value = ''
+                }}
+              />
+
+              <div ref={menuRef} className="ai-model">
+                <button
+                  type="button"
+                  className="ai-model_button"
+                  onClick={() => setMenuOpen(!menuOpen)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                >
+                  {current.name}
+                  <ChevronDownIcon className="ai-model_chevron" />
+                </button>
+                {menuOpen && (
+                  <div className="ai-model_menu" role="menu" aria-label="model">
+                    {MODELS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={option.id === model}
+                        className="ai-model_option"
+                        onClick={() => {
+                          setModel(option.id)
+                          setMenuOpen(false)
+                          inputRef.current?.focus()
+                        }}
+                      >
+                        <span className="ai-model_name">
+                          {option.name}
+                          <span className="ai-model_maker">{option.maker}</span>
+                        </span>
+                        <span className="ai-model_note">{option.note}</span>
+                        {option.id === model && <CheckIcon className="ai-model_check" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {draft.length > MESSAGE_LIMIT * 0.8 && (
+                <span className="ai-composer_count">
+                  {draft.length}/{MESSAGE_LIMIT}
+                </span>
+              )}
+
+              {busy ? (
+                <button type="button" className="ai-send ai-send--stop" onClick={stop} aria-label="stop">
+                  <StopIcon className="ai-send_icon" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="ai-send"
+                  disabled={!draft.trim() && files.length === 0}
+                  aria-label="send"
+                >
+                  <ArrowUpIcon className="ai-send_icon" />
+                </button>
+              )}
+            </div>
+          </div>
+          <p className={`ai-composer_hint ${notice ? 'ai-composer_hint--notice' : ''}`} role={notice ? 'alert' : undefined}>
+            {notice || 'ai can make mistakes, so double-check anything important.'}
+          </p>
+        </form>
+
+        {dragging && (
+          <div className="ai-drop" aria-hidden="true">
+            <PaperclipIcon className="ai-drop_icon" />
+            drop text files to attach them
+          </div>
+        )}
+      </section>
     </main>
   )
 }
