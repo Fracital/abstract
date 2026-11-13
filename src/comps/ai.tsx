@@ -237,9 +237,10 @@ type ReplyOptions = {
   messages: Message[]
   signal: AbortSignal
   onText: (text: string) => void
+  onModel: (model: string) => void
 }
 
-async function streamReply({ model, messages, signal, onText }: ReplyOptions) {
+async function streamReply({ model, messages, signal, onText, onModel }: ReplyOptions) {
   const response = await fetch('/api/ai/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -257,6 +258,9 @@ async function streamReply({ model, messages, signal, onText }: ReplyOptions) {
   if (!response.ok) {
     throw new Error(errorOf(await response.json().catch(() => null)) ?? `the ai answered with ${response.status}`)
   }
+
+  const answered = response.headers.get('x-ai-model')
+  if (answered) onModel(answered)
 
   if (!response.headers.get('content-type')?.includes('event-stream') || !response.body) {
     const data = await response.json()
@@ -325,6 +329,7 @@ function Ai({ onNavigate }: AiProps) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [model, setModel] = useState(loadModel)
   const [models, setModels] = useState<Model[]>(FALLBACK_MODELS)
+  const [down, setDown] = useState<string[]>([])
   const [usage, setUsage] = useState(loadUsage)
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
@@ -361,21 +366,21 @@ function Ai({ onNavigate }: AiProps) {
 
   useEffect(() => store(MODEL_KEY, model), [model])
 
-  useEffect(() => {
-    let alive = true
+  const loadModels = () =>
     fetch('/api/ai/models')
       .then((response) => response.json())
-      .then((data: { models?: string[]; default?: string }) => {
+      .then((data: { models?: string[]; default?: string; down?: string[] }) => {
         const list = data.models
-        if (!alive || !Array.isArray(list) || list.length === 0) return
+        if (!Array.isArray(list) || list.length === 0) return
         setModels(list.map(toModel))
+        setDown(Array.isArray(data.down) ? data.down : [])
         const fallback = data.default && list.includes(data.default) ? data.default : list[0]
         setModel((current) => (list.includes(current) ? current : fallback))
       })
       .catch(() => {})
-    return () => {
-      alive = false
-    }
+
+  useEffect(() => {
+    void loadModels()
   }, [])
   useEffect(() => store(USAGE_KEY, usage), [usage])
   useEffect(() => () => abortRef.current?.abort(), [])
@@ -433,6 +438,11 @@ function Ai({ onNavigate }: AiProps) {
         onText: (next) => {
           text = next
           patchChat(id, (item) => ({ ...item, messages: [...history, { role: 'assistant', content: next }] }))
+        },
+        onModel: (answered) => {
+          if (answered === model) return
+          setNotice(`${model} is unavailable right now, so ${answered} answered instead`)
+          setDown((list) => (list.includes(model) ? list : [...list, model]))
         },
       })
       const prompt = history.reduce(
@@ -799,6 +809,7 @@ function Ai({ onNavigate }: AiProps) {
                   className="ai-model_button"
                   onClick={() => {
                     setModelQuery('')
+                    if (!menuOpen) void loadModels()
                     setMenuOpen(!menuOpen)
                   }}
                   aria-haspopup="menu"
@@ -837,7 +848,11 @@ function Ai({ onNavigate }: AiProps) {
                             {option.name}
                             <span className="ai-model_maker">{option.maker}</span>
                           </span>
-                          {option.note && <span className="ai-model_note">{option.note}</span>}
+                          {down.includes(option.id) ? (
+                            <span className="ai-model_note ai-model_note--down">unavailable right now</span>
+                          ) : (
+                            option.note && <span className="ai-model_note">{option.note}</span>
+                          )}
                           {option.id === model && <CheckIcon className="ai-model_check" />}
                         </button>
                       ))}

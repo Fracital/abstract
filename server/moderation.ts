@@ -1,9 +1,11 @@
 import { DEFAULT_BASE } from './ai.ts'
+import { isDown, markDown, UNAVAILABLE } from './ai-models.ts'
 
 export type ModerationConfig = { apiKey?: string; baseUrl?: string }
 export type Verdict = { allow: boolean; reason: string }
 
-export const MODERATION_MODELS = ['gpt-oss-120b', 'gpt-5.6-luna']
+export const MODERATION_MODELS = ['gpt-oss-120b', 'gpt-4.1', 'glm-5.3', 'gpt-5.6-luna']
+const TRIES_PER_BATCH = 2
 
 const GAP_MS = 10_000
 const BATCH = 25
@@ -65,7 +67,7 @@ export function createModerator({ apiKey, baseUrl }: ModerationConfig) {
       }),
       signal: AbortSignal.timeout(30_000),
     })
-    if (!response.ok) throw new Error(`moderation answered ${response.status}`)
+    if (!response.ok) throw new Error(`${response.status} ${await response.text().catch(() => '')}`)
     const found = replyText(await response.text()).match(/\{\s*"remove"[\s\S]*\}/)
     if (!found) throw new Error('no verdict')
     const parsed = JSON.parse(found[0]) as { remove?: unknown }
@@ -98,11 +100,15 @@ export function createModerator({ apiKey, baseUrl }: ModerationConfig) {
     lastRequest = Date.now()
     const batch = queue.splice(0, BATCH)
     let verdicts: Verdict[] | null = null
-    for (const model of MODERATION_MODELS) {
+    const ready = MODERATION_MODELS.filter((model) => !isDown(model))
+    for (const model of (ready.length > 0 ? ready : MODERATION_MODELS).slice(0, TRIES_PER_BATCH)) {
       try {
         verdicts = await ask(model, batch.map((item) => item.text))
         break
-      } catch {}
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : ''
+        if (message.startsWith('503') || message === 'no verdict' || UNAVAILABLE.test(message)) markDown(model)
+      }
     }
     if (verdicts) batch.forEach((item, index) => item.resolve(verdicts[index]))
     else {
