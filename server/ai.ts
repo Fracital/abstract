@@ -74,7 +74,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
 
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
-  if (!config.apiKey) return send(500, { error: 'ai is not configured (set NAVY_API_KEY in .env.local)' })
+  if (!config.apiKey) return send(500, { error: 'ai is not configured (set ai_key in .env.local)' })
 
   const upstreamAbort = new AbortController()
   response.on('close', () => upstreamAbort.abort())

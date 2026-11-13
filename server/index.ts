@@ -11,7 +11,10 @@ try {
   process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
 } catch {}
 
-const ai = { apiKey: process.env.NAVY_API_KEY, baseUrl: process.env.NAVY_BASE_URL }
+const ai = {
+  apiKey: process.env.ai_key || process.env.NAVY_API_KEY,
+  baseUrl: process.env.ai_base || process.env.NAVY_BASE_URL,
+}
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
 const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')), {
   owners: (process.env.CHAT_OWNERS ?? '').split(','),
