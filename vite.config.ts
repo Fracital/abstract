@@ -70,18 +70,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['ai_', 'NAVY_', 'CHAT_', 'MUSIC_'])
   const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
   const allowedHosts = ['.trycloudflare.com', ...(process.env.ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean)]
+  const ai = { apiKey: env.ai_key || env.NAVY_API_KEY, baseUrl: env.ai_base || env.NAVY_BASE_URL }
   return {
     server: { proxy: music, allowedHosts },
     preview: { proxy: music, allowedHosts },
     plugins: [
       react(),
       proxies(),
-      aiRelay({ apiKey: env.ai_key || env.NAVY_API_KEY, baseUrl: env.ai_base || env.NAVY_BASE_URL }),
+      aiRelay(ai),
       chatServer(resolve(env.CHAT_DB_PATH || 'data/chat.db'), {
         owners: (env.CHAT_OWNERS ?? '').split(','),
         sdkDir: resolve('sdk'),
         siteName: env.CHAT_SITE_NAME,
         publicUrl: env.CHAT_PUBLIC_URL,
+        moderation: ai,
       }),
     ],
     build: {

@@ -735,6 +735,14 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
     on('sites', (data) => setSiteRequests(data.pending as number))
+    on('moderated', (data) => {
+      const reason = typeof data.reason === 'string' && data.reason ? data.reason : 'it broke the chat rules'
+      setError(
+        data.timedOut
+          ? `your message was removed (${reason}) and you're timed out for 10 minutes`
+          : `your message was removed by the auto-moderator: ${reason}`,
+      )
+    })
     on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
     on('user', (data) => updateUser(data.user as ChatProfile))
     on('banned', () => {

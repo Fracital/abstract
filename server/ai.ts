@@ -1,15 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { DEFAULT_MODEL, WORKING_MODELS } from './ai-models.ts'
 
 export type AiConfig = {
   apiKey?: string
   baseUrl?: string
 }
 
-const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
-const DEFAULT_MODEL = 'glm-5.3'
+export const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
 
-const okModel = (model: unknown): model is string =>
-  typeof model === 'string' && /^[\w.:/-]{1,64}$/.test(model)
+const WORKING = new Set(WORKING_MODELS)
+
+const okModel = (model: unknown): model is string => typeof model === 'string' && WORKING.has(model)
 
 const RATE_LIMITS = {
   minute: { max: 15, ms: 60_000 },
@@ -147,7 +148,7 @@ let modelCache: { at: number; models: string[] } | null = null
 
 export async function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   response.setHeader('content-type', 'application/json')
-  if (!config.apiKey) return void response.end(JSON.stringify({ models: [] }))
+  if (!config.apiKey) return void response.end(JSON.stringify({ models: [], default: DEFAULT_MODEL }))
   try {
     if (!modelCache || Date.now() - modelCache.at > 3600_000) {
       const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/models`, {
@@ -155,14 +156,12 @@ export async function handleAiModels(_request: IncomingMessage, response: Server
         signal: AbortSignal.timeout(10_000),
       })
       const data = (await upstream.json()) as { data?: { id?: unknown }[] }
-      const models = Array.isArray(data.data)
-        ? data.data.map((item) => item?.id).filter((id): id is string => typeof id === 'string')
-        : []
+      const listed = new Set(Array.isArray(data.data) ? data.data.map((item) => item?.id) : [])
+      const models = WORKING_MODELS.filter((id) => listed.has(id))
       if (models.length > 0) modelCache = { at: Date.now(), models }
-      return void response.end(JSON.stringify({ models: modelCache?.models ?? models }))
     }
-    response.end(JSON.stringify({ models: modelCache.models }))
-  } catch (reason) {
-    response.end(JSON.stringify({ models: [], error: reason instanceof Error ? reason.message : 'failed' }))
+    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL }))
+  } catch {
+    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL }))
   }
 }

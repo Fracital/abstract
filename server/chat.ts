@@ -11,6 +11,7 @@ import {
   type ChatMessage as LinkMessage,
   type PartnerInfo,
 } from '../sdk/abstract-chat.ts'
+import { createModerator, type ModerationConfig } from './moderation.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -361,12 +362,19 @@ const SDK_FILES: Record<string, string> = {
   'README.md': 'text/markdown; charset=utf-8',
 }
 
-export type ChatOptions = { owners?: string[]; sdkDir?: string; siteName?: string; publicUrl?: string }
+export type ChatOptions = {
+  owners?: string[]
+  sdkDir?: string
+  siteName?: string
+  publicUrl?: string
+  moderation?: ModerationConfig
+}
 
 export function createChat(
   file: string,
-  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '' }: ChatOptions = {},
+  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '', moderation = {} }: ChatOptions = {},
 ) {
+  const moderator = createModerator(moderation)
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -822,6 +830,29 @@ export function createChat(
 
   type Place = { id: number; kind: string }
 
+  const strikes = new Map<number, number[]>()
+
+  const review = (room: Place, message: Message) => {
+    if (!moderator || room.kind !== 'room' || RANK[message.author.role] >= RANK.mod) return
+    void moderator(message.body).then((verdict) => {
+      if (!verdict || verdict.allow) return
+      const current = messageById(message.id)
+      if (!current || current.body !== message.body) return
+      removeMessage(room, current)
+      const now = Date.now()
+      const recent = (strikes.get(message.author.id) ?? []).filter((at) => now - at < 15 * 60_000)
+      recent.push(now)
+      strikes.set(message.author.id, recent)
+      const timedOut = recent.length >= 3
+      if (timedOut) {
+        strikes.delete(message.author.id)
+        sql.setMuted.run(now + 10 * 60_000, message.author.id)
+        announce(message.author.id)
+      }
+      emit([message.author.id], 'moderated', { room: room.id, reason: verdict.reason, timedOut })
+    })
+  }
+
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
     const target = Number(replyTo)
     const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
@@ -829,6 +860,7 @@ export function createChat(
     const message = messageById(Number(result.lastInsertRowid))
     if (!message) throw new ChatError(500, 'the message went missing')
     publish(room, 'message', { message }, (channel) => ({ message: toPartnerMessage(message, channel) }))
+    review(room, message)
     return message
   }
 
@@ -837,6 +869,7 @@ export function createChat(
     sql.editMessage.run(text, Date.now(), message.id)
     const updated = messageById(message.id) ?? message
     publish(room, 'edit', { message: updated }, (channel) => ({ message: toPartnerMessage(updated, channel) }))
+    review(room, updated)
     return updated
   }
 
