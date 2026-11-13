@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
-import { handleAiChat, type AiConfig } from './server/ai.ts'
+import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
 import { createChat, type ChatOptions } from './server/chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
@@ -32,7 +32,9 @@ function proxies(): Plugin {
 
 function aiRelay(config: AiConfig): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
-    if (request.url?.split('?')[0] === '/api/ai/chat') void handleAiChat(request, response, config)
+    const path = request.url?.split('?')[0]
+    if (path === '/api/ai/chat') void handleAiChat(request, response, config)
+    else if (path === '/api/ai/models') void handleAiModels(request, response, config)
     else next()
   }
   return {

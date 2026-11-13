@@ -29,12 +29,36 @@ import {
 } from './icons'
 import './ai.css'
 
-const MODELS = [
-  { id: 'gpt-4o-mini', name: 'GPT-4o mini', maker: 'OpenAI', note: 'fast and cheap — recommended' },
-  { id: 'gpt-4o', name: 'GPT-4o', maker: 'OpenAI', note: 'smarter, a little slower' },
-  { id: 'gpt-4.1-mini', name: 'GPT-4.1 mini', maker: 'OpenAI', note: 'fast, strong reasoning' },
-  { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', maker: 'OpenAI', note: 'basic, very fast' },
+type Model = { id: string; name: string; maker: string; note: string }
+
+const DEFAULT_MODEL = 'glm-5.3'
+
+const MAKERS: [RegExp, string][] = [
+  [/^(gpt|o[134]|chatgpt|dall)/i, 'OpenAI'],
+  [/^claude/i, 'Anthropic'],
+  [/^gemini/i, 'Google'],
+  [/^glm/i, 'Zhipu'],
+  [/^kimi/i, 'Moonshot'],
+  [/^deepseek/i, 'DeepSeek'],
+  [/^(llama|meta)/i, 'Meta'],
+  [/^grok/i, 'xAI'],
+  [/^(mistral|mixtral|codestral)/i, 'Mistral'],
+  [/^qwen/i, 'Alibaba'],
 ]
+
+const makerOf = (id: string) => MAKERS.find(([pattern]) => pattern.test(id))?.[1] ?? ''
+const toModel = (id: string): Model => ({ id, name: id, maker: makerOf(id), note: '' })
+
+// Shown until the live model list (every model from /api/ai/models) loads.
+const FALLBACK_MODELS: Model[] = [
+  'glm-5.3',
+  'glm-5.3-flash',
+  'gpt-4o-mini',
+  'gpt-4o',
+  'claude-sonnet-5.5',
+  'gemini-3.8-flash',
+  'deepseek-v4.1-flash',
+].map(toModel)
 
 const IDEAS: { icon: ReactNode; title: string; prompt: string }[] = [
   {
@@ -106,7 +130,7 @@ function loadChats(): Chat[] {
 
 function loadModel() {
   const saved = readJson(MODEL_KEY)
-  return MODELS.some((option) => option.id === saved) ? (saved as string) : MODELS[0].id
+  return typeof saved === 'string' && saved ? saved : DEFAULT_MODEL
 }
 
 function loadUsage(): Usage {
@@ -256,6 +280,7 @@ function Ai({ onNavigate }: AiProps) {
   const [chats, setChats] = useState(loadChats)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [model, setModel] = useState(loadModel)
+  const [models, setModels] = useState<Model[]>(FALLBACK_MODELS)
   const [usage, setUsage] = useState(loadUsage)
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
@@ -275,7 +300,7 @@ function Ai({ onNavigate }: AiProps) {
 
   const chat = chats.find((item) => item.id === activeId) ?? null
   const messages = chat?.messages ?? NO_MESSAGES
-  const current = MODELS.find((option) => option.id === model) ?? MODELS[0]
+  const current = models.find((option) => option.id === model) ?? models[0]
   const search = query.trim().toLowerCase()
   const groups = groupChats(search ? chats.filter((item) => item.title.toLowerCase().includes(search)) : chats)
 
@@ -284,6 +309,20 @@ function Ai({ onNavigate }: AiProps) {
   }, [chats, busy])
 
   useEffect(() => store(MODEL_KEY, model), [model])
+
+  useEffect(() => {
+    let alive = true
+    fetch('/api/ai/models')
+      .then((response) => response.json())
+      .then((data: { models?: string[] }) => {
+        if (!alive || !Array.isArray(data.models) || data.models.length === 0) return
+        setModels(data.models.map(toModel))
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
   useEffect(() => store(USAGE_KEY, usage), [usage])
   useEffect(() => () => abortRef.current?.abort(), [])
 
@@ -692,7 +731,7 @@ function Ai({ onNavigate }: AiProps) {
                 </button>
                 {menuOpen && (
                   <div className="ai-model_menu" role="menu" aria-label="model">
-                    {MODELS.map((option) => (
+                    {models.map((option) => (
                       <button
                         key={option.id}
                         type="button"

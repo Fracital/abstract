@@ -1,7 +1,7 @@
 import { createReadStream, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
-import { handleAiChat } from './ai.ts'
+import { handleAiChat, handleAiModels } from './ai.ts'
 import { createChat } from './chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
@@ -48,6 +48,7 @@ function findFile(pathname: string) {
 createServer((request, response) => {
   const { pathname } = new URL(request.url ?? '/', 'http://localhost')
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
+  if (pathname === '/api/ai/models') return void handleAiModels(request, response, ai)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)

@@ -6,7 +6,7 @@ export type AiConfig = {
 }
 
 const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
-const DEFAULT_MODEL = 'gpt-4o-mini'
+const DEFAULT_MODEL = 'glm-5.3'
 
 // The upstream is an OpenAI-compatible proxy with its own model names, so accept
 // any sanely-formatted id instead of a fixed list. Abuse is bounded by the
@@ -146,5 +146,30 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     if (upstreamAbort.signal.aborted) return
     if (response.headersSent) return void response.end()
     send(502, { error: reason instanceof Error ? reason.message : 'ai request failed' })
+  }
+}
+
+// Lists every model the upstream exposes, so the client can offer them all.
+let modelCache: { at: number; models: string[] } | null = null
+
+export async function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {
+  response.setHeader('content-type', 'application/json')
+  if (!config.apiKey) return void response.end(JSON.stringify({ models: [] }))
+  try {
+    if (!modelCache || Date.now() - modelCache.at > 3600_000) {
+      const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/models`, {
+        headers: { authorization: `Bearer ${config.apiKey}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+      const data = (await upstream.json()) as { data?: { id?: unknown }[] }
+      const models = Array.isArray(data.data)
+        ? data.data.map((item) => item?.id).filter((id): id is string => typeof id === 'string')
+        : []
+      if (models.length > 0) modelCache = { at: Date.now(), models }
+      return void response.end(JSON.stringify({ models: modelCache?.models ?? models }))
+    }
+    response.end(JSON.stringify({ models: modelCache.models }))
+  } catch (reason) {
+    response.end(JSON.stringify({ models: [], error: reason instanceof Error ? reason.message : 'failed' }))
   }
 }
