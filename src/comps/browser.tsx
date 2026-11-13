@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { searchUrl, startProxy, type ProxyEngine, type ProxyFrame } from '../proxy'
+import { updateSettings, useSettings } from '../settings-store'
 import {
   BackIcon,
   CloseIcon,
@@ -13,6 +14,60 @@ import {
   ReloadIcon,
 } from './icons'
 import './browser.css'
+
+function BrowserLocation() {
+  const { mullvad, mullvadLocation } = useSettings()
+  const [options, setOptions] = useState([{ value: 'auto', label: 'Auto' }])
+
+  useEffect(() => {
+    if (!mullvad) return
+    let alive = true
+    fetch('/api/mullvad/locations')
+      .then((response) => response.json())
+      .then((data: { locations?: { code: string; country: string; city: string }[] }) => {
+        if (!alive || !Array.isArray(data.locations)) return
+        setOptions([
+          { value: 'auto', label: 'Auto' },
+          ...data.locations.map((item) => ({ value: item.code, label: `${item.country} · ${item.city}` })),
+        ])
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [mullvad])
+
+  if (!mullvad) {
+    return (
+      <button
+        type="button"
+        className="browser__vpn browser__vpn--off"
+        onClick={() => updateSettings({ mullvad: true })}
+        title="VPN is off — click to turn on"
+      >
+        <GlobeIcon className="browser__vpn-icon" />
+        VPN off
+      </button>
+    )
+  }
+  return (
+    <label className="browser__vpn" title="VPN location">
+      <GlobeIcon className="browser__vpn-icon" />
+      <select
+        className="browser__vpn-select"
+        value={mullvadLocation}
+        onChange={(event) => updateSettings({ mullvadLocation: event.target.value })}
+        aria-label="VPN location"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 
 type Tab = {
   id: number
@@ -269,6 +324,8 @@ function Browser({ url, onClose }: BrowserProps) {
             spellCheck={false}
           />
         </form>
+
+        <BrowserLocation />
 
         <button type="button" className="browser__button" onClick={onClose} aria-label="home">
           <HomeIcon className="browser__icon" />

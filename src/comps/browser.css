@@ -179,6 +179,62 @@
   padding: 0 12px;
 }
 
+.browser__vpn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #c4c8cc;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.browser__vpn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.browser__vpn--off {
+  color: #9aa0a6;
+}
+
+.browser__vpn-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.browser__vpn-select {
+  max-width: 150px;
+  border: none;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.browser__vpn-select option {
+  background: #16181b;
+  color: #e6e8ea;
+}
+
+@media (max-width: 800px) {
+  .browser__vpn-select {
+    max-width: 84px;
+  }
+}
+
 .browser__button {
   display: grid;
   flex: none;
