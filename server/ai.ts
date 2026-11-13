@@ -8,15 +8,9 @@ export type AiConfig = {
 const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
 const DEFAULT_MODEL = 'glm-5.3'
 
-// The upstream is an OpenAI-compatible proxy with its own model names, so accept
-// any sanely-formatted id instead of a fixed list. Abuse is bounded by the
-// per-IP rate limits and the input cap below, not by the model name.
 const okModel = (model: unknown): model is string =>
   typeof model === 'string' && /^[\w.:/-]{1,64}$/.test(model)
 
-// Per-IP anti-abuse: a short burst window plus a daily cap, so one network
-// can't drain the upstream key. Enforced here on the server — the client's own
-// usage counter lives in localStorage and can't be trusted.
 const RATE_LIMITS = {
   minute: { max: 15, ms: 60_000 },
   day: { max: 400, ms: 86_400_000 },
@@ -149,7 +143,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
 }
 
-// Lists every model the upstream exposes, so the client can offer them all.
 let modelCache: { at: number; models: string[] } | null = null
 
 export async function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {

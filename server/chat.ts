@@ -310,7 +310,6 @@ function privateAddress(ip: string) {
   return address === '::' || address === '::1' || /^f[cd]/.test(address) || /^fe[89ab]/.test(address)
 }
 
-/** Whether a url points at this machine or a private network (or can't be resolved at all). */
 async function reachesPrivate(url: string) {
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
   if (isIP(host)) return privateAddress(host)
@@ -322,7 +321,6 @@ async function reachesPrivate(url: string) {
   }
 }
 
-/** fetch for talking to other sites: no redirects (they could point anywhere) and a time limit. */
 const siteFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, redirect: 'manual', signal: init?.signal ?? AbortSignal.timeout(10_000) })
 
@@ -1098,7 +1096,6 @@ export function createChat(
 
   for (const row of sql.links.all()) startLink(row)
 
-  /** Partners and links that belong to an approved site are managed on the sites tab, not by hand. */
   const siteManaged = () => {
     const rows = sql.sites.all()
     return {
@@ -1274,7 +1271,6 @@ export function createChat(
       const active = body.active === undefined ? Number(row.active) === 1 : body.active === true
       sql.updatePartner.run(name, active ? 1 : 0, id)
       shareChannels(id, body.channels)
-      // a reconnect hands the partner its new channel list in the ready event
       if (!active || Array.isArray(body.channels)) disconnectPartner(id)
       return partnerList()
     }
@@ -1289,12 +1285,8 @@ export function createChat(
     throw new ChatError(404, 'unknown partner route')
   }
 
-  // Approved sites. Two abstract sites partner only once each has approved the other's address. Their servers then
-  // swap read-only tokens directly: a token is only ever sent to the address it was approved for, and nobody copies it.
-
   const PARTNER_PATH = '/api/chat/partner/v1'
 
-  /** The address other sites reach this one at: CHAT_PUBLIC_URL, or else the address the admin's browser is using. */
   const publicOrigin = (request: IncomingMessage) => {
     const forwarded = String(request.headers['x-forwarded-proto'] ?? '').split(',')[0].trim()
     const host = request.headers.host ? `${forwarded || 'http'}://${request.headers.host}` : ''
@@ -1307,7 +1299,6 @@ export function createChat(
     return ''
   }
 
-  /** Turns "their-site.com", "https://their-site.com" or a full partner api url into the partner api url. */
   const siteApi = (value: unknown) => {
     let text = typeof value === 'string' ? value.trim() : ''
     if (text && !/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`
@@ -1338,10 +1329,8 @@ export function createChat(
       { pending: pendingCount() },
     )
 
-  /** Asks their server who it is with a token they gave us. Only the site at that address could have issued it. */
   const verifySite = (api: string, token: string) => new AbstractChat({ api, token, fetch: siteFetch }).me()
 
-  /** Reads their channels with the token they gave us, showing same-named channels in ours by default. */
   const attachLink = (row: Row, name: string, token: string, info: PartnerInfo) => {
     let linkId = row.link_id === null ? 0 : Number(row.link_id)
     if (linkId && sql.linkById.get(linkId)) sql.updateLink.run(name, token, 1, linkId)
@@ -1358,7 +1347,6 @@ export function createChat(
     if (link) startLink(link)
   }
 
-  /** Gives the site a fresh token (the old one stops working) and returns it along with its partner row. */
   const issueToken = (id: number) => {
     const row = sql.siteById.get(id)
     if (!row) return null
@@ -1376,7 +1364,6 @@ export function createChat(
     return { token, partnerId }
   }
 
-  /** Hands our token straight to their server. `want` asks them to send theirs back. */
   const deliver = async (id: number, token: string, ourApi: string, want: boolean) => {
     const row = sql.siteById.get(id)
     if (!row) return
@@ -1399,13 +1386,11 @@ export function createChat(
     }
   }
 
-  /** Approves a site (new, or one that asked us) and sends it a token. `channels` replaces what we share with it. */
   const approve = async (id: number, channels: unknown, ourApi: string, retry = false) => {
     const before = sql.siteById.get(id)
     if (!before) return
     sql.approveSite.run(id)
 
-    // they asked first, so we already hold the token they made for us
     const theirToken = before.their_token === null ? '' : String(before.their_token)
     if (theirToken) {
       try {
@@ -1418,7 +1403,6 @@ export function createChat(
 
     const issued = issueToken(id)
     if (!issued) return
-    // share first, so their server sees the channels when it checks the token
     if (Array.isArray(channels)) shareChannels(issued.partnerId, channels)
     await deliver(id, issued.token, ourApi, retry || !sql.siteById.get(id)?.link_id)
     notifyAdmins()
@@ -1438,7 +1422,6 @@ export function createChat(
     notifyAdmins()
   }
 
-  /** Another site sends the token it made for us. Unknown sites wait for an admin here to approve them. */
   const receiveHandshake = async (request: IncomingMessage) => {
     const address = clientAddress(request)
     limit(`handshake:${address}`, 20, 600_000, 'too many partnership requests from this network, wait a few minutes')
@@ -1446,7 +1429,6 @@ export function createChat(
     const api = siteApi(body.api)
     const token = typeof body.token === 'string' ? body.token.trim().slice(0, 200) : ''
     if (!token) throw new ChatError(400, 'send the token you made for this site')
-    // a public request can't make this server call into its own private network
     if (!privateAddress(address) && (await reachesPrivate(api))) throw new ChatError(400, "that address isn't reachable from here")
 
     let info: PartnerInfo
@@ -1464,7 +1446,6 @@ export function createChat(
       sql.siteResult.run('linked', '', id)
       const ourApi = String(row.our_api) || (publicUrl ? `${publicOrigin(request)}${PARTNER_PATH}` : '')
       const issued = body.want === true && ourApi ? issueToken(id) : null
-      // reply after this request finishes, so their server has saved our approval first
       if (issued) setTimeout(() => void deliver(id, issued.token, ourApi, false).then(notifyAdmins), 50)
       notifyAdmins()
       return { linked: true }

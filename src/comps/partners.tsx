@@ -222,8 +222,6 @@ export default function PartnersPanel({ onClose }: { onClose: () => void }) {
     setArmed('')
   }
 
-  // approved sites
-
   const approveSite = (event: FormEvent) => {
     event.preventDefault()
     void run(
@@ -250,8 +248,6 @@ export default function PartnersPanel({ onClose }: { onClose: () => void }) {
       await chatApi.updateLink(link.id, { channels })
       return chatApi.sites()
     }, setSites)
-
-  // manual tokens and links, for sites that don't run abstract
 
   const createPartner = (event: FormEvent) => {
     event.preventDefault()

@@ -4,12 +4,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { server as wisp } from '@mercuryworkshop/wisp-js/server'
 
-// The abs server's Mullvad wisp endpoint (/mwisp?loc=<city>). Each browsing
-// stream is dialled through a Mullvad SOCKS5 relay, so traffic egresses from
-// Mullvad, never the VPS IP. A chosen city connects straight to that city's
-// relay (resolved via Mullvad's in-tunnel DNS); no city falls back to the local
-// pool. The production pool is never touched.
-
 const POOL_HOST = process.env.MULLVAD_SOCKS_HOST || '127.0.0.1'
 const POOL_PORT = Number(process.env.MULLVAD_SOCKS_PORT) || 1080
 const MULLVAD_DNS = process.env.MULLVAD_DNS || '100.64.0.3'
@@ -21,7 +15,6 @@ type Location = { code: string; country: string; city: string }
 const resolver = new Resolver()
 resolver.setServers([MULLVAD_DNS])
 
-// --- relay directory (cached) ----------------------------------------------
 type Directory = { at: number; byCity: Map<string, Relay[]>; locations: Location[] }
 let directory: Directory | null = null
 let pending: Promise<Directory> | null = null
@@ -66,7 +59,6 @@ function getDirectory() {
   return pending
 }
 
-// --- in-tunnel DNS resolution (cached) -------------------------------------
 const resolved = new Map<string, { at: number; ip: string }>()
 async function resolveRelay(socksName: string): Promise<string> {
   const hit = resolved.get(socksName)
@@ -78,7 +70,6 @@ async function resolveRelay(socksName: string): Promise<string> {
   return ip
 }
 
-/** The SOCKS5 server to dial for a given location: a city's relay, or the pool. */
 async function socksTarget(loc: string): Promise<{ host: string; port: number }> {
   if (!loc) return { host: POOL_HOST, port: POOL_PORT }
   const { byCity } = await getDirectory()
@@ -88,7 +79,6 @@ async function socksTarget(loc: string): Promise<{ host: string; port: number }>
   return { host: await resolveRelay(relay.socks), port: relay.port }
 }
 
-/** A tiny async byte queue. get() resolves to the next chunk, or null once closed. */
 class ByteQueue {
   private items: Uint8Array[] = []
   private waiters: ((value: Uint8Array | null) => void)[] = []
@@ -121,7 +111,6 @@ function ipv6ToBytes(ip: string): Buffer {
   return out
 }
 
-/** A wisp TCPSocket whose streams egress via a Mullvad SOCKS5 relay at `loc`. */
 function mullvadSocketClass(loc: string) {
   return class MullvadSocket {
     socket: net.Socket | null = null
@@ -135,8 +124,6 @@ function mullvadSocketClass(loc: string) {
     }
 
     async connect(_ipOverride: string | null = null): Promise<void> {
-      // Dial with the hostname (socks5h) so the relay resolves it: Mullvad's SOCKS
-      // refuses raw IP literals, and this keeps DNS off the VPS.
       const dest = this.hostname
       const target = await socksTarget(loc)
       await new Promise<void>((resolve, reject) => {
@@ -235,8 +222,6 @@ type RouteRequest = (
 ) => void
 
 export function handleMullvadUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-  // Location travels in the path (/mwisp/<loc>/) — the wisp client requires the
-  // URL to end in "/", so a query string can't be used.
   if (!request.url?.startsWith('/mwisp/')) return false
   const loc = request.url.split('?')[0].split('/')[2] ?? ''
   const safe = LOC_RE.test(loc) ? loc : ''

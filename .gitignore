@@ -1,4 +1,3 @@
-# Logs
 logs
 *.log
 npm-debug.log*
@@ -12,17 +11,14 @@ dist
 dist-ssr
 *.local
 
-# Chat database
 data
 
-# Scramjet files copied from node_modules on dev/build
 public/scram
 public/baremux
 public/libcurl
 public/stomp
 public/epoxy
 
-# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
