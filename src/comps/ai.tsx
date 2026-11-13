@@ -31,7 +31,7 @@ import './ai.css'
 
 type Model = { id: string; name: string; maker: string; note: string }
 
-const DEFAULT_MODEL = 'glm-5.3'
+const DEFAULT_MODEL = 'gpt-6-luna'
 
 const MAKERS: [RegExp, string][] = [
   [/^(gpt|o[134]|chatgpt|dall)/i, 'OpenAI'],
@@ -76,15 +76,9 @@ const hidePartialImage = (text: string) => {
   return `${text.slice(0, start)}*making the image…*`
 }
 
-const FALLBACK_MODELS: Model[] = [
-  'glm-5.3',
-  'claude-haiku-4-5',
-  'gpt-5.6-luna',
-  'gpt-4.1',
-  'kimi-k2.6',
-  'deepseek-v4.1-flash-1017',
-  'qwen-3.8-27b',
-].map(toModel)
+const FALLBACK_MODELS: Model[] = ['gpt-6-luna', 'gpt-5.6-luna', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'].map(
+  toModel,
+)
 
 const IDEAS: { icon: ReactNode; title: string; prompt: string }[] = [
   {

@@ -12,8 +12,10 @@ try {
 } catch {}
 
 const ai = {
-  apiKey: process.env.ai_key || process.env.NAVY_API_KEY,
-  baseUrl: process.env.ai_base || process.env.NAVY_BASE_URL,
+  apiKey: process.env.ai_key,
+  baseUrl: process.env.ai_base,
+  fallbackKey: process.env.ai_fallback_key,
+  fallbackBase: process.env.ai_fallback_base,
 }
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
 const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')), {
@@ -21,7 +23,6 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   sdkDir: resolve(import.meta.dirname, '../sdk'),
   siteName: process.env.CHAT_SITE_NAME,
   publicUrl: process.env.CHAT_PUBLIC_URL,
-  moderation: ai,
 })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
