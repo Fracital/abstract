@@ -36,7 +36,7 @@ const DEFAULT_MODEL = 'glm-5.3'
 const MAKERS: [RegExp, string][] = [
   [/^(gpt|o[134]|chatgpt|dall)/i, 'OpenAI'],
   [/^claude/i, 'Anthropic'],
-  [/^gemini/i, 'Google'],
+  [/^(gemini|gemma)/i, 'Google'],
   [/^glm/i, 'Zhipu'],
   [/^kimi/i, 'Moonshot'],
   [/^deepseek/i, 'DeepSeek'],
@@ -44,6 +44,11 @@ const MAKERS: [RegExp, string][] = [
   [/^grok/i, 'xAI'],
   [/^(mistral|mixtral|codestral)/i, 'Mistral'],
   [/^qwen/i, 'Alibaba'],
+  [/^(command|aya)/i, 'Cohere'],
+  [/nemotron/i, 'NVIDIA'],
+  [/^ernie/i, 'Baidu'],
+  [/^tencent/i, 'Tencent'],
+  [/^reka/i, 'Reka'],
 ]
 
 const makerOf = (id: string) => MAKERS.find(([pattern]) => pattern.test(id))?.[1] ?? ''
@@ -51,12 +56,12 @@ const toModel = (id: string): Model => ({ id, name: id, maker: makerOf(id), note
 
 const FALLBACK_MODELS: Model[] = [
   'glm-5.3',
-  'glm-5.3-flash',
-  'gpt-4o-mini',
-  'gpt-4o',
-  'claude-sonnet-5.5',
-  'gemini-3.8-flash',
-  'deepseek-v4.1-flash',
+  'claude-haiku-4-5',
+  'gpt-5.6-luna',
+  'gpt-4.1',
+  'kimi-k2.6',
+  'deepseek-v4.1-flash-1017',
+  'qwen-3.8-27b',
 ].map(toModel)
 
 const IDEAS: { icon: ReactNode; title: string; prompt: string }[] = [
@@ -320,9 +325,12 @@ function Ai({ onNavigate }: AiProps) {
     let alive = true
     fetch('/api/ai/models')
       .then((response) => response.json())
-      .then((data: { models?: string[] }) => {
-        if (!alive || !Array.isArray(data.models) || data.models.length === 0) return
-        setModels(data.models.map(toModel))
+      .then((data: { models?: string[]; default?: string }) => {
+        const list = data.models
+        if (!alive || !Array.isArray(list) || list.length === 0) return
+        setModels(list.map(toModel))
+        const fallback = data.default && list.includes(data.default) ? data.default : list[0]
+        setModel((current) => (list.includes(current) ? current : fallback))
       })
       .catch(() => {})
     return () => {
