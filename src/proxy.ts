@@ -5,18 +5,16 @@ import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './
 const sameOrigin = (path: string) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
 
-// When built with VITE_WISP_URL this is the Mullvad-backed relay (holyWisp);
-// otherwise it falls back to the server's own direct wisp.
 export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOrigin('/wisp/')
 
 const wispUrl = () => {
   const settings = getSettings()
-  if (settings.wispServer) return settings.wispServer // explicit override wins
-  if (!settings.mullvad) return sameOrigin('/wisp/') // VPN off: direct egress
+  if (settings.wispServer) return settings.wispServer
+  if (!settings.mullvad) return sameOrigin('/wisp/')
   if (settings.mullvadLocation && settings.mullvadLocation !== 'auto') {
     return sameOrigin(`/mwisp/${encodeURIComponent(settings.mullvadLocation)}/`)
   }
-  return DEFAULT_WISP_URL // Mullvad, automatic location
+  return DEFAULT_WISP_URL
 }
 
 export type ProxyFrame = {

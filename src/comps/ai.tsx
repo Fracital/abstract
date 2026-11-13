@@ -49,7 +49,6 @@ const MAKERS: [RegExp, string][] = [
 const makerOf = (id: string) => MAKERS.find(([pattern]) => pattern.test(id))?.[1] ?? ''
 const toModel = (id: string): Model => ({ id, name: id, maker: makerOf(id), note: '' })
 
-// Shown until the live model list (every model from /api/ai/models) loads.
 const FALLBACK_MODELS: Model[] = [
   'glm-5.3',
   'glm-5.3-flash',
