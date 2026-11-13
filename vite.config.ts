@@ -3,20 +3,29 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiChat, type AiConfig } from './server/ai.ts'
 import { createChat, type ChatOptions } from './server/chat.ts'
+import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
+  const route: Connect.NextHandleFunction = (request, response, next) => {
+    if (request.url?.split('?')[0] === '/api/mullvad/locations') void handleMullvadLocations(request, response)
+    else next()
+  }
   return {
     name: 'proxies',
     configResolved(config) {
       copyProxyAssets(config.publicDir)
     },
     configureServer(server) {
+      server.httpServer?.on('upgrade', handleMullvadUpgrade)
       server.httpServer?.on('upgrade', handleWispUpgrade)
+      server.middlewares.use(route)
     },
     configurePreviewServer(server) {
+      server.httpServer.on('upgrade', handleMullvadUpgrade)
       server.httpServer.on('upgrade', handleWispUpgrade)
+      server.middlewares.use(route)
     },
   }
 }

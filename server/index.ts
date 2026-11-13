@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { handleAiChat } from './ai.ts'
 import { createChat } from './chat.ts'
+import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleWispUpgrade } from './proxy.ts'
 
@@ -49,6 +50,7 @@ createServer((request, response) => {
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
+  if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
   if (file.startsWith(assets + sep)) {
@@ -59,6 +61,7 @@ createServer((request, response) => {
     .pipe(response)
 })
   .on('upgrade', (request, socket, head) => {
+    if (handleMullvadUpgrade(request, socket, head)) return
     if (!handleWispUpgrade(request, socket, head)) socket.end()
   })
   .listen(port, () => console.log(`abstract is running on http://localhost:${port}`))

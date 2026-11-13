@@ -60,6 +60,8 @@ export type Settings = {
   searchEngine: keyof typeof SEARCH_ENGINES
   proxy: keyof typeof PROXIES
   wispServer: string
+  mullvad: boolean
+  mullvadLocation: string
   cursorCat: boolean
 }
 
@@ -77,6 +79,8 @@ const DEFAULTS: Settings = {
   searchEngine: 'google',
   proxy: 'scramjet',
   wispServer: '',
+  mullvad: true,
+  mullvadLocation: 'auto',
   cursorCat: true,
 }
 
@@ -96,6 +100,8 @@ const VALID: { [K in keyof Settings]: (value: unknown) => boolean } = {
   searchEngine: oneOf(SEARCH_ENGINES),
   proxy: oneOf(PROXIES),
   wispServer: (value) => value === '' || (typeof value === 'string' && isWispUrl(value)),
+  mullvad: isBoolean,
+  mullvadLocation: (value) => value === 'auto' || (typeof value === 'string' && /^[a-z]{2,4}$/.test(value)),
   cursorCat: isBoolean,
 }
 

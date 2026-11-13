@@ -206,6 +206,52 @@ function BackgroundPicker({ value }: { value: string }) {
   )
 }
 
+type LocationOption = { value: string; label: string }
+const AUTO_LOCATION: LocationOption = { value: 'auto', label: 'Automatic (fastest)' }
+
+function MullvadControls({ on, location }: { on: boolean; location: string }) {
+  const [options, setOptions] = useState<LocationOption[]>([AUTO_LOCATION])
+
+  useEffect(() => {
+    if (!on) return
+    let alive = true
+    fetch('/api/mullvad/locations')
+      .then((response) => response.json())
+      .then((data: { locations?: { code: string; country: string; city: string }[] }) => {
+        if (!alive || !Array.isArray(data.locations)) return
+        setOptions([
+          AUTO_LOCATION,
+          ...data.locations.map((item) => ({ value: item.code, label: `${item.country} — ${item.city}` })),
+        ])
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [on])
+
+  return (
+    <>
+      <Row
+        title="Mullvad VPN"
+        subtext="Route browsing through Mullvad so sites see a VPN IP, not the server's."
+      >
+        <Toggle label="Mullvad VPN" on={on} onChange={(mullvad) => updateSettings({ mullvad })} />
+      </Row>
+      {on && (
+        <Row title="Location" subtext="Where your browsing exits. Automatic picks a fast nearby relay.">
+          <Select
+            label="Location"
+            value={location}
+            options={options}
+            onChange={(mullvadLocation) => updateSettings({ mullvadLocation })}
+          />
+        </Row>
+      )}
+    </>
+  )
+}
+
 function WispServerField({ value }: { value: string }) {
   const [draft, setDraft] = useState(value)
   const [error, setError] = useState('')
@@ -374,6 +420,7 @@ function Settings() {
               onChange={(proxy) => updateSettings({ proxy })}
             />
           </Row>
+          <MullvadControls on={settings.mullvad} location={settings.mullvadLocation} />
           <Row
             title="Wisp server"
             subtext="Relays the proxy's traffic. Leave empty to use this site's own server."
