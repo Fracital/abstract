@@ -686,14 +686,6 @@ function LyricsPanel() {
     <div className="music-lyrics">
       <div className="music-lyrics_backdrop" style={{ backgroundImage: `url("${artUrl(track.artwork)}")` }} />
       <div ref={listRef} className="music-lyrics_scroll" onWheel={hold} onTouchMove={hold}>
-        <header className="music-lyrics_head">
-          <Art src={track.artwork} className="music-lyrics_art" />
-          <span className="music-lyrics_text">
-            <span className="music-lyrics_title">{track.title}</span>
-            <span className="music-lyrics_artist">{track.artist}</span>
-          </span>
-        </header>
-
         {!result.lyrics && !result.error && result.lyrics !== null && <p className="music-lyrics_note">finding lyrics…</p>}
         {result.error && <p className="music-lyrics_note">couldn't load lyrics: {result.error}</p>}
         {result.lyrics === null && <p className="music-lyrics_note">no lyrics found for this song</p>}
@@ -1124,7 +1116,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
             aria-label={`expand player, ${track.title}`}
             title={`${track.title} · ${track.artist}`}
           >
-            <Art src={track.artwork} className={`music-mini_disc ${state.playing ? 'music-mini_disc--spinning' : ''}`} />
+            <Art src={track.artwork} className="music-mini_disc" />
           </button>
           <button
             type="button"
