@@ -3,6 +3,8 @@ import { searchUrl, startProxy, type ProxyEngine, type ProxyFrame } from '../pro
 import { updateSettings, useSettings } from '../settings-store'
 import {
   BackIcon,
+  CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
   ExternalIcon,
   ForwardIcon,
@@ -12,60 +14,139 @@ import {
   LinkIcon,
   PlusIcon,
   ReloadIcon,
+  SearchIcon,
 } from './icons'
 import './browser.css'
 
-function BrowserLocation() {
+type VpnCity = { code: string; country: string; city: string }
+
+function BrowserVpn() {
   const { mullvad, mullvadLocation } = useSettings()
-  const [options, setOptions] = useState([{ value: 'auto', label: 'Auto' }])
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [cities, setCities] = useState<VpnCity[]>([])
+  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!mullvad) return
     let alive = true
     fetch('/api/mullvad/locations')
       .then((response) => response.json())
-      .then((data: { locations?: { code: string; country: string; city: string }[] }) => {
-        if (!alive || !Array.isArray(data.locations)) return
-        setOptions([
-          { value: 'auto', label: 'Auto' },
-          ...data.locations.map((item) => ({ value: item.code, label: `${item.country} · ${item.city}` })),
-        ])
+      .then((data: { locations?: VpnCity[] }) => {
+        if (alive && Array.isArray(data.locations)) setCities(data.locations)
       })
       .catch(() => {})
     return () => {
       alive = false
     }
-  }, [mullvad])
+  }, [])
 
-  if (!mullvad) {
-    return (
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const activeKey = !mullvad ? 'off' : mullvadLocation
+  const label = !mullvad
+    ? 'Gcore'
+    : mullvadLocation === 'auto'
+      ? 'Auto'
+      : (cities.find((city) => city.code === mullvadLocation)?.city ?? mullvadLocation)
+
+  const choose = (change: { mullvad: boolean; mullvadLocation?: string }) => {
+    updateSettings(change)
+    setOpen(false)
+    setQuery('')
+  }
+
+  const needle = query.trim().toLowerCase()
+  const filtered = needle
+    ? cities.filter((city) => `${city.country} ${city.city} ${city.code}`.toLowerCase().includes(needle))
+    : cities
+
+  return (
+    <div className="vpn" ref={rootRef}>
       <button
         type="button"
-        className="browser__vpn browser__vpn--off"
-        onClick={() => updateSettings({ mullvad: true })}
-        title="VPN is off — click to turn on"
+        className={`vpn__trigger ${mullvad ? '' : 'vpn__trigger--off'}`}
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Exit location"
       >
-        <GlobeIcon className="browser__vpn-icon" />
-        VPN off
+        <GlobeIcon className="vpn__icon" />
+        <span className="vpn__label">{label}</span>
+        <ChevronDownIcon className="vpn__chevron" />
       </button>
-    )
-  }
-  return (
-    <label className="browser__vpn" title="VPN location">
-      <GlobeIcon className="browser__vpn-icon" />
-      <select
-        className="browser__vpn-select"
-        value={mullvadLocation}
-        onChange={(event) => updateSettings({ mullvadLocation: event.target.value })}
-        aria-label="VPN location"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+
+      {open && (
+        <div className="vpn__menu" role="listbox" aria-label="Exit location">
+          <div className="vpn__search">
+            <SearchIcon className="vpn__search-icon" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search locations"
+              aria-label="Search locations"
+              spellCheck={false}
+            />
+          </div>
+          <div className="vpn__list">
+            {!needle && (
+              <>
+                <button
+                  type="button"
+                  className={`vpn__option ${activeKey === 'off' ? 'vpn__option--active' : ''}`}
+                  onClick={() => choose({ mullvad: false })}
+                >
+                  <span className="vpn__option-text">
+                    <span className="vpn__option-main">Off · my IP</span>
+                    <span className="vpn__option-sub">Gcore, no VPN</span>
+                  </span>
+                  {activeKey === 'off' && <CheckIcon className="vpn__check" />}
+                </button>
+                <button
+                  type="button"
+                  className={`vpn__option ${mullvad && activeKey === 'auto' ? 'vpn__option--active' : ''}`}
+                  onClick={() => choose({ mullvad: true, mullvadLocation: 'auto' })}
+                >
+                  <span className="vpn__option-text">
+                    <span className="vpn__option-main">Automatic</span>
+                    <span className="vpn__option-sub">Mullvad · fastest</span>
+                  </span>
+                  {mullvad && activeKey === 'auto' && <CheckIcon className="vpn__check" />}
+                </button>
+                <div className="vpn__divider" />
+              </>
+            )}
+            {filtered.map((city) => (
+              <button
+                key={city.code}
+                type="button"
+                className={`vpn__option ${mullvad && activeKey === city.code ? 'vpn__option--active' : ''}`}
+                onClick={() => choose({ mullvad: true, mullvadLocation: city.code })}
+              >
+                <span className="vpn__option-text">
+                  <span className="vpn__option-main">{city.city}</span>
+                  <span className="vpn__option-sub">{city.country}</span>
+                </span>
+                {mullvad && activeKey === city.code && <CheckIcon className="vpn__check" />}
+              </button>
+            ))}
+            {needle && filtered.length === 0 && <p className="vpn__empty">No matches</p>}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -325,7 +406,7 @@ function Browser({ url, onClose }: BrowserProps) {
           />
         </form>
 
-        <BrowserLocation />
+        <BrowserVpn />
 
         <button type="button" className="browser__button" onClick={onClose} aria-label="home">
           <HomeIcon className="browser__icon" />
