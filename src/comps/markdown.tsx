@@ -88,7 +88,16 @@ function parse(source: string): Block[] {
   return blocks
 }
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
+const INLINE =
+  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+)\))|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
+
+const IMAGE_TYPES: Record<string, string> = { png: 'png', jpeg: 'jpg', jpg: 'jpg', webp: 'webp', gif: 'gif' }
+
+function saveName(alt: string, url: string) {
+  const type = url.match(/^data:image\/(\w+)/)?.[1] ?? 'png'
+  const base = alt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'image'
+  return `${base}.${IMAGE_TYPES[type] ?? 'png'}`
+}
 
 type LinkHandler = (url: string) => void
 
@@ -103,7 +112,21 @@ function inline(text: string, key: string, onLink: LinkHandler): ReactNode[] {
     if (match[1]) nodes.push(<code key={id}>{token.slice(1, -1)}</code>)
     else if (match[2]) nodes.push(<strong key={id}>{inline(token.slice(2, -2), id, onLink)}</strong>)
     else if (match[3]) nodes.push(<em key={id}>{token.slice(1, -1)}</em>)
-    else {
+    else if (match[4]) {
+      const split = token.indexOf('](')
+      const alt = token.slice(2, split)
+      const url = token.slice(split + 2, -1)
+      nodes.push(
+        <span key={id} className="md-image">
+          <img src={url} alt={alt} loading="lazy" />
+          {url.startsWith('data:') && (
+            <a className="md-image_save" href={url} download={saveName(alt, url)}>
+              save image
+            </a>
+          )}
+        </span>,
+      )
+    } else {
       const split = token.indexOf('](')
       const url = token.slice(split + 2, -1)
       nodes.push(
