@@ -289,12 +289,15 @@ function Ai({ onNavigate }: AiProps) {
   const [query, setQuery] = useState('')
   const [dragging, setDragging] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [modelQuery, setModelQuery] = useState('')
   const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
   const abortRef = useRef<AbortController | null>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const modelSearchRef = useRef<HTMLInputElement>(null)
+  const modelListRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
 
   const chat = chats.find((item) => item.id === activeId) ?? null
@@ -302,6 +305,10 @@ function Ai({ onNavigate }: AiProps) {
   const current = models.find((option) => option.id === model) ?? models[0]
   const search = query.trim().toLowerCase()
   const groups = groupChats(search ? chats.filter((item) => item.title.toLowerCase().includes(search)) : chats)
+  const modelTerms = modelQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const shownModels = modelTerms.length
+    ? models.filter((option) => modelTerms.every((term) => `${option.id} ${option.maker}`.toLowerCase().includes(term)))
+    : models
 
   useEffect(() => {
     if (!busy) store(CHATS_KEY, chats)
@@ -339,6 +346,7 @@ function Ai({ onNavigate }: AiProps) {
 
   useEffect(() => {
     if (!menuOpen) return
+    modelSearchRef.current?.focus()
     const close = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
     }
@@ -414,6 +422,22 @@ function Ai({ onNavigate }: AiProps) {
   }
 
   const stop = () => abortRef.current?.abort()
+
+  const pickModel = (id: string) => {
+    setModel(id)
+    setMenuOpen(false)
+    inputRef.current?.focus()
+  }
+
+  const onModelSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (shownModels[0]) pickModel(shownModels[0].id)
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      modelListRef.current?.querySelector('button')?.focus()
+    }
+  }
 
   const openChat = (id: string | null) => {
     stop()
@@ -721,7 +745,10 @@ function Ai({ onNavigate }: AiProps) {
                 <button
                   type="button"
                   className="ai-model_button"
-                  onClick={() => setMenuOpen(!menuOpen)}
+                  onClick={() => {
+                    setModelQuery('')
+                    setMenuOpen(!menuOpen)
+                  }}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                 >
@@ -729,28 +756,40 @@ function Ai({ onNavigate }: AiProps) {
                   <ChevronDownIcon className="ai-model_chevron" />
                 </button>
                 {menuOpen && (
-                  <div className="ai-model_menu" role="menu" aria-label="model">
-                    {models.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={option.id === model}
-                        className="ai-model_option"
-                        onClick={() => {
-                          setModel(option.id)
-                          setMenuOpen(false)
-                          inputRef.current?.focus()
-                        }}
-                      >
-                        <span className="ai-model_name">
-                          {option.name}
-                          <span className="ai-model_maker">{option.maker}</span>
-                        </span>
-                        <span className="ai-model_note">{option.note}</span>
-                        {option.id === model && <CheckIcon className="ai-model_check" />}
-                      </button>
-                    ))}
+                  <div className="ai-model_menu">
+                    <label className="ai-model_search">
+                      <SearchIcon className="ai-model_search-icon" />
+                      <input
+                        ref={modelSearchRef}
+                        value={modelQuery}
+                        onChange={(event) => setModelQuery(event.target.value)}
+                        onKeyDown={onModelSearchKey}
+                        placeholder={`search ${models.length} models`}
+                        aria-label="search models"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </label>
+                    <div ref={modelListRef} className="ai-model_list" role="menu" aria-label="model">
+                      {shownModels.length === 0 && <p className="ai-model_empty">no models match that</p>}
+                      {shownModels.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={option.id === model}
+                          className="ai-model_option"
+                          onClick={() => pickModel(option.id)}
+                        >
+                          <span className="ai-model_name">
+                            {option.name}
+                            <span className="ai-model_maker">{option.maker}</span>
+                          </span>
+                          {option.note && <span className="ai-model_note">{option.note}</span>}
+                          {option.id === model && <CheckIcon className="ai-model_check" />}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
