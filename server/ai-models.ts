@@ -68,4 +68,12 @@ export const WORKING_MODELS = [
   'ternary-bonsai-2-9b',
   'vibethinker-3b',
   'summarize',
+  'flux-2-dev',
+  'flux-2-klein-9b',
+  'flux-2-klein-4b',
+  'flux-1-schnell',
+  'sdxl-lightning',
+  'phoenix-1.0',
+  'lucid-origin',
+  'self-forcing',
 ]

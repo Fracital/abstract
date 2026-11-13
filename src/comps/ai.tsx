@@ -49,10 +49,32 @@ const MAKERS: [RegExp, string][] = [
   [/^ernie/i, 'Baidu'],
   [/^tencent/i, 'Tencent'],
   [/^reka/i, 'Reka'],
+  [/^flux/i, 'Black Forest Labs'],
+  [/^sdxl/i, 'Stability AI'],
+  [/^(phoenix|lucid)/i, 'Leonardo'],
 ]
 
+const IMAGE_MODEL = /^(flux|sdxl|phoenix|lucid-origin|self-forcing)/i
+const EMBEDDED_IMAGE = /!\[([^\]\n]*)\]\(data:image\/[^)]+\)/g
+
 const makerOf = (id: string) => MAKERS.find(([pattern]) => pattern.test(id))?.[1] ?? ''
-const toModel = (id: string): Model => ({ id, name: id, maker: makerOf(id), note: '' })
+const toModel = (id: string): Model => ({
+  id,
+  name: id,
+  maker: makerOf(id),
+  note: IMAGE_MODEL.test(id) ? 'makes images' : '',
+})
+
+const withoutImages = (text: string, note: string) =>
+  text.replace(EMBEDDED_IMAGE, (_, alt: string) => note.replace('$alt', () => alt))
+
+const hidePartialImage = (text: string) => {
+  const start = text.lastIndexOf('![')
+  if (start < 0) return text
+  const rest = text.slice(start)
+  if (!/^!\[[^\]\n]*\]\(data:/.test(rest) || /^!\[[^\]\n]*\]\([^)]*\)/.test(rest)) return text
+  return `${text.slice(0, start)}*making the image…*`
+}
 
 const FALLBACK_MODELS: Model[] = [
   'glm-5.3',
@@ -132,6 +154,21 @@ function loadChats(): Chat[] {
   return Array.isArray(saved) ? saved.filter(isChat) : []
 }
 
+function saveChats(chats: Chat[]) {
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(chats))
+    return
+  } catch {}
+  const slim = chats.map((chat) => ({
+    ...chat,
+    messages: chat.messages.map((message) => ({
+      ...message,
+      content: withoutImages(message.content, "*($alt: the image was too big to keep after a reload)*"),
+    })),
+  }))
+  store(CHATS_KEY, slim)
+}
+
 function loadModel() {
   const saved = readJson(MODEL_KEY)
   return typeof saved === 'string' && saved ? saved : DEFAULT_MODEL
@@ -209,7 +246,10 @@ async function streamReply({ model, messages, signal, onText }: ReplyOptions) {
     body: JSON.stringify({
       model,
       stream: true,
-      messages: messages.map(({ role, content, files }) => ({ role, content: withFiles(content, files) })),
+      messages: messages.map(({ role, content, files }) => ({
+        role,
+        content: withFiles(withoutImages(content, '[image: $alt]'), files),
+      })),
     }),
     signal,
   })
@@ -316,7 +356,7 @@ function Ai({ onNavigate }: AiProps) {
     : models
 
   useEffect(() => {
-    if (!busy) store(CHATS_KEY, chats)
+    if (!busy) saveChats(chats)
   }, [chats, busy])
 
   useEffect(() => store(MODEL_KEY, model), [model])
@@ -395,8 +435,12 @@ function Ai({ onNavigate }: AiProps) {
           patchChat(id, (item) => ({ ...item, messages: [...history, { role: 'assistant', content: next }] }))
         },
       })
-      const prompt = history.reduce((total, message) => total + withFiles(message.content, message.files).length, 0)
-      setUsage((value) => addUsage(value, 0, tokens ?? Math.ceil((prompt + text.length) / 4)))
+      const prompt = history.reduce(
+        (total, message) => total + withFiles(withoutImages(message.content, '[image]'), message.files).length,
+        0,
+      )
+      const answer = withoutImages(text, '[image]').length
+      setUsage((value) => addUsage(value, 0, tokens ?? Math.ceil((prompt + answer) / 4)))
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -652,7 +696,7 @@ function Ai({ onNavigate }: AiProps) {
                     <img className="ai-msg_avatar" src="/logo.png" alt="" />
                     <div className="ai-msg_body">
                       {message.content ? (
-                        <Markdown text={message.content} onLink={onNavigate} />
+                        <Markdown text={hidePartialImage(message.content)} onLink={onNavigate} />
                       ) : (
                         <span className="ai-typing" aria-label="thinking">
                           <i />
