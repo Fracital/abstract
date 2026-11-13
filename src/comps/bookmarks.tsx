@@ -20,6 +20,7 @@ import {
   RedditIcon,
   SparklesIcon,
   TikTokIcon,
+  UserIcon,
   YouTubeIcon,
 } from './icons'
 import './bookmarks.css'
@@ -38,7 +39,7 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
   { id: 'youtube', label: 'youtube', url: 'https://www.youtube.com/' },
   { id: 'music', label: 'music', url: '#music' },
   { id: 'games', label: 'games', url: '#games' },
-  { id: 'movies', label: 'movies', url: '#media' },
+  { id: 'profile', label: 'profile', url: '#profile' },
   { id: 'ai', label: 'ai', url: '#ai' },
   { id: 'cloud', label: 'cloud', url: '#cloud' },
 ]
@@ -52,6 +53,7 @@ const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   'claude.ai': { icon: <ClaudeIcon className="bookmark__icon" />, color: '#d97757' },
   '#games': { icon: <GamesIcon className="bookmark__icon" /> },
   '#media': { icon: <MediaIcon className="bookmark__icon" /> },
+  '#profile': { icon: <UserIcon className="bookmark__icon" /> },
   '#ai': { icon: <SparklesIcon className="bookmark__icon" /> },
   '#music': { icon: <MusicIcon className="bookmark__icon" /> },
   '#cloud': { icon: <CloudIcon className="bookmark__icon" /> },
