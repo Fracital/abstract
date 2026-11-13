@@ -5,14 +5,58 @@ export type AiConfig = {
   baseUrl?: string
 }
 
-const DEFAULT_BASE = 'https://api.navy/v1'
-const DEFAULT_MODEL = 'gemini-3.8-flash'
-const ALLOWED = new Set([
-  'gemini-3.8-flash',
-  'gemini-3.8-flash-thinking',
-  'gpt-5.5',
-  'claude-sonnet-5.5',
-])
+const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
+const DEFAULT_MODEL = 'gpt-4o-mini'
+
+// The upstream is an OpenAI-compatible proxy with its own model names, so accept
+// any sanely-formatted id instead of a fixed list. Abuse is bounded by the
+// per-IP rate limits and the input cap below, not by the model name.
+const okModel = (model: unknown): model is string =>
+  typeof model === 'string' && /^[\w.:/-]{1,64}$/.test(model)
+
+// Per-IP anti-abuse: a short burst window plus a daily cap, so one network
+// can't drain the upstream key. Enforced here on the server — the client's own
+// usage counter lives in localStorage and can't be trusted.
+const RATE_LIMITS = {
+  minute: { max: 15, ms: 60_000 },
+  day: { max: 400, ms: 86_400_000 },
+}
+const MAX_INPUT_CHARS = 24_000
+const hits = new Map<string, number[]>()
+
+function clientIp(request: IncomingMessage): string {
+  const remote = request.socket.remoteAddress ?? ''
+  const forwarded = request.headers['x-forwarded-for']
+  const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+  return (local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote) || 'unknown'
+}
+
+function rateLimit(ip: string): string | null {
+  const now = Date.now()
+  for (const [name, { max, ms }] of Object.entries(RATE_LIMITS)) {
+    const recent = (hits.get(`${name}:${ip}`) ?? []).filter((at) => now - at < ms)
+    if (recent.length >= max) {
+      return name === 'minute'
+        ? "you're sending messages too fast, slow down"
+        : 'you have reached the daily ai limit, try again tomorrow'
+    }
+  }
+  for (const [name, { ms }] of Object.entries(RATE_LIMITS)) {
+    const key = `${name}:${ip}`
+    const recent = (hits.get(key) ?? []).filter((at) => now - at < ms)
+    recent.push(now)
+    hits.set(key, recent)
+  }
+  return null
+}
+
+const sweep = setInterval(() => {
+  const now = Date.now()
+  for (const [key, recent] of hits) {
+    if (recent.every((at) => now - at > RATE_LIMITS.day.ms)) hits.delete(key)
+  }
+}, 600_000)
+sweep.unref()
 
 type ChatMessage = { role: 'user' | 'assistant' | 'system'; content: string }
 
@@ -60,7 +104,16 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     }
     if (messages.length === 0) return send(400, { error: 'messages required' })
 
-    const model = typeof body.model === 'string' && ALLOWED.has(body.model) ? body.model : DEFAULT_MODEL
+    const totalChars = messages.reduce((sum, message) => sum + message.content.length, 0)
+    if (totalChars > MAX_INPUT_CHARS) return send(413, { error: 'that is too much text for one request' })
+
+    const limited = rateLimit(clientIp(request))
+    if (limited) {
+      response.setHeader('retry-after', '60')
+      return send(429, { error: limited })
+    }
+
+    const model = okModel(body.model) ? body.model : DEFAULT_MODEL
     const stream = body.stream === true
 
     const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/chat/completions`, {

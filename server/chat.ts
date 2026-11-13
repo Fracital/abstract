@@ -1766,6 +1766,7 @@ export function createChat(
 
       if (method === 'POST' && path[2] === 'messages') {
         limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
+        limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
         checkNotMuted(user)
         if (room.locked && RANK[user.role] < RANK.mod) throw new ChatError(403, 'only staff can post here')
         const body = await readJson(request)

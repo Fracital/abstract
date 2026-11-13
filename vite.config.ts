@@ -58,9 +58,12 @@ function chatServer(file: string, options: ChatOptions): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['NAVY_', 'CHAT_', 'MUSIC_'])
   const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
+  // Allow Cloudflare quick tunnels (random *.trycloudflare.com subdomains) and
+  // any other tunnel hosts listed in ALLOWED_HOSTS (comma-separated).
+  const allowedHosts = ['.trycloudflare.com', ...(process.env.ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean)]
   return {
-    server: { proxy: music },
-    preview: { proxy: music },
+    server: { proxy: music, allowedHosts },
+    preview: { proxy: music, allowedHosts },
     plugins: [
       react(),
       proxies(),

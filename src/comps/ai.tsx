@@ -30,10 +30,10 @@ import {
 import './ai.css'
 
 const MODELS = [
-  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', maker: 'Google', note: 'fast, good for most things' },
-  { id: 'gemini-3.8-flash-thinking', name: 'Gemini 3.8 Thinking', maker: 'Google', note: 'thinks it through before answering' },
-  { id: 'gpt-5.5', name: 'GPT-5.5', maker: 'OpenAI', note: 'strong all-rounder' },
-  { id: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5', maker: 'Anthropic', note: 'great at writing and code' },
+  { id: 'gpt-4o-mini', name: 'GPT-4o mini', maker: 'OpenAI', note: 'fast and cheap — recommended' },
+  { id: 'gpt-4o', name: 'GPT-4o', maker: 'OpenAI', note: 'smarter, a little slower' },
+  { id: 'gpt-4.1-mini', name: 'GPT-4.1 mini', maker: 'OpenAI', note: 'fast, strong reasoning' },
+  { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', maker: 'OpenAI', note: 'basic, very fast' },
 ]
 
 const IDEAS: { icon: ReactNode; title: string; prompt: string }[] = [
