@@ -11,7 +11,7 @@ import {
   type ChatMessage as LinkMessage,
   type PartnerInfo,
 } from '../sdk/abstract-chat.ts'
-import { createModerator, type ModerationConfig } from './moderation.ts'
+import { hasBlockedWord } from './blocklist.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -367,14 +367,12 @@ export type ChatOptions = {
   sdkDir?: string
   siteName?: string
   publicUrl?: string
-  moderation?: ModerationConfig
 }
 
 export function createChat(
   file: string,
-  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '', moderation = {} }: ChatOptions = {},
+  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '' }: ChatOptions = {},
 ) {
-  const moderator = createModerator(moderation)
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -832,44 +830,38 @@ export function createChat(
 
   const strikes = new Map<number, number[]>()
 
-  const review = (room: Place, message: Message) => {
-    if (!moderator || room.kind !== 'room' || RANK[message.author.role] >= RANK.mod) return
-    void moderator(message.body).then((verdict) => {
-      if (!verdict || verdict.allow) return
-      const current = messageById(message.id)
-      if (!current || current.body !== message.body) return
-      removeMessage(room, current)
-      const now = Date.now()
-      const recent = (strikes.get(message.author.id) ?? []).filter((at) => now - at < 15 * 60_000)
-      recent.push(now)
-      strikes.set(message.author.id, recent)
-      const timedOut = recent.length >= 3
-      if (timedOut) {
-        strikes.delete(message.author.id)
-        sql.setMuted.run(now + 10 * 60_000, message.author.id)
-        announce(message.author.id)
-      }
-      emit([message.author.id], 'moderated', { room: room.id, reason: verdict.reason, timedOut })
-    })
+  const checkWords = (author: Pick<User, 'id' | 'role'>, text: string) => {
+    if (!hasBlockedWord(text)) return
+    const now = Date.now()
+    const recent = (strikes.get(author.id) ?? []).filter((at) => now - at < 15 * 60_000)
+    recent.push(now)
+    strikes.set(author.id, recent)
+    if (recent.length >= 3 && RANK[author.role] < RANK.mod) {
+      strikes.delete(author.id)
+      sql.setMuted.run(now + 10 * 60_000, author.id)
+      announce(author.id)
+      throw new ChatError(403, "that message isn't allowed here, and you're timed out for 10 minutes")
+    }
+    throw new ChatError(400, "that message has a word that isn't allowed here")
   }
 
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
+    checkWords(author, text)
     const target = Number(replyTo)
     const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
     const result = sql.createMessage.run(room.id, author.id, text, Date.now(), reply, everyone ? 1 : 0)
     const message = messageById(Number(result.lastInsertRowid))
     if (!message) throw new ChatError(500, 'the message went missing')
     publish(room, 'message', { message }, (channel) => ({ message: toPartnerMessage(message, channel) }))
-    review(room, message)
     return message
   }
 
   const editMessage = (room: Place, message: Message, text: string) => {
     if (text === message.body) return message
+    checkWords(message.author, text)
     sql.editMessage.run(text, Date.now(), message.id)
     const updated = messageById(message.id) ?? message
     publish(room, 'edit', { message: updated }, (channel) => ({ message: toPartnerMessage(updated, channel) }))
-    review(room, updated)
     return updated
   }
 
@@ -1054,8 +1046,12 @@ export function createChat(
       return
     }
 
+    const blocked = (message: LinkMessage) =>
+      hasBlockedWord(`${message.author.name} ${message.author.display ?? ''} ${message.body}`)
+
     const keep = (message: LinkMessage) => {
       const buffer = (link.buffers.get(message.channel) ?? []).filter((item) => item.id !== message.id)
+      if (blocked(message)) return void link.buffers.set(message.channel, buffer)
       buffer.push(message)
       buffer.sort((a, b) => a.created - b.created)
       link.buffers.set(message.channel, buffer.slice(-LINK_BUFFER))
@@ -1090,13 +1086,17 @@ export function createChat(
         link.remoteChannels = info.channels
       },
       message: (message) => {
-        if (!link.rooms.has(message.channel)) return
+        if (!link.rooms.has(message.channel) || blocked(message)) return
         keep(message)
         relay(message.channel, (room) => emit('everyone', 'message', { message: toLinked(link, message, room) }))
       },
       edit: (message) => {
         if (!link.rooms.has(message.channel)) return
         keep(message)
+        if (blocked(message)) {
+          relay(message.channel, (room) => emit('everyone', 'delete', { room, id: `link-${link.id}-${message.id}` }))
+          return
+        }
         relay(message.channel, (room) => emit('everyone', 'edit', { message: toLinked(link, message, room) }))
       },
       delete: (event) => {
@@ -1601,6 +1601,7 @@ export function createChat(
       const body = await readJson(request)
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!NAME.test(name)) throw new ChatError(400, 'usernames are 3-20 letters, numbers, dots, dashes or underscores')
+      if (hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
       const password = checkNewPassword(body.password)
       if (sql.account.get(name)) throw new ChatError(409, 'that username is taken')
       limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
@@ -1674,6 +1675,7 @@ export function createChat(
         }
         const display = body.display === undefined ? profile.display : cleanText(body.display, MAX_DISPLAY, false) || null
         const bio = body.bio === undefined ? profile.bio : cleanText(body.bio, MAX_BIO, true)
+        if (hasBlockedWord(`${name} ${display ?? ''} ${bio}`)) throw new ChatError(400, "your profile has a word that isn't allowed here")
         let banner = profile.banner
         if (body.banner !== undefined) {
           if (body.banner !== null && (typeof body.banner !== 'string' || !COLOR.test(body.banner))) {

@@ -1,16 +1,34 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { backupFor, DEFAULT_MODEL, downModels, markDown, UNAVAILABLE, WORKING_MODELS } from './ai-models.ts'
+import { backupFor, DEFAULT_MODEL, downModels, markDown, MODELS, PROVIDERS, type Provider } from './ai-models.ts'
 
 export type AiConfig = {
   apiKey?: string
   baseUrl?: string
+  fallbackKey?: string
+  fallbackBase?: string
 }
 
-export const DEFAULT_BASE = 'https://emis.zxs-is-very.cool/v1'
+type Route = { provider: Provider; base: string; key: string; upstreamModel: string }
 
-const WORKING = new Set(WORKING_MODELS)
+const credentials = (config: AiConfig): Record<Provider, { key?: string; base?: string }> => ({
+  routera: { key: config.apiKey, base: config.baseUrl },
+  token4r: { key: config.fallbackKey, base: config.fallbackBase },
+})
 
-const okModel = (model: unknown): model is string => typeof model === 'string' && WORKING.has(model)
+const routesFor = (config: AiConfig, model: string): Route[] => {
+  const entry = MODELS.find((item) => item.id === model)
+  if (!entry) return []
+  const keys = credentials(config)
+  return PROVIDERS.flatMap(({ name, base }) => {
+    const upstreamModel = entry.routes[name]
+    const key = keys[name].key
+    return upstreamModel && key ? [{ provider: name, base: keys[name].base || base, key, upstreamModel }] : []
+  })
+}
+
+const availableModels = (config: AiConfig) => MODELS.filter((item) => routesFor(config, item.id).length > 0).map((item) => item.id)
+
+const okModel = (model: unknown): model is string => typeof model === 'string' && MODELS.some((item) => item.id === model)
 
 const RATE_LIMITS = {
   minute: { max: 15, ms: 60_000 },
@@ -75,7 +93,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
 
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
-  if (!config.apiKey) return send(500, { error: 'ai is not configured (set ai_key in .env.local)' })
+  if (!config.apiKey && !config.fallbackKey) return send(500, { error: 'ai is not configured (set ai_key in .env.local)' })
 
   const upstreamAbort = new AbortController()
   response.on('close', () => upstreamAbort.abort())
@@ -109,12 +127,12 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     }
 
     const stream = body.stream === true
-    const ask = (model: string) =>
-      fetch(`${config.baseUrl || DEFAULT_BASE}/chat/completions`, {
+    const ask = (route: Route) =>
+      fetch(`${route.base}/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${route.key}` },
         body: JSON.stringify({
-          model,
+          model: route.upstreamModel,
           messages: messages.slice(-20),
           max_tokens: 1024,
           temperature: 0.7,
@@ -123,27 +141,42 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
         signal: upstreamAbort.signal,
       })
 
-    let model = okModel(body.model) ? body.model : DEFAULT_MODEL
-    let upstream = await ask(model)
-    if (!upstream.ok) {
-      const failure = await upstream.text()
-      const unavailable = upstream.status === 503 || UNAVAILABLE.test(failure)
-      if (unavailable) markDown(model)
-      const backup = unavailable ? backupFor(model) : undefined
-      if (!backup) {
-        response.statusCode = upstream.status
-        response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json')
-        return void response.end(failure)
+    const chosen = okModel(body.model) ? body.model : DEFAULT_MODEL
+    const backup = backupFor(chosen)
+    const attempts = [
+      ...routesFor(config, chosen).map((route) => ({ model: chosen, route })),
+      ...(backup ? routesFor(config, backup).map((route) => ({ model: backup, route })) : []),
+    ].slice(0, 3)
+
+    let answered: { model: string; upstream: Response } | null = null
+    let failure = { status: 502, type: 'application/json', text: JSON.stringify({ error: 'no ai provider is configured for that model' }) }
+    for (const { model, route } of attempts) {
+      if (model !== chosen && !answered) markDown(chosen)
+      try {
+        const upstream = await ask(route)
+        if (upstream.ok) {
+          answered = { model, upstream }
+          break
+        }
+        failure = { status: upstream.status, type: upstream.headers.get('content-type') || 'application/json', text: await upstream.text() }
+      } catch (reason) {
+        if (upstreamAbort.signal.aborted) return
+        failure = { status: 502, type: 'application/json', text: JSON.stringify({ error: reason instanceof Error ? reason.message : 'ai request failed' }) }
       }
-      model = backup
-      upstream = await ask(model)
     }
 
+    if (!answered) {
+      response.statusCode = failure.status
+      response.setHeader('content-type', failure.type)
+      return void response.end(failure.text)
+    }
+
+    const { model, upstream } = answered
     response.setHeader('x-ai-model', model)
     response.statusCode = upstream.status
     response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json')
 
-    if (stream && upstream.ok && upstream.body) {
+    if (stream && upstream.body) {
       response.setHeader('cache-control', 'no-cache')
       response.setHeader('x-accel-buffering', 'no')
       response.flushHeaders()
@@ -160,26 +193,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
 }
 
-let modelCache: { at: number; models: string[] } | null = null
-
-export async function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {
+export function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   response.setHeader('content-type', 'application/json')
-  const reply = () =>
-    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL, down: downModels() }))
-  if (!config.apiKey) return void response.end(JSON.stringify({ models: [], default: DEFAULT_MODEL, down: [] }))
-  try {
-    if (!modelCache || Date.now() - modelCache.at > 3600_000) {
-      const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/models`, {
-        headers: { authorization: `Bearer ${config.apiKey}` },
-        signal: AbortSignal.timeout(10_000),
-      })
-      const data = (await upstream.json()) as { data?: { id?: unknown }[] }
-      const listed = new Set(Array.isArray(data.data) ? data.data.map((item) => item?.id) : [])
-      const models = WORKING_MODELS.filter((id) => listed.has(id))
-      if (models.length > 0) modelCache = { at: Date.now(), models }
-    }
-    reply()
-  } catch {
-    reply()
-  }
+  response.end(JSON.stringify({ models: availableModels(config), default: DEFAULT_MODEL, down: downModels() }))
 }
