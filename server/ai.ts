@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { DEFAULT_MODEL, WORKING_MODELS } from './ai-models.ts'
+import { backupFor, DEFAULT_MODEL, downModels, markDown, UNAVAILABLE, WORKING_MODELS } from './ai-models.ts'
 
 export type AiConfig = {
   apiKey?: string
@@ -108,22 +108,38 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
       return send(429, { error: limited })
     }
 
-    const model = okModel(body.model) ? body.model : DEFAULT_MODEL
     const stream = body.stream === true
+    const ask = (model: string) =>
+      fetch(`${config.baseUrl || DEFAULT_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages: messages.slice(-20),
+          max_tokens: 1024,
+          temperature: 0.7,
+          stream,
+        }),
+        signal: upstreamAbort.signal,
+      })
 
-    const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({
-        model,
-        messages: messages.slice(-20),
-        max_tokens: 1024,
-        temperature: 0.7,
-        stream,
-      }),
-      signal: upstreamAbort.signal,
-    })
+    let model = okModel(body.model) ? body.model : DEFAULT_MODEL
+    let upstream = await ask(model)
+    if (!upstream.ok) {
+      const failure = await upstream.text()
+      const unavailable = upstream.status === 503 || UNAVAILABLE.test(failure)
+      if (unavailable) markDown(model)
+      const backup = unavailable ? backupFor(model) : undefined
+      if (!backup) {
+        response.statusCode = upstream.status
+        response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json')
+        return void response.end(failure)
+      }
+      model = backup
+      upstream = await ask(model)
+    }
 
+    response.setHeader('x-ai-model', model)
     response.statusCode = upstream.status
     response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json')
 
@@ -148,7 +164,9 @@ let modelCache: { at: number; models: string[] } | null = null
 
 export async function handleAiModels(_request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   response.setHeader('content-type', 'application/json')
-  if (!config.apiKey) return void response.end(JSON.stringify({ models: [], default: DEFAULT_MODEL }))
+  const reply = () =>
+    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL, down: downModels() }))
+  if (!config.apiKey) return void response.end(JSON.stringify({ models: [], default: DEFAULT_MODEL, down: [] }))
   try {
     if (!modelCache || Date.now() - modelCache.at > 3600_000) {
       const upstream = await fetch(`${config.baseUrl || DEFAULT_BASE}/models`, {
@@ -160,8 +178,8 @@ export async function handleAiModels(_request: IncomingMessage, response: Server
       const models = WORKING_MODELS.filter((id) => listed.has(id))
       if (models.length > 0) modelCache = { at: Date.now(), models }
     }
-    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL }))
+    reply()
   } catch {
-    response.end(JSON.stringify({ models: modelCache?.models ?? WORKING_MODELS, default: DEFAULT_MODEL }))
+    reply()
   }
 }

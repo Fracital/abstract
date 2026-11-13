@@ -912,6 +912,10 @@
   color: #8d9297;
 }
 
+.ai-model_note--down {
+  color: #fca5a5;
+}
+
 .ai-model_check {
   position: absolute;
   top: 50%;

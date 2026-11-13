@@ -1,5 +1,25 @@
 export const DEFAULT_MODEL = 'glm-5.3'
 
+export const BACKUP_MODELS = ['glm-5.3', 'gpt-4.1', 'kimi-k2.6', 'deepseek-v3.2']
+
+export const IMAGE_MODEL = /^(flux|sdxl|phoenix|lucid-origin|self-forcing)/i
+
+export const IMAGE_BACKUP_MODELS = ['flux-1-schnell', 'flux-2-klein-4b', 'sdxl-lightning']
+
+export const UNAVAILABLE = /unavailable|all providers failed|attempts failed|busy|no streamable/i
+
+const DOWN_MS = 5 * 60_000
+const downUntil = new Map<string, number>()
+
+export const isDown = (model: string) => (downUntil.get(model) ?? 0) > Date.now()
+
+export const markDown = (model: string) => downUntil.set(model, Date.now() + DOWN_MS)
+
+export const downModels = () => [...downUntil].filter(([, until]) => until > Date.now()).map(([model]) => model)
+
+export const backupFor = (model: string) =>
+  (IMAGE_MODEL.test(model) ? IMAGE_BACKUP_MODELS : BACKUP_MODELS).find((id) => id !== model && !isDown(id))
+
 export const WORKING_MODELS = [
   'glm-5.3',
   'claude-haiku-4-5',
