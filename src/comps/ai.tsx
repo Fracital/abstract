@@ -11,7 +11,6 @@ import {
 import Markdown from './markdown'
 import AuthCard from './auth'
 import { chatApi, type ChatSession } from '../chat-api'
-import { startScreenShare } from '../screenshare'
 import { useHCaptcha } from './hcaptcha'
 import {
   ArrowUpIcon,
@@ -25,7 +24,6 @@ import {
   NewChatIcon,
   PanelIcon,
   PaperclipIcon,
-  ScreenShareIcon,
   PenIcon,
   ReloadIcon,
   SearchIcon,
@@ -832,15 +830,6 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                 title="attach a file or image"
               >
                 <PaperclipIcon className="ai-tool_icon" />
-              </button>
-              <button
-                type="button"
-                className="ai-tool"
-                onClick={() => void startScreenShare()}
-                aria-label="share your screen with the ai"
-                title="share your screen"
-              >
-                <ScreenShareIcon className="ai-tool_icon" />
               </button>
               <input
                 ref={fileRef}
