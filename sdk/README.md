@@ -18,7 +18,7 @@ No code or tokens needed.
 
 A site that approves you before you've approved it shows up under **Asking to partner**, and the link icon shows a count. You can approve it or decline it. Declined sites get nothing. Removing a site ends its access immediately.
 
-Set `CHAT_PUBLIC_URL` (for example `https://my-site.com`) if your server sits behind a proxy or is reached at more than one address. Otherwise it uses the address you're browsing from.
+Set `CHAT_PUBLIC_URL` to `https://beta.abstracteducation.loan` if your server sits behind a proxy or is reached at more than one address. Otherwise it uses the address you're browsing from.
 
 ## Sites that don't run abstract
 
@@ -31,10 +31,18 @@ Use the SDK. There are two directions, and most partners do both.
 
 ## Get the SDK
 
-It's one dependency-free TypeScript file. It runs in Node 20+, Deno, Bun, Cloudflare Workers and browsers.
+The SDK is a standalone, dependency-free TypeScript package under the MIT license. Use it with TypeScript-aware bundlers, Deno, Bun, Cloudflare Workers, or compile it for Node.js.
+
+The client defaults to Abstract's beta partner API. Set `api` explicitly when connecting to a different Abstract installation.
+
+Install the source package from GitHub:
 
 ```sh
-curl -o abstract-chat.ts https://ABSTRACT_SITE/api/chat/sdk/abstract-chat.ts
+npm install github:abstractunblocked/abstract-chat-sdk
+```
+
+```sh
+curl -o abstract-chat.ts https://beta.abstracteducation.loan/api/chat/sdk/abstract-chat.ts
 ```
 
 Not using TypeScript? Strip the types with any bundler, or implement the protocol below directly. It's plain JSON and server-sent events.
@@ -44,20 +52,18 @@ Not using TypeScript? Strip the types with any bundler, or implement the protoco
 Ask an admin of the abstract site to approve you. They make a token for you in **chat → link icon → Tokens**, pick which channels you get, and send you an API URL and a token (`abs_pt_…`). Keep the token on your server. It's a secret.
 
 ```ts
-import { AbstractChat } from './abstract-chat.ts'
+import { AbstractChat } from '@abstracteducation/chat-sdk'
 
 const chat = new AbstractChat({
-  api: 'https://ABSTRACT_SITE/api/chat/partner/v1',
+  api: 'https://beta.abstracteducation.loan/api/chat/partner/v1',
   token: process.env.ABSTRACT_TOKEN!,
 })
 
 const { site, channels } = await chat.me()
 console.log(`connected to ${site.name}:`, channels.map((channel) => channel.slug))
 
-// the latest 50 messages, oldest first
 const recent = await chat.history('general', { limit: 50 })
 
-// follow new activity; reconnects with backoff and catches up on missed messages
 const stop = chat.subscribe({
   ready: (info) => console.log('live, sharing', info.channels.length, 'channels'),
   message: (message) => show(message),
@@ -67,7 +73,6 @@ const stop = chat.subscribe({
   error: (error) => console.warn('partner stream:', error.message),
 })
 
-// later
 stop()
 ```
 
@@ -80,18 +85,17 @@ Run this on your server, not in visitors' browsers. Store what you need however 
 Hand `createPartnerApi` two functions that read from **your** database. It handles auth, routing and the live stream.
 
 ```ts
-import { createPartnerApi } from './abstract-chat.ts'
+import { createPartnerApi } from '@abstracteducation/chat-sdk'
 
 const partner = createPartnerApi({
   site: { name: 'My Site' },
-  tokens: [process.env.PARTNER_TOKEN_FOR_ABSTRACT!], // or (token) => boolean | Promise<boolean>
+  tokens: [process.env.PARTNER_TOKEN_FOR_ABSTRACT!],
   channels: () => [
     { slug: 'lobby', name: 'lobby', topic: 'say hi', category: 'chat', readOnly: false },
   ],
   messages: (channel, { before, after, limit }) => db.messages(channel, { before, after, limit }),
 })
 
-// whenever something happens in a shared channel:
 partner.publish({ type: 'message', message })
 partner.publish({ type: 'edit', message })
 partner.publish({ type: 'delete', channel: 'lobby', id: 42 })
@@ -101,14 +105,12 @@ partner.publish({ type: 'react', channel: 'lobby', id: 42, reactions: [{ emoji: 
 `partner.handle` is a standard `(Request) => Promise<Response>` handler. Mount it under any path prefix. It matches routes by the end of the path.
 
 ```ts
-// Deno, Bun, Cloudflare Workers, Hono, Next.js route handlers…
 export default { fetch: (request: Request) => partner.handle(request) }
 ```
 
 ```ts
-// Node's http module, or Express via app.use('/partner', listener)
 import { createServer } from 'node:http'
-import { toNodeListener } from './abstract-chat.ts'
+import { toNodeListener } from '@abstracteducation/chat-sdk'
 
 createServer(toNodeListener(partner.handle)).listen(3000)
 ```
@@ -145,7 +147,7 @@ An abstract server also includes `partner: { slug, name }`, which describes you.
 ### `GET {api}/channels/{slug}/messages?limit=50&before={id}&after={id}`
 
 ```json
-{ "messages": [ /* message objects, oldest first */ ] }
+{ "messages": [] }
 ```
 
 ### `GET {api}/events`

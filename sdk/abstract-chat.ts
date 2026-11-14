@@ -1,5 +1,8 @@
 export type Cursor = number | string
 
+export const ABSTRACT_SITE_URL = 'https://beta.abstracteducation.loan'
+export const ABSTRACT_PARTNER_API_URL = `${ABSTRACT_SITE_URL}/api/chat/partner/v1`
+
 export type ChatChannel = { slug: string; name: string; topic: string; category: string; readOnly: boolean }
 
 export type ChatAuthor = { name: string; display: string | null; avatar: string | null }
@@ -44,14 +47,14 @@ export class AbstractChatError extends Error {
   }
 }
 
-export type AbstractChatOptions = { api: string; token: string; fetch?: typeof fetch }
+export type AbstractChatOptions = { api?: string; token: string; fetch?: typeof fetch }
 
 export class AbstractChat {
   readonly api: string
   private readonly token: string
   private readonly request: typeof fetch
 
-  constructor({ api, token, fetch: customFetch }: AbstractChatOptions) {
+  constructor({ api = ABSTRACT_PARTNER_API_URL, token, fetch: customFetch }: AbstractChatOptions) {
     if (!token) throw new Error('a partner token is required')
     this.api = api.replace(/\/+$/, '')
     this.token = token

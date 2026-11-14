@@ -9,6 +9,9 @@ import {
   type ReactNode,
 } from 'react'
 import Markdown from './markdown'
+import AuthCard from './auth'
+import { chatApi, type ChatSession } from '../chat-api'
+import { useHCaptcha } from './hcaptcha'
 import {
   ArrowUpIcon,
   CapIcon,
@@ -44,6 +47,7 @@ const MAKERS: [RegExp, string][] = [
   [/^grok/i, 'xAI'],
   [/^(mistral|mixtral|codestral)/i, 'Mistral'],
   [/^qwen/i, 'Alibaba'],
+  [/^minimax/i, 'MiniMax'],
   [/^(command|aya)/i, 'Cohere'],
   [/nemotron/i, 'NVIDIA'],
   [/^ernie/i, 'Baidu'],
@@ -62,7 +66,7 @@ const toModel = (id: string): Model => ({
   id,
   name: id,
   maker: makerOf(id),
-  note: IMAGE_MODEL.test(id) ? 'makes images' : '',
+  note: IMAGE_MODEL.test(id) ? 'makes images' : /^(qwen|gemma)/i.test(id) ? 'open weight · low cost' : /^minimax/i.test(id) ? 'low cost' : '',
 })
 
 const withoutImages = (text: string, note: string) =>
@@ -76,7 +80,7 @@ const hidePartialImage = (text: string) => {
   return `${text.slice(0, start)}*making the image…*`
 }
 
-const FALLBACK_MODELS: Model[] = ['gpt-6-luna', 'gpt-5.6-luna', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'].map(
+const FALLBACK_MODELS: Model[] = ['gpt-6-luna', 'gpt-5.6-luna', 'qwen3.5-27b', 'gemma-4-31b', 'minimax-2.7', 'gemini-3.1-flash-image-preview'].map(
   toModel,
 )
 
@@ -112,7 +116,7 @@ const MODEL_KEY = 'abstract:ai-model'
 const USAGE_KEY = 'abstract:ai-usage'
 const TEXT_FILES = '.txt,.md,.csv,.json,.html,.css,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.lua,.sh,.xml,.yml,.yaml,.sql,.log'
 
-type Attachment = { name: string; text: string }
+type Attachment = { name: string; text?: string; image?: string }
 type Message = { role: 'user' | 'assistant'; content: string; files?: Attachment[] }
 type Chat = { id: string; title: string; messages: Message[]; updated: number }
 type Usage = { day: string; messages: number; tokens: number }
@@ -143,14 +147,14 @@ function store(key: string, value: unknown) {
   } catch {}
 }
 
-function loadChats(): Chat[] {
-  const saved = readJson(CHATS_KEY)
+function loadChats(key = CHATS_KEY): Chat[] {
+  const saved = readJson(key)
   return Array.isArray(saved) ? saved.filter(isChat) : []
 }
 
-function saveChats(chats: Chat[]) {
+function saveChats(chats: Chat[], key = CHATS_KEY) {
   try {
-    localStorage.setItem(CHATS_KEY, JSON.stringify(chats))
+    localStorage.setItem(key, JSON.stringify(chats))
     return
   } catch {}
   const slim = chats.map((chat) => ({
@@ -160,7 +164,7 @@ function saveChats(chats: Chat[]) {
       content: withoutImages(message.content, "*($alt: the image was too big to keep after a reload)*"),
     })),
   }))
-  store(CHATS_KEY, slim)
+  store(key, slim)
 }
 
 function loadModel() {
@@ -168,8 +172,8 @@ function loadModel() {
   return typeof saved === 'string' && saved ? saved : DEFAULT_MODEL
 }
 
-function loadUsage(): Usage {
-  const saved = readJson(USAGE_KEY) as Usage | null
+function loadUsage(key = USAGE_KEY): Usage {
+  const saved = readJson(key) as Usage | null
   return saved?.day === today() ? saved : { day: today(), messages: 0, tokens: 0 }
 }
 
@@ -203,10 +207,33 @@ function groupChats(chats: Chat[]) {
   return groups.filter((group) => group.chats.length > 0)
 }
 
+const IMAGE_MAX = 1024
+
+async function readImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('bad image'))
+      image.src = url
+    })
+    const scale = Math.min(1, IMAGE_MAX / Math.max(img.width, img.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(img.width * scale))
+    canvas.height = Math.max(1, Math.round(img.height * scale))
+    canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.85)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 function withFiles(content: string, files: Attachment[] = []) {
   let room = MESSAGE_LIMIT - content.length
   const parts: string[] = []
   for (const file of files) {
+    if (!file.text) continue
     const header = `--- ${file.name} ---\n`
     const body = file.text.slice(0, Math.max(0, room - header.length - 2))
     if (!body) break
@@ -230,21 +257,31 @@ type ReplyOptions = {
   model: string
   messages: Message[]
   signal: AbortSignal
+  hcaptchaToken: string
   onText: (text: string) => void
   onModel: (model: string) => void
 }
 
-async function streamReply({ model, messages, signal, onText, onModel }: ReplyOptions) {
+async function streamReply({ model, messages, signal, hcaptchaToken, onText, onModel }: ReplyOptions) {
   const response = await fetch('/api/ai/chat', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(hcaptchaToken ? { 'x-hcaptcha-token': hcaptchaToken } : {}) },
     body: JSON.stringify({
       model,
       stream: true,
-      messages: messages.map(({ role, content, files }) => ({
-        role,
-        content: withFiles(withoutImages(content, '[image: $alt]'), files),
-      })),
+      messages: messages.map(({ role, content, files }) => {
+        const images = (files ?? []).filter((file) => file.image)
+        const text = withFiles(withoutImages(content, '[image: $alt]'), files)
+        return {
+          role,
+          content: images.length
+            ? [
+                { type: 'text', text },
+                ...images.map((file) => ({ type: 'image_url', image_url: { url: file.image } })),
+              ]
+            : text,
+        }
+      }),
     }),
     signal,
   })
@@ -318,13 +355,17 @@ type AiProps = {
   onNavigate: (url: string) => void
 }
 
-function Ai({ onNavigate }: AiProps) {
-  const [chats, setChats] = useState(loadChats)
+function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
+  const chatsKey = `${CHATS_KEY}:${accountId}`
+  const usageKey = `${USAGE_KEY}:${accountId}`
+  const [chats, setChats] = useState(() => loadChats(chatsKey))
   const [activeId, setActiveId] = useState<string | null>(null)
   const [model, setModel] = useState(loadModel)
   const [models, setModels] = useState<Model[]>(FALLBACK_MODELS)
   const [down, setDown] = useState<string[]>([])
-  const [usage, setUsage] = useState(loadUsage)
+  const [usage, setUsage] = useState(() => loadUsage(usageKey))
+  const [budget, setBudget] = useState<{ limit: number; spent: number; remaining: number; resetAt: string } | null>(null)
+  const [hcaptchaSiteKey, setHcaptchaSiteKey] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const [busy, setBusy] = useState(false)
@@ -333,38 +374,35 @@ function Ai({ onNavigate }: AiProps) {
   const [query, setQuery] = useState('')
   const [dragging, setDragging] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [modelQuery, setModelQuery] = useState('')
   const [sideOpen, setSideOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches)
   const abortRef = useRef<AbortController | null>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const modelSearchRef = useRef<HTMLInputElement>(null)
   const modelListRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const { container: captchaContainer, getToken: getHCaptchaToken } = useHCaptcha(hcaptchaSiteKey)
 
   const chat = chats.find((item) => item.id === activeId) ?? null
   const messages = chat?.messages ?? NO_MESSAGES
   const current = models.find((option) => option.id === model) ?? models[0]
   const search = query.trim().toLowerCase()
   const groups = groupChats(search ? chats.filter((item) => item.title.toLowerCase().includes(search)) : chats)
-  const modelTerms = modelQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const shownModels = modelTerms.length
-    ? models.filter((option) => modelTerms.every((term) => `${option.id} ${option.maker}`.toLowerCase().includes(term)))
-    : models
 
   useEffect(() => {
-    if (!busy) saveChats(chats)
-  }, [chats, busy])
+    if (!busy) saveChats(chats, chatsKey)
+  }, [chats, busy, chatsKey])
 
   useEffect(() => store(MODEL_KEY, model), [model])
 
   const loadModels = () =>
     fetch('/api/ai/models')
       .then((response) => response.json())
-      .then((data: { models?: string[]; default?: string; down?: string[] }) => {
+      .then((data: { models?: string[]; default?: string; down?: string[]; budget?: { limit: number; spent: number; remaining: number; resetAt: string }; hcaptchaSiteKey?: string | null }) => {
         const list = data.models
+        setBudget(data.budget ?? null)
+        setHcaptchaSiteKey(data.hcaptchaSiteKey || null)
         if (!Array.isArray(list) || list.length === 0) return
         setModels(list.map(toModel))
         setDown(Array.isArray(data.down) ? data.down : [])
@@ -376,7 +414,7 @@ function Ai({ onNavigate }: AiProps) {
   useEffect(() => {
     void loadModels()
   }, [])
-  useEffect(() => store(USAGE_KEY, usage), [usage])
+  useEffect(() => store(usageKey, usage), [usage, usageKey])
   useEffect(() => () => abortRef.current?.abort(), [])
 
   useEffect(() => {
@@ -393,7 +431,6 @@ function Ai({ onNavigate }: AiProps) {
 
   useEffect(() => {
     if (!menuOpen) return
-    modelSearchRef.current?.focus()
     const close = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
     }
@@ -425,10 +462,12 @@ function Ai({ onNavigate }: AiProps) {
 
     let text = ''
     try {
+      const hcaptchaToken = await getHCaptchaToken()
       const tokens = await streamReply({
         model,
         messages: history,
         signal: controller.signal,
+        hcaptchaToken,
         onText: (next) => {
           text = next
           patchChat(id, (item) => ({ ...item, messages: [...history, { role: 'assistant', content: next }] }))
@@ -445,8 +484,12 @@ function Ai({ onNavigate }: AiProps) {
       )
       const answer = withoutImages(text, '[image]').length
       setUsage((value) => addUsage(value, 0, tokens ?? Math.ceil((prompt + answer) / 4)))
+      void loadModels()
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
+      if (!controller.signal.aborted) {
+        setError(reason instanceof Error ? reason.message : String(reason))
+        void loadModels()
+      }
     } finally {
       if (!text) patchChat(id, (item) => ({ ...item, messages: history }))
       if (abortRef.current === controller) abortRef.current = null
@@ -485,15 +528,6 @@ function Ai({ onNavigate }: AiProps) {
     inputRef.current?.focus()
   }
 
-  const onModelSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      if (shownModels[0]) pickModel(shownModels[0].id)
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      modelListRef.current?.querySelector('button')?.focus()
-    }
-  }
 
   const openChat = (id: string | null) => {
     stop()
@@ -513,6 +547,18 @@ function Ai({ onNavigate }: AiProps) {
     const picked = Array.from(list ?? [])
     const added: Attachment[] = []
     for (const file of picked) {
+      if (file.type.startsWith('image/')) {
+        if (file.size > 15_000_000) {
+          setNotice(`${file.name} is too big (15 MB max)`)
+          continue
+        }
+        try {
+          added.push({ name: file.name, image: await readImage(file) })
+        } catch {
+          setNotice(`couldn't read ${file.name}`)
+        }
+        continue
+      }
       if (file.size > FILE_LIMIT) {
         setNotice(`${file.name} is too big (200 KB max)`)
         continue
@@ -603,17 +649,17 @@ function Ai({ onNavigate }: AiProps) {
 
         <div className="ai-usage">
           <div className="ai-usage_head">
-            <span>today</span>
-            <span className="ai-usage_reset">resets at midnight</span>
+            <span>weekly budget</span>
+            <span className="ai-usage_reset">resets Monday (UTC)</span>
           </div>
           <div className="ai-usage_stats">
             <div className="ai-usage_stat">
-              <strong>{usage.messages}</strong>
-              <span>{usage.messages === 1 ? 'message' : 'messages'}</span>
+              <strong>{compact(budget?.remaining ?? 0)} remaining</strong>
+              <span>tokens available</span>
             </div>
             <div className="ai-usage_stat">
-              <strong>{compact(usage.tokens)}</strong>
-              <span>tokens</span>
+              <strong>{compact(budget?.spent ?? 0)} / {compact(budget?.limit ?? 100_000)}</strong>
+              <span>tokens used</span>
             </div>
           </div>
         </div>
@@ -788,7 +834,7 @@ function Ai({ onNavigate }: AiProps) {
               <input
                 ref={fileRef}
                 type="file"
-                accept={TEXT_FILES}
+                accept={`${TEXT_FILES},image/png,image/jpeg,image/webp,image/gif`}
                 multiple
                 hidden
                 onChange={(event) => {
@@ -802,7 +848,6 @@ function Ai({ onNavigate }: AiProps) {
                   type="button"
                   className="ai-model_button"
                   onClick={() => {
-                    setModelQuery('')
                     if (!menuOpen) void loadModels()
                     setMenuOpen(!menuOpen)
                   }}
@@ -814,22 +859,8 @@ function Ai({ onNavigate }: AiProps) {
                 </button>
                 {menuOpen && (
                   <div className="ai-model_menu">
-                    <label className="ai-model_search">
-                      <SearchIcon className="ai-model_search-icon" />
-                      <input
-                        ref={modelSearchRef}
-                        value={modelQuery}
-                        onChange={(event) => setModelQuery(event.target.value)}
-                        onKeyDown={onModelSearchKey}
-                        placeholder={`search ${models.length} models`}
-                        aria-label="search models"
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </label>
                     <div ref={modelListRef} className="ai-model_list" role="menu" aria-label="model">
-                      {shownModels.length === 0 && <p className="ai-model_empty">no models match that</p>}
-                      {shownModels.map((option) => (
+                      {models.map((option) => (
                         <button
                           key={option.id}
                           type="button"
@@ -838,10 +869,7 @@ function Ai({ onNavigate }: AiProps) {
                           className="ai-model_option"
                           onClick={() => pickModel(option.id)}
                         >
-                          <span className="ai-model_name">
-                            {option.name}
-                            <span className="ai-model_maker">{option.maker}</span>
-                          </span>
+                          <span className="ai-model_name">{option.name}</span>
                           {down.includes(option.id) ? (
                             <span className="ai-model_note ai-model_note--down">unavailable right now</span>
                           ) : (
@@ -889,8 +917,30 @@ function Ai({ onNavigate }: AiProps) {
           </div>
         )}
       </section>
+      {hcaptchaSiteKey && <div ref={captchaContainer} className="ai-hcaptcha" aria-hidden="true" />}
     </main>
   )
+}
+
+function Ai({ onNavigate }: AiProps) {
+  const [session, setSession] = useState<ChatSession | null | undefined>(undefined)
+
+  useEffect(() => {
+    chatApi.me().then(
+      ({ profile, recovery }) => setSession(profile ? { profile, recovery } : null),
+      () => setSession(null),
+    )
+  }, [])
+
+  if (session === undefined) {
+    return (
+      <main className="ai-auth-loading">
+        <img src="/logo.png" alt="loading ai" />
+      </main>
+    )
+  }
+  if (!session) return <AuthCard onSignedIn={setSession} />
+  return <AiChat key={session.profile.id} onNavigate={onNavigate} accountId={session.profile.id} />
 }
 
 export default Ai

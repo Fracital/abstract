@@ -10,9 +10,9 @@ export const DEFAULT_MODEL = 'gpt-6-luna'
 export const MODELS: { id: string; routes: Partial<Record<Provider, string>> }[] = [
   { id: 'gpt-6-luna', routes: { routera: 'openai/gpt-6-luna', token4r: 'gpt-6-luna' } },
   { id: 'gpt-5.6-luna', routes: { routera: 'openai/gpt-5.6-luna', token4r: 'gpt-5.6-luna' } },
-  { id: 'gemini-3.8-flash', routes: { token4r: 'gemini-3.8-flash' } },
-  { id: 'gemini-3.7-flash', routes: { token4r: 'gemini-3.7-flash' } },
-  { id: 'gemini-3.6-flash', routes: { token4r: 'gemini-3.6-flash' } },
+  { id: 'qwen3.5-27b', routes: { routera: 'qwen/qwen3.5-27b' } },
+  { id: 'gemma-4-31b', routes: { routera: 'google/gemma-4-31b-it' } },
+  { id: 'minimax-2.7', routes: { routera: 'minimax/minimax-2.7' } },
 ]
 
 const BACKUP_MODELS = ['gpt-6-luna', 'gpt-5.6-luna']
