@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { backupFor, DEFAULT_MODEL, downModels, markDown, MODELS, PROVIDERS, type Provider } from './ai-models.ts'
+import { hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
 
 export type AiConfig = {
   apiKey?: string
@@ -158,26 +159,6 @@ function readBody(request: IncomingMessage): Promise<string> {
   })
 }
 
-async function verifyHcaptcha(token: string, request: IncomingMessage, config: AiConfig) {
-  if (!config.hcaptchaSiteKey && !config.hcaptchaSecretKey) return true
-  if (!token || !config.hcaptchaSiteKey || !config.hcaptchaSecretKey) return false
-  try {
-    const body = new URLSearchParams({ secret: config.hcaptchaSecretKey, sitekey: config.hcaptchaSiteKey, response: token })
-    const ip = clientIp(request)
-    if (ip !== 'unknown') body.set('remoteip', ip)
-    const result = await fetch('https://api.hcaptcha.com/siteverify', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body,
-      signal: AbortSignal.timeout(8000),
-    })
-    const data = (await result.json()) as { success?: boolean }
-    return result.ok && data.success === true
-  } catch {
-    return false
-  }
-}
-
 type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 type ChatMessage = { role: 'user' | 'assistant' | 'system'; content: string | ContentPart[] }
 
@@ -231,6 +212,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   const userId = config.getUserId?.(request) ?? null
   if (!userId) return send(401, { error: 'sign in to use ai' })
   if (!config.apiKey && !config.fallbackKey) return send(500, { error: 'ai is not configured (set ai_key in .env.local)' })
+  if (!hcaptchaReady(config)) return send(503, { error: 'hCaptcha is not configured; ask the site admin to add its keys' })
   const limited = rateLimit([clientIp(request), `user:${userId}`])
   if (limited) {
     response.setHeader('retry-after', '60')

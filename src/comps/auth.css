@@ -187,3 +187,10 @@
 .auth_link:hover {
   color: #ffffff;
 }
+
+.auth_hcaptcha {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+}

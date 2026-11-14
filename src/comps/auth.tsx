@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { chatApi, messageOf, type ChatSession } from '../chat-api'
+import { useHCaptcha } from './hcaptcha'
 import './auth.css'
 
 type Mode = 'login' | 'register' | 'recover'
@@ -14,6 +15,16 @@ function AuthCard({ onSignedIn }: { onSignedIn: (session: ChatSession) => void }
   const [mode, setMode] = useState<Mode>('login')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [captchaSiteKey, setCaptchaSiteKey] = useState<string | null>(null)
+  const [captchaReady, setCaptchaReady] = useState(false)
+  const { container: captchaContainer, getToken: getHCaptchaToken } = useHCaptcha(captchaSiteKey)
+
+  useEffect(() => {
+    chatApi.authConfig()
+      .then(({ hcaptchaSiteKey }) => setCaptchaSiteKey(hcaptchaSiteKey))
+      .catch(() => setCaptchaSiteKey(null))
+      .finally(() => setCaptchaReady(true))
+  }, [])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -26,9 +37,9 @@ function AuthCard({ onSignedIn }: { onSignedIn: (session: ChatSession) => void }
     try {
       const session =
         mode === 'login'
-          ? await chatApi.login(name, password)
+          ? await chatApi.login(name, password, captchaSiteKey ? await getHCaptchaToken() : '')
           : mode === 'register'
-            ? await chatApi.register(name, password)
+            ? await chatApi.register(name, password, captchaSiteKey ? await getHCaptchaToken() : '')
             : await chatApi.recover(name, code, password)
       onSignedIn(session)
     } catch (reason) {
@@ -107,6 +118,10 @@ function AuthCard({ onSignedIn }: { onSignedIn: (session: ChatSession) => void }
         {mode === 'register' && (
           <p className="auth_hint">3-20 letters, numbers, dots, dashes or underscores. passwords need 8+ characters.</p>
         )}
+        {mode !== 'recover' && captchaReady && !captchaSiteKey && (
+          <p className="auth_hint" role="status">Security verification is unavailable. Try again later.</p>
+        )}
+        {mode !== 'recover' && captchaSiteKey && <div ref={captchaContainer} className="auth_hcaptcha" />}
         {error && (
           <p className="auth_error" role="alert">
             {error}

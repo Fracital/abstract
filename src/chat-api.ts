@@ -116,6 +116,23 @@ export type SiteData = {
 
 export type ProfileChanges = { name?: string; display?: string; bio?: string; banner?: string | null }
 
+export type AdminUser = {
+  id: number
+  name: string
+  displayName: string
+  role: ChatRole
+  banned: boolean
+  mutedUntil: number
+  created: number
+  online: boolean
+}
+
+export type AdminOverview = {
+  me: { id: number; role: ChatRole }
+  stats: { users: number; online: number; messages: number; rooms: number }
+  users: AdminUser[]
+}
+
 export const MAX_AVATAR = 2 * 1024 * 1024
 
 async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -130,12 +147,21 @@ async function call<T>(path: string, body?: unknown, method?: string): Promise<T
   return data as T
 }
 
+async function sessionCall<T>(path: string, body?: unknown): Promise<T> {
+  const result = await call<T>(path, body)
+  window.dispatchEvent(new Event('abstract:session-change'))
+  return result
+}
+
 export const chatApi = {
   me: () => call<{ profile: ChatProfile | null; recovery: boolean }>('me'),
-  register: (name: string, password: string) => call<ChatSession>('register', { name, password }),
-  login: (name: string, password: string) => call<ChatSession>('login', { name, password }),
-  recover: (name: string, code: string, password: string) => call<ChatSession>('recover', { name, code, password }),
-  logout: () => call<{ ok: true }>('logout', {}),
+  authConfig: () => call<{ hcaptchaSiteKey: string | null; hcaptchaRequired: boolean }>('auth-config'),
+  register: (name: string, password: string, hcaptchaToken: string) =>
+    sessionCall<ChatSession>('register', { name, password, hcaptchaToken }),
+  login: (name: string, password: string, hcaptchaToken: string) =>
+    sessionCall<ChatSession>('login', { name, password, hcaptchaToken }),
+  recover: (name: string, code: string, password: string) => sessionCall<ChatSession>('recover', { name, code, password }),
+  logout: () => sessionCall<{ ok: true }>('logout', {}),
   updateProfile: (changes: ProfileChanges) => call<ChatSession>('me', changes),
   uploadAvatar: (file: File) => call<ChatSession>('me/avatar', file),
   removeAvatar: () => call<ChatSession>('me/avatar', undefined, 'DELETE'),
@@ -174,6 +200,8 @@ export const chatApi = {
   remove: (id: number) => call<{ ok: true }>(`messages/${id}`, undefined, 'DELETE'),
   users: (query: string) => call<{ users: ChatUser[] }>(`users?q=${encodeURIComponent(query)}`),
   openDm: (name: string) => call<{ room: ChatRoom }>('dms', { name }),
+  adminOverview: () => call<AdminOverview>('admin/overview'),
+  announce: (text: string) => call<{ ok: true; rooms: number }>('admin/announce', { text }),
 }
 
 export const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason))
