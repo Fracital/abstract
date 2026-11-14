@@ -12,6 +12,7 @@ import {
   type PartnerInfo,
 } from '../sdk/abstract-chat.ts'
 import { hasBlockedWord } from './blocklist.ts'
+import { hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -369,6 +370,8 @@ export type ChatOptions = {
   sdkDir?: string
   siteName?: string
   publicUrl?: string
+  hcaptchaSiteKey?: string
+  hcaptchaSecretKey?: string
 }
 
 export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
@@ -377,8 +380,16 @@ export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) 
 
 export function createChat(
   file: string,
-  { owners = [], sdkDir = '', siteName = 'abstract', publicUrl = '' }: ChatOptions = {},
+  {
+    owners = [],
+    sdkDir = '',
+    siteName = 'abstract',
+    publicUrl = '',
+    hcaptchaSiteKey,
+    hcaptchaSecretKey,
+  }: ChatOptions = {},
 ) {
+  const captcha = { hcaptchaSiteKey, hcaptchaSecretKey }
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -467,6 +478,10 @@ export function createChat(
     siteOurApi: db.prepare('UPDATE sites SET our_api = ? WHERE id = ?'),
     deleteSite: db.prepare('DELETE FROM sites WHERE id = ?'),
     admins: db.prepare("SELECT id FROM users WHERE role IN ('owner', 'admin')"),
+    allUsers: db.prepare('SELECT id, name, display_name, role, banned, muted_until, created FROM users ORDER BY name COLLATE NOCASE'),
+    countUsers: db.prepare('SELECT COUNT(*) AS count FROM users'),
+    countMessages: db.prepare('SELECT COUNT(*) AS count FROM messages'),
+    broadcastRooms: db.prepare("SELECT id FROM rooms WHERE kind = 'room'"),
     linkRooms: db.prepare(`
       SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
     `),
@@ -814,7 +829,7 @@ export function createChat(
     } else if (action === 'timeout') {
       if (RANK[actor.role] < RANK.mod) throw new ChatError(403, 'only mods can time people out')
       const minutes = Number(body.minutes)
-      if (!TIMEOUTS.includes(minutes)) throw new ChatError(400, 'pick a timeout length')
+      if (minutes !== 0 && !TIMEOUTS.includes(minutes)) throw new ChatError(400, 'pick a timeout length')
       sql.setMuted.run(minutes === 0 ? 0 : Date.now() + minutes * 60_000, target.id)
     } else if (action === 'ban') {
       if (RANK[actor.role] < RANK.admin) throw new ChatError(403, 'only admins can ban people')
@@ -1582,6 +1597,13 @@ export function createChat(
       return undefined
     }
 
+    if (method === 'GET' && path[0] === 'auth-config') {
+      return {
+        hcaptchaSiteKey: hcaptchaReady(captcha) ? hcaptchaSiteKey : null,
+        hcaptchaRequired: true,
+      }
+    }
+
     if (path[0] === 'partner' && path[1] === 'v1') {
       if (method === 'POST' && path[2] === 'handshake' && path.length === 3) return receiveHandshake(request)
       return partnerRoutes(request, response, path.slice(2), query)
@@ -1605,6 +1627,10 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'register') {
       const body = await readJson(request)
+      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
+      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+        throw new ChatError(403, 'complete the security check and try again')
+      }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!NAME.test(name)) throw new ChatError(400, 'usernames are 3-20 letters, numbers, dots, dashes or underscores')
       if (hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
@@ -1621,6 +1647,10 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'login') {
       const body = await readJson(request)
+      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
+      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+        throw new ChatError(403, 'complete the security check and try again')
+      }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       const password = typeof body.password === 'string' ? body.password : ''
       limit(`login:${address}`, 300, 600_000, 'too many sign-in attempts from this network, wait a few minutes')
@@ -1765,6 +1795,46 @@ export function createChat(
       const q = (query.get('q') ?? '').trim().replace(/[\\%_]/g, (match) => `\\${match}`)
       if (!q) return { users: [] }
       return { users: sql.searchUsers.all({ $q: `${q}%`, $me: user.id }).map(toUser) }
+    }
+
+    if (path[0] === 'admin') {
+      if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'you need to be an admin')
+      if (method === 'GET' && path[1] === 'overview') {
+        limit(`admin:${user.id}`, 120, 60_000)
+        const connected = new Set(online())
+        const users = sql.allUsers.all().map((row) => ({
+          id: Number(row.id),
+          name: String(row.name),
+          displayName: row.display_name ? String(row.display_name) : String(row.name),
+          role: roleOf(row.role),
+          banned: Number(row.banned) === 1,
+          mutedUntil: Number(row.muted_until),
+          created: Number(row.created),
+          online: connected.has(Number(row.id)),
+        }))
+        return {
+          me: { id: user.id, role: user.role },
+          stats: {
+            users: Number((sql.countUsers.get() as { count?: number } | undefined)?.count ?? users.length),
+            online: online().length,
+            messages: Number((sql.countMessages.get() as { count?: number } | undefined)?.count ?? 0),
+            rooms: sql.publicRooms.all().length,
+          },
+          users,
+        }
+      }
+      if (method === 'POST' && path[1] === 'announce') {
+        limit(`announce:${user.id}`, 10, 60_000)
+        const body = await readJson(request)
+        const text = messageBody(body.text)
+        let count = 0
+        for (const place of sql.broadcastRooms.all() as { id: number }[]) {
+          postMessage({ id: Number(place.id), kind: 'room' }, user, text, null, true)
+          count++
+        }
+        return { ok: true, rooms: count }
+      }
+      throw new ChatError(404, 'unknown admin route')
     }
 
     if (method === 'POST' && path[0] === 'dms') {

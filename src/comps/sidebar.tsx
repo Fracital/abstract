@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { chatApi, RANK } from '../chat-api'
 import { ChatIcon, GamesIcon, Icon, MusicIcon, SparklesIcon, UserIcon } from './icons'
 import './sidebar.css'
 
@@ -46,13 +47,39 @@ const order = (index: number) => ({ '--order': index }) as CSSProperties
 type SidebarProps = {
   active: string
   onSelect: (id: string) => void
+  onOpenGuide: () => void
 }
 
-function Sidebar({ active, onSelect }: SidebarProps) {
+function Sidebar({ active, onSelect, onOpenGuide }: SidebarProps) {
+  const [canAdmin, setCanAdmin] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    const checkRole = () => {
+      chatApi.me()
+        .then(({ profile }) => {
+          if (current) setCanAdmin(Boolean(profile && RANK[profile.role] >= RANK.admin))
+        })
+        .catch(() => {
+          if (current) setCanAdmin(false)
+        })
+    }
+    checkRole()
+    window.addEventListener('abstract:session-change', checkRole)
+    return () => {
+      current = false
+      window.removeEventListener('abstract:session-change', checkRole)
+    }
+  }, [])
+
+  const items = canAdmin
+    ? [...NAV_ITEMS, { id: 'admin', label: 'Admin', icon: <AdminIcon className="nav__icon" /> }]
+    : NAV_ITEMS
+
   return (
     <aside className="nav">
       <nav className="nav__items">
-        {NAV_ITEMS.map((item, index) => (
+        {items.map((item, index) => (
           <button
             key={item.id}
             type="button"
@@ -69,8 +96,22 @@ function Sidebar({ active, onSelect }: SidebarProps) {
 
       <button
         type="button"
+        className="nav__item nav__help"
+        style={order(items.length)}
+        onClick={onOpenGuide}
+        aria-label="Getting started"
+      >
+        <Icon className="nav__icon">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" />
+          <path d="M12 17h.01" />
+        </Icon>
+      </button>
+
+      <button
+        type="button"
         className={`nav__item nav__settings ${active === 'settings' ? 'nav__item--active' : ''}`}
-        style={order(NAV_ITEMS.length)}
+        style={order(items.length + 1)}
         onClick={() => onSelect('settings')}
         aria-label="Settings"
         aria-current={active === 'settings' ? 'page' : undefined}
@@ -81,6 +122,15 @@ function Sidebar({ active, onSelect }: SidebarProps) {
         </Icon>
       </button>
     </aside>
+  )
+}
+
+function AdminIcon({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
   )
 }
 

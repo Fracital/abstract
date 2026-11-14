@@ -29,6 +29,8 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   sdkDir: resolve(import.meta.dirname, '../sdk'),
   siteName: process.env.CHAT_SITE_NAME,
   publicUrl: process.env.CHAT_PUBLIC_URL,
+  hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
+  hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
 })
 ai.getUserId = (request) => handleChat.getUserId(request)
 const root = resolve(import.meta.dirname, '../dist')
