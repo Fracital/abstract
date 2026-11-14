@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import { CheckIcon, CopyIcon } from './icons'
 
 type Block =
@@ -7,6 +9,7 @@ type Block =
   | { kind: 'list'; ordered: boolean; start: number; items: string[] }
   | { kind: 'quote'; text: string }
   | { kind: 'rule' }
+  | { kind: 'math'; text: string }
   | { kind: 'paragraph'; text: string }
 
 const FENCE = /^\s*```/
@@ -14,6 +17,7 @@ const HEADING = /^(#{1,4})\s+(.*)$/
 const BULLET = /^\s*[-*+]\s+/
 const NUMBERED = /^\s*(\d+)[.)]\s+/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
+const MATH_INLINE = /(\\\([\s\S]+?\\\)|\$[^$\n]+\$)/g
 
 const startsBlock = (line: string) =>
   FENCE.test(line) || HEADING.test(line) || BULLET.test(line) || NUMBERED.test(line) || line.startsWith('>') || RULE.test(line)
@@ -38,6 +42,27 @@ function parse(source: string): Block[] {
 
     if (!line.trim()) {
       index++
+      continue
+    }
+
+    if (line.trim().startsWith('\\[') || line.trim().startsWith('$$')) {
+      const opening = line.trim().startsWith('\\[') ? '\\[' : '$$'
+      const closing = opening === '\\[' ? '\\]' : '$$'
+      const first = line.trim().slice(opening.length)
+      if (first.includes(closing)) {
+        blocks.push({ kind: 'math', text: first.slice(0, first.indexOf(closing)).trim() })
+        index++
+        continue
+      }
+      const body = [first]
+      index++
+      while (index < lines.length && !lines[index].includes(closing)) body.push(lines[index++])
+      if (index < lines.length) {
+        const end = body.length ? lines[index].indexOf(closing) : 0
+        if (end > 0) body.push(lines[index].slice(0, end))
+        index++
+      }
+      blocks.push({ kind: 'math', text: body.join('\n').trim() })
       continue
     }
 
@@ -148,10 +173,31 @@ function inline(text: string, key: string, onLink: LinkHandler): ReactNode[] {
   return nodes
 }
 
+function formattedInline(text: string, key: string, onLink: LinkHandler): ReactNode[] {
+  const nodes: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(MATH_INLINE)) {
+    const token = match[0]
+    const at = match.index
+    if (at > last) nodes.push(...inline(text.slice(last, at), `${key}.${last}`, onLink))
+    const expression = token.startsWith('\\(') ? token.slice(2, -2) : token.slice(1, -1)
+    nodes.push(
+      <span
+        key={`${key}.math${at}`}
+        className="md-math-inline"
+        dangerouslySetInnerHTML={{ __html: katex.renderToString(expression, { throwOnError: false }) }}
+      />,
+    )
+    last = at + token.length
+  }
+  if (last < text.length) nodes.push(...inline(text.slice(last), `${key}.${last}`, onLink))
+  return nodes
+}
+
 function lines(text: string, key: string, onLink: LinkHandler) {
   return text.split('\n').flatMap((line, index) => [
     ...(index > 0 ? [<br key={`${key}.br${index}`} />] : []),
-    ...inline(line, `${key}.${index}`, onLink),
+    ...formattedInline(line, `${key}.${index}`, onLink),
   ])
 }
 
@@ -189,15 +235,23 @@ function Markdown({ text, onLink }: { text: string; onLink: LinkHandler }) {
         switch (block.kind) {
           case 'code':
             return <CodeBlock key={key} lang={block.lang} text={block.text} />
+          case 'math':
+            return (
+              <div
+                key={key}
+                className="md-math-block"
+                dangerouslySetInnerHTML={{ __html: katex.renderToString(block.text, { displayMode: true, throwOnError: false }) }}
+              />
+            )
           case 'heading':
             return block.level <= 2 ? (
-              <h3 key={key}>{inline(block.text, key, onLink)}</h3>
+              <h3 key={key}>{formattedInline(block.text, key, onLink)}</h3>
             ) : (
-              <h4 key={key}>{inline(block.text, key, onLink)}</h4>
+              <h4 key={key}>{formattedInline(block.text, key, onLink)}</h4>
             )
           case 'list': {
             const items = block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{inline(item, `${key}.${itemIndex}`, onLink)}</li>
+              <li key={itemIndex}>{formattedInline(item, `${key}.${itemIndex}`, onLink)}</li>
             ))
             return block.ordered ? (
               <ol key={key} start={block.start}>
@@ -212,7 +266,10 @@ function Markdown({ text, onLink }: { text: string; onLink: LinkHandler }) {
           case 'rule':
             return <hr key={key} />
           case 'paragraph':
-            return <p key={key}>{lines(block.text, key, onLink)}</p>
+            return <p key={key}>{block.text.split('\n').flatMap((line, lineIndex) => [
+              ...(lineIndex > 0 ? [<br key={`${key}.br${lineIndex}`} />] : []),
+              ...formattedInline(line, `${key}.${lineIndex}`, onLink),
+            ])}</p>
         }
       })}
     </div>

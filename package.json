@@ -17,6 +17,7 @@
     "@mercuryworkshop/scramjet": "^1.1.0",
     "@mercuryworkshop/wisp-js": "^0.5.3",
     "@sysce/stomp": "4.2.0-nightly.202611111511.g95abb9f",
+    "katex": "^0.19.1",
     "ogl": "^1.0.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

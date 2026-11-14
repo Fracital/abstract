@@ -8,7 +8,6 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
 } from 'react'
 import {
   bannerOf,
@@ -29,6 +28,7 @@ import {
 } from '../chat-api'
 import AuthCard from './auth'
 import Avatar from './avatar'
+import Markdown from './markdown'
 import EmojiPicker, { Emoji } from './emoji-picker'
 import PartnersPanel from './partners'
 import { useFitOnScreen, useOutside } from './popover'
@@ -51,7 +51,6 @@ import './chat.css'
 
 const MAX_BODY = 2000
 const COLLAPSED_KEY = 'abstract:chat-collapsed'
-const TOKENS = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'"])|((?<![^\s])@(?:everyone|here|[a-z0-9_.-]{3,20}))/gi
 const MENTION_DRAFT = /(?:^|\s)@([a-z0-9_.-]{0,20})$/i
 
 const order = (index: number) => ({ '--order': index }) as CSSProperties
@@ -117,39 +116,8 @@ function RoleBadge({ role }: { role: ChatRole }) {
   return <span className={`chat-role chat-role--${role}`}>{role}</span>
 }
 
-function MessageBody({ text, me, everyone, onLink }: { text: string; me: ChatUser; everyone: boolean; onLink: (url: string) => void }) {
-  const nodes: ReactNode[] = []
-  let last = 0
-  for (const match of text.matchAll(TOKENS)) {
-    const [token] = match
-    if (match.index > last) nodes.push(text.slice(last, match.index))
-    if (match[1]) {
-      nodes.push(
-        <a
-          key={match.index}
-          href={token}
-          onClick={(event) => {
-            event.preventDefault()
-            onLink(token)
-          }}
-        >
-          {token}
-        </a>,
-      )
-    } else {
-      const name = token.slice(1).toLowerCase()
-      const group = name === 'everyone' || name === 'here'
-      const highlight = group ? everyone : name === me.name.toLowerCase()
-      nodes.push(
-        <span key={match.index} className={`chat-mention ${highlight ? 'chat-mention--me' : ''}`}>
-          {token}
-        </span>,
-      )
-    }
-    last = match.index + token.length
-  }
-  if (last < text.length) nodes.push(text.slice(last))
-  return <>{nodes}</>
+function MessageBody({ text, onLink }: { text: string; onLink: (url: string) => void }) {
+  return <Markdown text={text} onLink={onLink} />
 }
 
 type Popover = { id: number | null; x: number; y: number }
@@ -418,7 +386,7 @@ function MessageRow(props: RowProps) {
           <EditBox initial={message.body} onSave={props.onSaveEdit} onCancel={props.onCancelEdit} />
         ) : (
           <p className="chat-msg_body">
-            <MessageBody text={message.body} me={me} everyone={message.everyone} onLink={props.onLink} />
+            <MessageBody text={message.body} onLink={props.onLink} />
             {message.edited && (
               <span className="chat-msg_edited" title={`edited ${new Date(message.edited).toLocaleString()}`}>
                 {' '}

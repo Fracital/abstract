@@ -1,7 +1,7 @@
 import { createReadStream, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
-import { handleAiChat, handleAiModels } from './ai.ts'
+import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { createChat } from './chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
@@ -11,11 +11,17 @@ try {
   process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
 } catch {}
 
-const ai = {
+const ai: AiConfig = {
   apiKey: process.env.ai_key,
   baseUrl: process.env.ai_base,
   fallbackKey: process.env.ai_fallback_key,
   fallbackBase: process.env.ai_fallback_base,
+  userWeeklyTokenLimit: Number(process.env.ai_user_weekly_token_limit) || 100_000,
+  maxOutputTokens: Number(process.env.ai_max_output_tokens) || 1024,
+  usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
+  hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
+  hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
+  getUserId: () => null,
 }
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
 const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')), {
@@ -24,6 +30,7 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   siteName: process.env.CHAT_SITE_NAME,
   publicUrl: process.env.CHAT_PUBLIC_URL,
 })
+ai.getUserId = (request) => handleChat.getUserId(request)
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080

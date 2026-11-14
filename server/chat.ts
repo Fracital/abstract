@@ -333,9 +333,9 @@ function cookieToken(request: IncomingMessage) {
   return null
 }
 
-function sessionCookie(request: IncomingMessage, token: string, maxAge: number) {
+function sessionCookie(request: IncomingMessage, token: string, maxAge: number, path = '/') {
   const secure = request.headers['x-forwarded-proto'] === 'https' || 'encrypted' in request.socket
-  return `${COOKIE}=${token}; Path=/api/chat; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
+  return `${COOKIE}=${token}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
 }
 
 const printable = (char: string) => {
@@ -360,6 +360,8 @@ function messageBody(value: unknown) {
 const SDK_FILES: Record<string, string> = {
   'abstract-chat.ts': 'text/plain; charset=utf-8',
   'README.md': 'text/markdown; charset=utf-8',
+  'package.json': 'application/json; charset=utf-8',
+  'LICENSE': 'text/plain; charset=utf-8',
 }
 
 export type ChatOptions = {
@@ -367,6 +369,10 @@ export type ChatOptions = {
   sdkDir?: string
   siteName?: string
   publicUrl?: string
+}
+
+export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
+  getUserId: (request: IncomingMessage) => number | null
 }
 
 export function createChat(
@@ -1649,6 +1655,13 @@ export function createChat(
 
     if (method === 'GET' && path[0] === 'me' && path.length === 1) {
       const user = currentUser(request)
+      const token = cookieToken(request)
+      if (user && token) {
+        response.setHeader('set-cookie', [
+          sessionCookie(request, '', 0, '/api/chat'),
+          sessionCookie(request, token, SESSION_MS / 1000),
+        ])
+      }
       return user ? profileOf(user.id) : { profile: null, recovery: false }
     }
 
@@ -1658,7 +1671,7 @@ export function createChat(
     if (method === 'POST' && path[0] === 'logout') {
       const token = cookieToken(request)
       if (token) sql.deleteSession.run(sha256(token))
-      response.setHeader('set-cookie', sessionCookie(request, '', 0))
+      response.setHeader('set-cookie', [sessionCookie(request, '', 0), sessionCookie(request, '', 0, '/api/chat')])
       return { ok: true }
     }
 
@@ -1843,7 +1856,7 @@ export function createChat(
     throw new ChatError(404, 'unknown chat route')
   }
 
-  return async function handleChat(request: IncomingMessage, response: ServerResponse) {
+  const handleChat: ChatHandler = Object.assign(async function handleChat(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', 'http://localhost')
     const path = url.pathname.replace(/^\/api\/chat\/?/, '').split('/').filter(Boolean)
     try {
@@ -1862,5 +1875,6 @@ export function createChat(
       if (status === 413) response.setHeader('connection', 'close')
       response.end(JSON.stringify({ error: reason instanceof ChatError ? reason.message : 'the chat server hit an error' }))
     }
-  }
+  }, { getUserId: (request: IncomingMessage) => currentUser(request)?.id ?? null })
+  return handleChat
 }
