@@ -1,10 +1,11 @@
 import { createReadStream, statSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { createChat } from './chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
+import { handleOperations, recordServerLog } from './operations.ts'
 import { handleWispUpgrade } from './proxy.ts'
 
 try {
@@ -33,6 +34,14 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
 })
 ai.getUserId = (request) => handleChat.getUserId(request)
+const handleOps = (request: IncomingMessage, response: ServerResponse) =>
+  handleOperations(request, response, {
+    cloudflareToken: process.env.CLOUDFLARE_API_TOKEN,
+    spaceshipApiKey: process.env.SPACESHIP_API_KEY,
+    spaceshipApiSecret: process.env.SPACESHIP_API_SECRET,
+    isAdmin: (incoming) => handleChat.isAdmin(incoming),
+    userId: (incoming) => handleChat.getUserId(incoming),
+  })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080
@@ -61,8 +70,20 @@ function findFile(pathname: string) {
 
 createServer((request, response) => {
   const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+  const startedAt = Date.now()
+  if (pathname !== '/api/admin/ops/logs' && pathname !== '/api/chat/events') {
+    response.once('finish', () => {
+      const status = response.statusCode
+      recordServerLog({
+        level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+        source: 'http',
+        message: `${request.method ?? 'GET'} ${pathname} ${status} ${Date.now() - startedAt}ms`,
+      })
+    })
+  }
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
   if (pathname === '/api/ai/models') return void handleAiModels(request, response, ai)
+  if (pathname === '/api/admin/ops' || pathname.startsWith('/api/admin/ops/')) return void handleOps(request, response)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)

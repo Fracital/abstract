@@ -9,12 +9,22 @@ import {
   type AdminUser,
   type ChatRole,
 } from '../chat-api'
+import { AdminOperations, type AdminOpsTab } from './admin-ops'
 import './admin.css'
 
 const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'member', label: 'Member' },
   { value: 'mod', label: 'Mod' },
   { value: 'admin', label: 'Admin' },
+]
+
+const ADMIN_TABS: { id: 'overview' | AdminOpsTab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'system', label: 'System' },
+  { id: 'cloudflare', label: 'Cloudflare' },
+  { id: 'spaceship', label: 'Spaceship' },
+  { id: 'wisp', label: 'Wisp' },
+  { id: 'logs', label: 'Logs' },
 ]
 
 const fmtDate = (ms: number) =>
@@ -153,6 +163,7 @@ function Admin() {
   const [roleFilter, setRoleFilter] = useState<'all' | ChatRole>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline' | 'muted' | 'banned'>('all')
   const [loading, setLoading] = useState(false)
+  const [tab, setTab] = useState<(typeof ADMIN_TABS)[number]['id']>('overview')
 
   const load = () => {
     setLoading(true)
@@ -237,7 +248,14 @@ function Admin() {
       <div className="settings__list">
         <h1 className="settings__title">Admin</h1>
 
-        {error && <p className="admin__error">{error}</p>}
+        <nav className="admin__tabs" aria-label="Admin dashboard sections">
+          {ADMIN_TABS.map((item) => (
+            <button key={item.id} type="button" className={`admin__tab ${tab === item.id ? 'admin__tab--active' : ''}`} onClick={() => setTab(item.id)} aria-current={tab === item.id ? 'page' : undefined}>{item.label}</button>
+          ))}
+        </nav>
+
+        {tab === 'overview' ? <>
+          {error && <p className="admin__error">{error}</p>}
 
         <section className="settings__card">
           <h2 className="settings__card-header">Overview</h2>
@@ -323,6 +341,8 @@ function Admin() {
             {!data && !error && <p className="admin__empty">Loading…</p>}
           </div>
         </section>
+
+        </> : <AdminOperations tab={tab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
       </div>

@@ -376,6 +376,7 @@ export type ChatOptions = {
 
 export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
   getUserId: (request: IncomingMessage) => number | null
+  isAdmin: (request: IncomingMessage) => boolean
 }
 
 export function createChat(
@@ -1945,6 +1946,12 @@ export function createChat(
       if (status === 413) response.setHeader('connection', 'close')
       response.end(JSON.stringify({ error: reason instanceof ChatError ? reason.message : 'the chat server hit an error' }))
     }
-  }, { getUserId: (request: IncomingMessage) => currentUser(request)?.id ?? null })
+  }, {
+    getUserId: (request: IncomingMessage) => currentUser(request)?.id ?? null,
+    isAdmin: (request: IncomingMessage) => {
+      const user = currentUser(request)
+      return Boolean(user && RANK[user.role] >= RANK.admin)
+    },
+  })
   return handleChat
 }

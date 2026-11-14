@@ -18,6 +18,20 @@ Chat signups, sign-ins, and AI requests require hCaptcha. The server rejects the
 
 The site key is public and is served to the browser. The secret stays in `.env.local`; the server verifies each one-use response with hCaptcha.
 
+## Admin operations integrations
+
+The Admin dashboard's Operations tabs use optional server-side credentials. Set them in the root `.env.local` and restart the server. The browser only receives whether each provider is configured; credentials are never returned by the admin API.
+
+### Cloudflare
+
+Create a Cloudflare API token scoped to only the zones you manage. Grant Zone Read, DNS Write, and Cache Purge. Put the token in `CLOUDFLARE_API_TOKEN`. The dashboard can list zones, view and edit DNS records, and purge an individual URL from a selected zone. It does not expose full-zone cache purge.
+
+### Spaceship
+
+Create an API key in Spaceship API Manager and use the narrow `domains:read`, `dnsrecords:read`, and `dnsrecords:write` permissions. Set `SPACESHIP_API_KEY` and `SPACESHIP_API_SECRET`. The dashboard lists domain status and expiry and can read, add/update, and delete DNS records. It does not expose purchases, transfers, billing, or renewals.
+
+Wisp status and pausing new proxy connections work without provider credentials. Server logs in the dashboard are the last 500 application HTTP/admin events held in memory; they reset on restart and do not include reverse-proxy or operating-system logs.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:
