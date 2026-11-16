@@ -7,8 +7,6 @@ import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
 import { handleWispUpgrade } from './proxy.ts'
-import { handleRobloxApi } from './roblox-api.ts'
-import { BLOX_HEADERS, BLOX_PAGE, createRobloxMint } from './roblox.ts'
 
 try {
   process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
@@ -36,11 +34,6 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
 })
 ai.getUserId = (request) => handleChat.getUserId(request)
-const handleRobloxMint = createRobloxMint({
-  partnerKey: process.env.REFRACT_PARTNER_KEY,
-  origins: (process.env.REFRACT_ORIGINS || 'https://abstracteducation.loan').split(',').map((origin) => origin.trim()),
-  getUserId: (request) => handleChat.getUserId(request),
-})
 const handleOps = (request: IncomingMessage, response: ServerResponse) =>
   handleOperations(request, response, {
     cloudflareToken: process.env.CLOUDFLARE_API_TOKEN,
@@ -94,20 +87,8 @@ createServer((request, response) => {
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
-  if (pathname === '/api/refract-mint') return void handleRobloxMint(request, response)
-  if (pathname.startsWith('/api/roblox/')) {
-    return void handleRobloxApi(request, response, { getUserId: (incoming) => handleChat.getUserId(incoming) })
-  }
-  const found = findFile(pathname)
-  // The play folder is a static snapshot: a missing file under /blox/ must 404 (so it uses its
-  // defaults), not fall back to the SPA's index.html.
-  if (!found && pathname.startsWith('/blox/')) {
-    response.statusCode = 404
-    return void response.end('Not found')
-  }
-  const file = found ?? resolve(root, 'index.html')
+  const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
-  if (pathname === BLOX_PAGE) for (const [name, value] of Object.entries(BLOX_HEADERS)) response.setHeader(name, value)
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
   }

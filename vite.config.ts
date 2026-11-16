@@ -1,6 +1,5 @@
-import { statSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
@@ -8,8 +7,6 @@ import { createChat } from './server/chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
-import { handleRobloxApi } from './server/roblox-api.ts'
-import { BLOX_HEADERS, BLOX_PAGE, createRobloxMint } from './server/roblox.ts'
 
 function proxies(): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
@@ -52,43 +49,6 @@ function aiRelay(config: AiConfig): Plugin {
   }
 }
 
-const BLOX_DIR = resolve('public', 'blox')
-const bloxFileMissing = (path: string) => {
-  const file = resolve('public', path.slice(1))
-  try {
-    return !(file.startsWith(BLOX_DIR + sep) && statSync(file).isFile())
-  } catch {
-    return true
-  }
-}
-
-function roblox(mint: ReturnType<typeof createRobloxMint>, getChat: () => ReturnType<typeof createChat>): Plugin {
-  const route: Connect.NextHandleFunction = (request, response, next) => {
-    const path = request.url?.split('?')[0]
-    if (path === '/api/refract-mint') return void mint(request, response)
-    if (path?.startsWith('/api/roblox/')) {
-      return void handleRobloxApi(request, response, { getUserId: (incoming) => getChat().getUserId(incoming) })
-    }
-    // The play folder is a static snapshot: a missing file (e.g. config.json) must 404 so it uses
-    // its defaults, not fall back to the SPA's index.html.
-    if (path?.startsWith('/blox/') && bloxFileMissing(path)) {
-      response.statusCode = 404
-      return void response.end('Not found')
-    }
-    if (path === BLOX_PAGE) for (const [name, value] of Object.entries(BLOX_HEADERS)) response.setHeader(name, value)
-    next()
-  }
-  return {
-    name: 'roblox',
-    configureServer(server) {
-      server.middlewares.use(route)
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use(route)
-    },
-  }
-}
-
 function chatServer(getChat: () => ReturnType<typeof createChat>): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
     if (!request.url?.startsWith('/api/chat/')) return next()
@@ -106,7 +66,7 @@ function chatServer(getChat: () => ReturnType<typeof createChat>): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['ai_', 'CHAT_', 'MUSIC_', 'REFRACT_'])
+  const env = loadEnv(mode, process.cwd(), ['ai_', 'CHAT_', 'MUSIC_'])
   const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
   const allowedHosts = ['.trycloudflare.com', ...(process.env.ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean)]
   let chat: ReturnType<typeof createChat> | null = null
@@ -138,14 +98,6 @@ export default defineConfig(({ mode }) => {
       react(),
       proxies(),
       aiRelay(ai),
-      roblox(
-        createRobloxMint({
-          partnerKey: env.REFRACT_PARTNER_KEY,
-          origins: (env.REFRACT_ORIGINS || 'https://abstracteducation.loan').split(',').map((origin) => origin.trim()),
-          getUserId: (request) => getChat().getUserId(request),
-        }),
-        getChat,
-      ),
       chatServer(getChat),
     ],
     build: {
