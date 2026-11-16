@@ -8,7 +8,6 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
-import Roblox from './comps/roblox'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import { useForwardPointer } from './forward-pointer'
@@ -28,6 +27,11 @@ function App() {
   useForwardPointer(backgroundRef, interactiveBackground && site === null, backgroundSrc)
 
   const select = (id: string) => {
+    // the Roblox shortcut opens roblox.com in the proxy browser rather than a local page
+    if (id === 'roblox') {
+      setSite('https://www.roblox.com/')
+      return
+    }
     setSection(id)
     setSite(null)
   }
@@ -51,7 +55,6 @@ function App() {
       {section === 'settings' && <Settings />}
       {section === 'admin' && <Admin />}
       {section === 'games' && <Games />}
-      {section === 'roblox' && <Roblox />}
       {section === 'ai' && <Ai onNavigate={setSite} />}
       {section === 'chat' && <Chat onNavigate={setSite} onOpenProfile={() => setSection('profile')} />}
       {section === 'profile' && <Profile />}

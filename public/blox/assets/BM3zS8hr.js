@@ -1,1 +1,0 @@
-const e=globalThis.$rgb5pmdexjjek40k7y,{Controller:n,Frame:o,ManagedPlugin:r,VERSION:t,assertRuntimehutobeh1Version:a,config:l}=e;export{n as Controller,o as Frame,r as ManagedPlugin,t as VERSION,a as assertRuntimehutobeh1Version,l as config};
