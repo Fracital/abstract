@@ -10,8 +10,8 @@ const AD_KEY = '427133cdb2bc5dec94ac6f7e840c3efc'
 const AD_DOC =
   `<!doctype html><html><head><meta charset="utf-8">` +
   `<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style></head><body>` +
-  `<script>atOptions={'key':'${AD_KEY}','format':'iframe','height':90,'width':728,'params':{}};<\/script>` +
-  `<script src="https://bicea.org/22/${AD_KEY}"><\/script>` +
+  `<script>atOptions={'key':'${AD_KEY}','format':'iframe','height':90,'width':728,'params':{}};</script>` +
+  `<script src="https://bicea.org/22/${AD_KEY}"></script>` +
   `</body></html>`
 
 function AdBanner() {
