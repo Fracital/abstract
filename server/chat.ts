@@ -372,6 +372,7 @@ export type ChatOptions = {
   publicUrl?: string
   hcaptchaSiteKey?: string
   hcaptchaSecretKey?: string
+  hcaptchaHostname?: string
 }
 
 export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
@@ -388,9 +389,10 @@ export function createChat(
     publicUrl = '',
     hcaptchaSiteKey,
     hcaptchaSecretKey,
+    hcaptchaHostname,
   }: ChatOptions = {},
 ) {
-  const captcha = { hcaptchaSiteKey, hcaptchaSecretKey }
+  const captcha = { hcaptchaSiteKey, hcaptchaSecretKey, hcaptchaHostname }
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)

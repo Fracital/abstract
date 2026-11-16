@@ -14,6 +14,7 @@ export type AiConfig = {
   usageFile?: string
   hcaptchaSiteKey?: string
   hcaptchaSecretKey?: string
+  hcaptchaHostname?: string
   getUserId?: (request: IncomingMessage) => number | null
 }
 

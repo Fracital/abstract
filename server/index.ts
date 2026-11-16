@@ -22,6 +22,7 @@ const ai: AiConfig = {
   usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
+  hcaptchaHostname: process.env.ai_hcaptcha_hostname,
   getUserId: () => null,
 }
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
@@ -32,6 +33,7 @@ const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import
   publicUrl: process.env.CHAT_PUBLIC_URL,
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
+  hcaptchaHostname: process.env.ai_hcaptcha_hostname,
 })
 ai.getUserId = (request) => handleChat.getUserId(request)
 const handleOps = (request: IncomingMessage, response: ServerResponse) =>
