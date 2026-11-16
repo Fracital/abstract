@@ -76,6 +76,9 @@ export default defineConfig(({ mode }) => {
       sdkDir: resolve('sdk'),
       siteName: env.CHAT_SITE_NAME,
       publicUrl: env.CHAT_PUBLIC_URL,
+      hcaptchaSiteKey: env.ai_hcaptcha_site_key,
+      hcaptchaSecretKey: env.ai_hcaptcha_secret_key,
+      hcaptchaHostname: env.ai_hcaptcha_hostname,
     })
     return chat
   }
@@ -89,6 +92,7 @@ export default defineConfig(({ mode }) => {
     usageFile: env.ai_usage_file || 'data/ai-user-token-usage.json',
     hcaptchaSiteKey: env.ai_hcaptcha_site_key,
     hcaptchaSecretKey: env.ai_hcaptcha_secret_key,
+    hcaptchaHostname: env.ai_hcaptcha_hostname,
     getUserId: (request: IncomingMessage) => getChat().getUserId(request),
   }
   return {
