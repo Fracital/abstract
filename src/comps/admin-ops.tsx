@@ -67,7 +67,7 @@ function SystemPanel() {
         {data ? (
           <div className="admin-ops__metrics">
             <Metric label="Uptime" value={formatUptime(data.server.uptimeSeconds)} />
-            <Metric label="Memory" value={`${formatBytes(data.server.rss)} RSS`} detail={`${formatBytes(data.server.heapUsed)} heap`} />
+            <Metric label="Memory" value={`${formatBytes(data.server.memory.rss)} RSS`} detail={`${formatBytes(data.server.memory.heapUsed)} heap`} />
             <Metric label="Runtime" value={data.server.node} detail={data.server.platform} />
             <Metric label="Started" value={new Date(data.server.startedAt).toLocaleString()} />
           </div>
