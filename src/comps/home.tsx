@@ -103,6 +103,16 @@ function Home({ onOpen, onNavigate }: HomeProps) {
       </form>
 
       {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
+
+      <a
+        className="home__sponsor"
+        href="https://asiafilm.org/4/a4efa29c4f6554a1805aa4e06ef7f352"
+        target="_blank"
+        rel="sponsored noopener"
+      >
+        <span className="home__sponsor-tag">Ad</span>
+        sponsored link
+      </a>
     </main>
   )
 }

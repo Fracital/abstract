@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import Markdown from './markdown'
+import AdBanner from './ad-banner'
 import AuthCard from './auth'
 import { chatApi, type ChatSession } from '../chat-api'
 import { useHCaptcha } from './hcaptcha'
@@ -777,6 +778,7 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                   </button>
                 </div>
               )}
+              <AdBanner />
             </div>
           )}
         </div>
