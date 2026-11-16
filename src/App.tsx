@@ -27,9 +27,13 @@ function App() {
   useForwardPointer(backgroundRef, interactiveBackground && site === null, backgroundSrc)
 
   const select = (id: string) => {
-    // the Roblox shortcut opens roblox.com in the proxy browser rather than a local page
     if (id === 'roblox') {
-      setSite('https://www.roblox.com/')
+      // When a robloxWebport URL is configured, open it directly in a new tab — it uses
+      // WebTransport/QUIC, which can't go through the Scramjet proxy. Otherwise fall back
+      // to opening roblox.com in the proxy browser.
+      const webport = import.meta.env.VITE_ROBLOX_URL
+      if (webport) window.open(webport, '_blank', 'noopener,noreferrer')
+      else setSite('https://www.roblox.com/')
       return
     }
     setSection(id)
