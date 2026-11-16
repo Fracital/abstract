@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { chatApi, RANK } from '../chat-api'
-import { ChatIcon, GamesIcon, Icon, MusicIcon, SparklesIcon, UserIcon } from './icons'
+import { ChatIcon, GamesIcon, Icon, MusicIcon, RobloxIcon, SparklesIcon, UserIcon } from './icons'
 import './sidebar.css'
 
 type NavItem = {
@@ -19,6 +19,11 @@ const NAV_ITEMS: NavItem[] = [
     id: 'games',
     label: 'Games',
     icon: <GamesIcon className="nav__icon" />,
+  },
+  {
+    id: 'roblox',
+    label: 'Roblox',
+    icon: <RobloxIcon className="nav__icon" />,
   },
   {
     id: 'profile',
@@ -47,10 +52,9 @@ const order = (index: number) => ({ '--order': index }) as CSSProperties
 type SidebarProps = {
   active: string
   onSelect: (id: string) => void
-  onOpenGuide: () => void
 }
 
-function Sidebar({ active, onSelect, onOpenGuide }: SidebarProps) {
+function Sidebar({ active, onSelect }: SidebarProps) {
   const [canAdmin, setCanAdmin] = useState(false)
 
   useEffect(() => {
@@ -93,20 +97,6 @@ function Sidebar({ active, onSelect, onOpenGuide }: SidebarProps) {
           </button>
         ))}
       </nav>
-
-      <button
-        type="button"
-        className="nav__item nav__help"
-        style={order(items.length)}
-        onClick={onOpenGuide}
-        aria-label="Getting started"
-      >
-        <Icon className="nav__icon">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" />
-          <path d="M12 17h.01" />
-        </Icon>
-      </button>
 
       <button
         type="button"

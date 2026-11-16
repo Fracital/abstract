@@ -15,14 +15,16 @@ let activeWispConnections = 0
 let totalWispConnections = 0
 const wispSockets = new Set<Duplex>()
 Object.assign(wisp.options, {
-  allow_udp_streams: false,
+  // Roblox's client (the /fairs/ play folder) talks to game servers over UDP/RakNet through the Wisp,
+  // so UDP streams must be allowed. wisp-js defaults this to true; leaving it off breaks Roblox.
+  allow_udp_streams: true,
   dns_method: 'resolve',
   dns_servers: ['1.1.1.3', '1.0.0.3'],
   dns_result_order: 'ipv4first',
 })
 
 export function handleWispUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-  if (!request.url?.startsWith('/wisp/')) return false
+  if (!request.url?.startsWith('/wisp/') && !request.url?.startsWith('/fairs/')) return false
   if (!wispEnabled) {
     socket.destroy()
     return true
@@ -43,7 +45,7 @@ export function wispStatus() {
     enabled: wispEnabled,
     activeConnections: activeWispConnections,
     totalConnections: totalWispConnections,
-    allowUdpStreams: false,
+    allowUdpStreams: true,
     dnsMethod: 'resolve',
     dnsServers: ['1.1.1.3', '1.0.0.3'],
   }
