@@ -11,7 +11,9 @@ const COPY: Record<Mode, { title: string; text: string; submit: string }> = {
   recover: { title: 'forgot your password?', text: 'use your recovery code to set a new one', submit: 'reset password' },
 }
 
-function AuthCard({ onSignedIn }: { onSignedIn: (session: ChatSession) => void }) {
+type AuthCardProps = { onSignedIn: (session: ChatSession) => void; note?: string }
+
+function AuthCard({ onSignedIn, note }: AuthCardProps) {
   const [mode, setMode] = useState<Mode>('login')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +61,7 @@ function AuthCard({ onSignedIn }: { onSignedIn: (session: ChatSession) => void }
       <form className="auth_card" onSubmit={submit}>
         <img className="auth_logo" src="/logo.png" alt="" />
         <h1 className="auth_title">{COPY[mode].title}</h1>
-        <p className="auth_text">{COPY[mode].text}</p>
+        <p className="auth_text">{mode === 'login' && note ? note : COPY[mode].text}</p>
 
         {mode !== 'recover' && (
           <div className="auth_tabs" data-mode={mode} role="tablist">

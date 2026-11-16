@@ -12,6 +12,8 @@ dist-ssr
 *.local
 
 data
+roblox
+refract-partner.env
 
 public/scram
 public/baremux
