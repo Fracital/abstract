@@ -8,6 +8,7 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
+import Roblox from './comps/roblox'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import { useForwardPointer } from './forward-pointer'
@@ -27,15 +28,6 @@ function App() {
   useForwardPointer(backgroundRef, interactiveBackground && site === null, backgroundSrc)
 
   const select = (id: string) => {
-    if (id === 'roblox') {
-      // When a robloxWebport URL is configured, open it directly in a new tab — it uses
-      // WebTransport/QUIC, which can't go through the Scramjet proxy. Otherwise fall back
-      // to opening roblox.com in the proxy browser.
-      const webport = import.meta.env.VITE_ROBLOX_URL
-      if (webport) window.open(webport, '_blank', 'noopener,noreferrer')
-      else setSite('https://www.roblox.com/')
-      return
-    }
     setSection(id)
     setSite(null)
   }
@@ -59,11 +51,12 @@ function App() {
       {section === 'settings' && <Settings />}
       {section === 'admin' && <Admin />}
       {section === 'games' && <Games />}
+      {section === 'roblox' && <Roblox onNavigate={setSite} />}
       {section === 'ai' && <Ai onNavigate={setSite} />}
       {section === 'chat' && <Chat onNavigate={setSite} onOpenProfile={() => setSection('profile')} />}
       {section === 'profile' && <Profile />}
       {section === 'music' && <Music />}
-      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music'].includes(section) && (
+      {!['settings', 'admin', 'games', 'roblox', 'ai', 'chat', 'profile', 'music'].includes(section) && (
         <Home onOpen={setSection} onNavigate={setSite} />
       )}
 
