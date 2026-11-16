@@ -1,33 +1,24 @@
-import { useEffect, useRef } from 'react'
 import './ad-banner.css'
 
-// Adsterra 728x90 iframe banner. The invoke script reads a global `atOptions`
-// object and injects the ad into wherever its <script> tag lives, so both the
-// options script and the invoke script are appended into the slot element.
+// Adsterra 728x90 banner. It runs inside an isolated iframe document so the
+// vendor loader executes exactly as it would on a plain HTML page: its own
+// injection and its Referer-gated request both work, which a single-page app's
+// live DOM otherwise breaks. If the slot stays empty, the unit has no fill yet
+// (new key / geo) or the browser is blocking the ad vendor.
 const AD_KEY = '427133cdb2bc5dec94ac6f7e840c3efc'
 
+const AD_DOC =
+  `<!doctype html><html><head><meta charset="utf-8">` +
+  `<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style></head><body>` +
+  `<script>atOptions={'key':'${AD_KEY}','format':'iframe','height':90,'width':728,'params':{}};<\/script>` +
+  `<script src="https://bicea.org/22/${AD_KEY}"><\/script>` +
+  `</body></html>`
+
 function AdBanner() {
-  const slotRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const slot = slotRef.current
-    if (!slot || slot.dataset.loaded === 'true') return
-    slot.dataset.loaded = 'true'
-
-    const options = document.createElement('script')
-    options.text = `atOptions = { 'key' : '${AD_KEY}', 'format' : 'iframe', 'height' : 90, 'width' : 728, 'params' : {} };`
-    const invoke = document.createElement('script')
-    invoke.src = `https://bicea.org/22/${AD_KEY}`
-    invoke.async = true
-
-    slot.appendChild(options)
-    slot.appendChild(invoke)
-  }, [])
-
   return (
     <aside className="ad-banner" aria-label="advertisement">
       <span className="ad-banner_label">advertisement</span>
-      <div ref={slotRef} className="ad-banner_slot" />
+      <iframe className="ad-banner_frame" title="advertisement" width={728} height={90} scrolling="no" srcDoc={AD_DOC} />
     </aside>
   )
 }
