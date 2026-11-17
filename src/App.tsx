@@ -8,6 +8,7 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
+import ScreenShare from './comps/screenshare'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import { useForwardPointer } from './forward-pointer'
@@ -60,6 +61,7 @@ function App() {
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
       {section !== 'music' && <MiniPlayer onOpen={() => select('music')} />}
+      <ScreenShare />
       <Pet />
     </div>
   )
