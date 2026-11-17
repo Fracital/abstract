@@ -675,8 +675,8 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
 
         <div className="ai-usage">
           <div className="ai-usage_head">
-            <span>weekly budget</span>
-            <span className="ai-usage_reset">resets Monday (UTC)</span>
+            <span>daily budget</span>
+            <span className="ai-usage_reset">resets daily (UTC)</span>
           </div>
           <div className="ai-usage_stats">
             <div className="ai-usage_stat">
@@ -684,7 +684,7 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
               <span>tokens available</span>
             </div>
             <div className="ai-usage_stat">
-              <strong>{compact(budget?.spent ?? 0)} / {compact(budget?.limit ?? 100_000)}</strong>
+              <strong>{compact(budget?.spent ?? 0)} / {compact(budget?.limit ?? 250_000)}</strong>
               <span>tokens used</span>
             </div>
           </div>
