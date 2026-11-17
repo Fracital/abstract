@@ -10,7 +10,6 @@ import {
 import {
   ClaudeIcon,
   CloseIcon,
-  CloudIcon,
   DiscordIcon,
   GamesIcon,
   InstagramIcon,
@@ -18,6 +17,7 @@ import {
   MusicIcon,
   PlusIcon,
   RedditIcon,
+  SettingsIcon,
   SparklesIcon,
   TikTokIcon,
   UserIcon,
@@ -41,7 +41,7 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
   { id: 'games', label: 'games', url: '#games' },
   { id: 'profile', label: 'profile', url: '#profile' },
   { id: 'ai', label: 'ai', url: '#ai' },
-  { id: 'cloud', label: 'cloud', url: '#cloud' },
+  { id: 'settings', label: 'settings', url: '#settings' },
 ]
 
 const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
@@ -56,7 +56,7 @@ const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   '#profile': { icon: <UserIcon className="bookmark__icon" /> },
   '#ai': { icon: <SparklesIcon className="bookmark__icon" /> },
   '#music': { icon: <MusicIcon className="bookmark__icon" /> },
-  '#cloud': { icon: <CloudIcon className="bookmark__icon" /> },
+  '#settings': { icon: <SettingsIcon className="bookmark__icon" /> },
 }
 
 const STORAGE_KEY = 'abstract:bookmarks'
@@ -264,7 +264,7 @@ function Bookmarks({ onOpen, onNavigate }: BookmarksProps) {
               address
               <input name="url" defaultValue={draft.url} placeholder="netflix.com" autoComplete="off" />
               <span className="bookmark-dialog__hint">
-                a site like netflix.com, or #games, #media, #ai, #music or #cloud for a section
+                a site like netflix.com, or #games, #media, #ai, #music or #settings for a section
               </span>
             </label>
             {error && (

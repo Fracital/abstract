@@ -1,6 +1,7 @@
 import { createReadStream, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
+import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { createChat } from './chat.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
@@ -14,10 +15,7 @@ try {
 
 const ai: AiConfig = {
   apiKey: process.env.ai_key,
-  baseUrl: process.env.ai_base,
-  fallbackKey: process.env.ai_fallback_key,
-  fallbackBase: process.env.ai_fallback_base,
-  userWeeklyTokenLimit: Number(process.env.ai_user_weekly_token_limit) || 100_000,
+  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 250_000,
   maxOutputTokens: Number(process.env.ai_max_output_tokens) || 1024,
   usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
@@ -41,6 +39,13 @@ const handleOps = (request: IncomingMessage, response: ServerResponse) =>
     spaceshipApiSecret: process.env.SPACESHIP_API_SECRET,
     isAdmin: (incoming) => handleChat.isAdmin(incoming),
     userId: (incoming) => handleChat.getUserId(incoming),
+  })
+const handleAdminAi = (request: IncomingMessage, response: ServerResponse) =>
+  handleAiAdmin(request, response, {
+    ai,
+    isAdmin: (incoming) => handleChat.isAdmin(incoming),
+    userId: (incoming) => handleChat.getUserId(incoming),
+    userName: (id) => handleChat.nameOf(id),
   })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
@@ -84,6 +89,7 @@ createServer((request, response) => {
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
   if (pathname === '/api/ai/models') return void handleAiModels(request, response, ai)
   if (pathname === '/api/admin/ops' || pathname.startsWith('/api/admin/ops/')) return void handleOps(request, response)
+  if (pathname === '/api/admin/ai' || pathname.startsWith('/api/admin/ai/')) return void handleAdminAi(request, response)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)

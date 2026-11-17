@@ -1,4 +1,6 @@
 import net from 'node:net'
+import { connect as tlsConnect } from 'node:tls'
+import { request as httpsRequest } from 'node:https'
 import { Resolver } from 'node:dns/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -238,4 +240,157 @@ export async function handleMullvadLocations(_request: IncomingMessage, response
     response.statusCode = 502
     response.end(JSON.stringify({ error: reason instanceof Error ? reason.message : 'failed to list locations' }))
   }
+}
+
+// --- Outbound requests through Mullvad --------------------------------------
+
+// Open a raw TCP tunnel to host:port through the Mullvad SOCKS5 proxy (the
+// local pool by default, or a specific city when `loc` is given). Resolves with
+// a connected net.Socket, with the SOCKS handshake already consumed.
+export function connectThroughMullvad(host: string, port: number, loc = ''): Promise<net.Socket> {
+  const safe = LOC_RE.test(loc) ? loc : ''
+  return socksTarget(safe).then(
+    (target) =>
+      new Promise<net.Socket>((resolve, reject) => {
+        const socket = net.connect(target.port, target.host)
+        socket.setNoDelay(true)
+        let phase: 'greeting' | 'reply' = 'greeting'
+        let buffer = Buffer.alloc(0)
+        let settled = false
+        const fail = (reason: string) => {
+          if (settled) return
+          settled = true
+          socket.destroy()
+          reject(new Error(reason))
+        }
+        socket.once('error', () => fail('mullvad socks: connection error'))
+        socket.on('connect', () => socket.write(Buffer.from([0x05, 0x01, 0x00])))
+        const sendConnectRequest = () => {
+          const portBuf = Buffer.alloc(2)
+          portBuf.writeUInt16BE(port)
+          const version = net.isIP(host)
+          let addr: Buffer
+          if (version === 4) addr = Buffer.concat([Buffer.from([0x01]), Buffer.from(host.split('.').map(Number))])
+          else if (version === 6) addr = Buffer.concat([Buffer.from([0x04]), ipv6ToBytes(host)])
+          else {
+            const name = Buffer.from(host)
+            addr = Buffer.concat([Buffer.from([0x03, name.length]), name])
+          }
+          socket.write(Buffer.concat([Buffer.from([0x05, 0x01, 0x00]), addr, portBuf]))
+          phase = 'reply'
+        }
+        const onData = (chunk: Buffer) => {
+          buffer = Buffer.concat([buffer, chunk])
+          if (phase === 'greeting') {
+            if (buffer.length < 2) return
+            if (buffer[1] !== 0x00) return fail('mullvad socks: no-auth refused')
+            buffer = buffer.subarray(2)
+            sendConnectRequest()
+          }
+          if (phase === 'reply') {
+            if (buffer.length < 4) return
+            const rep = buffer[1]
+            const atyp = buffer[3]
+            const addrLen = atyp === 0x01 ? 4 : atyp === 0x04 ? 16 : atyp === 0x03 ? 1 + (buffer[4] ?? 0) : 0
+            const total = 4 + addrLen + 2
+            if (buffer.length < total) return
+            if (rep !== 0x00) return fail(`mullvad socks: connect rejected (${rep})`)
+            const leftover = buffer.subarray(total)
+            socket.removeListener('data', onData)
+            settled = true
+            if (leftover.length) socket.unshift(leftover)
+            resolve(socket)
+          }
+        }
+        socket.on('data', onData)
+      }),
+  )
+}
+
+export type MullvadResponse = {
+  ok: boolean
+  status: number
+  headers: IncomingMessage['headers']
+  body: IncomingMessage
+  text: () => Promise<string>
+}
+
+// Minimal HTTPS POST/GET that tunnels through Mullvad SOCKS5. `form` builds a
+// multipart/form-data body. Returns a small fetch-like object; `body` is the
+// response stream (async-iterable) and may be consumed with `for await`.
+export function mullvadFetch(
+  url: string,
+  init: {
+    method?: string
+    headers?: Record<string, string>
+    form?: Record<string, string>
+    signal?: AbortSignal
+    loc?: string
+  } = {},
+): Promise<MullvadResponse> {
+  const target = new URL(url)
+  if (target.protocol !== 'https:') throw new Error('mullvadFetch: https only')
+  const host = target.hostname
+  const port = Number(target.port) || 443
+
+  const headers: Record<string, string> = { ...init.headers }
+  let payload: Buffer | null = null
+  if (init.form) {
+    const boundary = `----abstract${crypto.randomUUID().replace(/-/g, '')}`
+    const chunks: Buffer[] = []
+    for (const [name, value] of Object.entries(init.form)) {
+      chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`))
+    }
+    chunks.push(Buffer.from(`--${boundary}--\r\n`))
+    payload = Buffer.concat(chunks)
+    headers['content-type'] = `multipart/form-data; boundary=${boundary}`
+    headers['content-length'] = String(payload.length)
+  }
+
+  return new Promise<MullvadResponse>((resolve, reject) => {
+    const req = httpsRequest(
+      {
+        host,
+        port,
+        method: init.method ?? 'GET',
+        path: `${target.pathname}${target.search}`,
+        headers,
+        agent: false,
+        createConnection(_options, callback) {
+          connectThroughMullvad(host, port, init.loc ?? '')
+            .then((tunnel) => {
+              const secure = tlsConnect({ socket: tunnel, servername: host, ALPNProtocols: ['http/1.1'] })
+              secure.once('secureConnect', () => callback?.(null, secure))
+              secure.once('error', (error) => callback?.(error, secure))
+            })
+            .catch((error: Error) => callback?.(error, undefined as unknown as net.Socket))
+          return undefined as unknown as net.Socket
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          headers: res.headers,
+          body: res,
+          text: () =>
+            new Promise<string>((resolveText) => {
+              let data = ''
+              res.setEncoding('utf8')
+              res.on('data', (chunk) => (data += chunk))
+              res.on('end', () => resolveText(data))
+              res.on('error', () => resolveText(data))
+            }),
+        })
+      },
+    )
+    if (init.signal) {
+      if (init.signal.aborted) req.destroy(new Error('aborted'))
+      else init.signal.addEventListener('abort', () => req.destroy(new Error('aborted')), { once: true })
+    }
+    req.once('error', reject)
+    if (payload) req.write(payload)
+    req.end()
+  })
 }

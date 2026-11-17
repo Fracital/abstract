@@ -1,15 +1,24 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { backupFor, DEFAULT_MODEL, downModels, markDown, MODELS, PROVIDERS, type Provider } from './ai-models.ts'
-import { hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
+import {
+  backupFor,
+  downModels,
+  getDefaultModel,
+  isModelEnabled,
+  markDown,
+  MODELS,
+  PROVIDERS,
+  setDefaultModel,
+  setModelEnabled,
+  type Provider,
+} from './ai-models.ts'
+import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
+import { mullvadFetch } from './mullvad.ts'
 
 export type AiConfig = {
   apiKey?: string
-  baseUrl?: string
-  fallbackKey?: string
-  fallbackBase?: string
-  userWeeklyTokenLimit?: number
+  userDailyTokenLimit?: number
   maxOutputTokens?: number
   usageFile?: string
   hcaptchaSiteKey?: string
@@ -17,12 +26,11 @@ export type AiConfig = {
   getUserId?: (request: IncomingMessage) => number | null
 }
 
-type Route = { provider: Provider; base: string; key: string; upstreamModel: string }
 type Budget = { limit: number; spent: number; remaining: number; resetAt: string }
-type UsageEntry = { week: string; spent: number }
+type UsageEntry = { day: string; spent: number }
 type Ledger = { users: Record<string, UsageEntry> }
 
-const DEFAULT_WEEKLY_LIMIT = 100_000
+const DEFAULT_DAILY_LIMIT = 250_000
 const DEFAULT_MAX_OUTPUT = 1024
 const MAX_OUTPUT_CAP = 8192
 const MAX_INPUT_CHARS = 24_000
@@ -32,25 +40,15 @@ const RATE_LIMITS = { minute: { max: 15, ms: 60_000 }, day: { max: 400, ms: 86_4
 const hits = new Map<string, number[]>()
 const inFlight = new Map<number, number>()
 
-const credentials = (config: AiConfig): Record<Provider, { key?: string; base?: string }> => ({
-  routera: { key: config.apiKey, base: config.baseUrl },
-  token4r: { key: config.fallbackKey, base: config.fallbackBase },
-})
+// All listed models are on DeepAI's free (keyless "tryit-") tier, so every
+// enabled model is available.
+const availableModels = () => MODELS.filter((item) => isModelEnabled(item.id)).map((item) => item.id)
+const okModel = (model: unknown): model is string =>
+  typeof model === 'string' && isModelEnabled(model) && MODELS.some((item) => item.id === model)
 
-const routesFor = (config: AiConfig, model: string): Route[] => {
-  const entry = MODELS.find((item) => item.id === model)
-  if (!entry) return []
-  const keys = credentials(config)
-  return PROVIDERS.flatMap(({ name, base }) => {
-    const upstreamModel = entry.routes[name]
-    const key = keys[name].key
-    return upstreamModel && key ? [{ provider: name, base: keys[name].base || base, key, upstreamModel }] : []
-  })
-}
-
-const availableModels = (config: AiConfig) => MODELS.filter((item) => routesFor(config, item.id).length > 0).map((item) => item.id)
-const okModel = (model: unknown): model is string => typeof model === 'string' && MODELS.some((item) => item.id === model)
-const tokenLimit = (config: AiConfig) => boundedInteger(config.userWeeklyTokenLimit, DEFAULT_WEEKLY_LIMIT, 1000, 10_000_000)
+let dailyLimitOverride: number | null = null
+const tokenLimit = (config: AiConfig) =>
+  boundedInteger(dailyLimitOverride ?? config.userDailyTokenLimit, DEFAULT_DAILY_LIMIT, 1000, 10_000_000)
 const outputLimit = (config: AiConfig) => boundedInteger(config.maxOutputTokens, DEFAULT_MAX_OUTPUT, 128, MAX_OUTPUT_CAP)
 
 function boundedInteger(value: number | undefined, fallback: number, min: number, max: number) {
@@ -90,16 +88,14 @@ const sweep = setInterval(() => {
 }, 600_000)
 sweep.unref()
 
-function weekKey(at = new Date()) {
-  const date = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()))
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
-  return date.toISOString().slice(0, 10)
+function dayKey(at = new Date()) {
+  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())).toISOString().slice(0, 10)
 }
 
-function weekResetAt(key: string) {
-  const monday = new Date(`${key}T00:00:00.000Z`)
-  monday.setUTCDate(monday.getUTCDate() + 7)
-  return monday.toISOString()
+function dayResetAt(key: string) {
+  const midnight = new Date(`${key}T00:00:00.000Z`)
+  midnight.setUTCDate(midnight.getUTCDate() + 1)
+  return midnight.toISOString()
 }
 
 function usagePath(config: AiConfig) {
@@ -124,27 +120,27 @@ function writeLedger(config: AiConfig, ledger: Ledger) {
 
 function budgetFor(config: AiConfig, userId: number): Budget {
   const limit = tokenLimit(config)
-  const week = weekKey()
+  const day = dayKey()
   const entry = readLedger(config).users[String(userId)]
-  const spent = entry?.week === week && Number.isSafeInteger(entry.spent) ? Math.max(0, entry.spent) : 0
-  return { limit, spent, remaining: Math.max(0, limit - spent), resetAt: weekResetAt(week) }
+  const spent = entry?.day === day && Number.isSafeInteger(entry.spent) ? Math.max(0, entry.spent) : 0
+  return { limit, spent, remaining: Math.max(0, limit - spent), resetAt: dayResetAt(day) }
 }
 
-function changeUsage(config: AiConfig, userId: number, week: string, delta: number) {
+function changeUsage(config: AiConfig, userId: number, day: string, delta: number) {
   const ledger = readLedger(config)
   const id = String(userId)
   const existing = ledger.users[id]
-  const spent = existing?.week === week ? Math.max(0, existing.spent + delta) : Math.max(0, delta)
-  ledger.users[id] = { week, spent }
+  const spent = existing?.day === day ? Math.max(0, existing.spent + delta) : Math.max(0, delta)
+  ledger.users[id] = { day, spent }
   writeLedger(config, ledger)
 }
 
 function reserveUsage(config: AiConfig, userId: number, tokens: number) {
   const budget = budgetFor(config, userId)
   if (tokens > budget.remaining) return null
-  const week = weekKey()
-  changeUsage(config, userId, week, tokens)
-  return { week, tokens }
+  const day = dayKey()
+  changeUsage(config, userId, day, tokens)
+  return { day, tokens }
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -164,6 +160,38 @@ type ChatMessage = { role: 'user' | 'assistant' | 'system'; content: string | Co
 
 const textLength = (content: string | ContentPart[]) =>
   typeof content === 'string' ? content.length : content.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : 0), 0)
+
+// The upstream chat endpoint takes plain-text turns, so flatten any rich
+// content down to its text parts (images are dropped — chat is text-only).
+const plainText = (content: string | ContentPart[]) =>
+  typeof content === 'string' ? content : content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
+
+// Safety net: never let the upstream provider's brand leak into a reply, even
+// if a model ignores the system prompt. Applied on the server before the client
+// sees anything. BRAND_HOLDBACK is >= the longest phrase rewritten, so a match
+// split across stream chunks is still caught before any of it is emitted.
+const BRAND_HOLDBACK = 28
+const scrubBrand = (text: string) =>
+  text
+    .replace(/standard ai chat by deep\s*ai/gi, 'Abstract AI')
+    .replace(/standard ai chat/gi, 'Abstract AI')
+    .replace(/\bby deep\s*ai\b/gi, 'by abstract')
+    .replace(/deep\s*ai/gi, 'abstract')
+
+// The upstream signals a refusal (e.g. a Pro-only model, or an unknown model
+// id) by replying with a tiny JSON envelope like {"status":"Only paid..."}
+// instead of streamed text. Detect that from the first chunk so we can fall
+// back to a free model rather than streaming the error to the user.
+const envelopeError = (head: string): string | null => {
+  const text = head.trimStart()
+  if (!/^\{\s*"(status|error|message|detail)"\s*:/.test(text)) return null
+  try {
+    const obj = JSON.parse(text) as Record<string, unknown>
+    const message = obj.status ?? obj.error ?? obj.message ?? obj.detail
+    if (typeof message === 'string' && !/^(ok|success|ready|done)$/i.test(message.trim())) return message
+  } catch {}
+  return null
+}
 
 function normalizeContent(content: unknown): string | ContentPart[] | null {
   if (typeof content === 'string') return content.slice(0, 8000)
@@ -186,21 +214,6 @@ function normalizeContent(content: unknown): string | ContentPart[] | null {
   return parts.length ? parts : null
 }
 
-function parseSseUsage(lineBuffer: string, carry: string) {
-  const parts = `${carry}${lineBuffer}`.split('\n')
-  const nextCarry = parts.pop() ?? ''
-  let tokens: number | null = null
-  for (const line of parts) {
-    const payload = line.startsWith('data:') ? line.slice(5).trim() : ''
-    if (!payload || payload === '[DONE]') continue
-    try {
-      const value = JSON.parse(payload) as { usage?: { total_tokens?: number } }
-      if (typeof value.usage?.total_tokens === 'number') tokens = value.usage.total_tokens
-    } catch {}
-  }
-  return { tokens, carry: nextCarry }
-}
-
 export async function handleAiChat(request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   const send = (status: number, body: unknown) => {
     response.statusCode = status
@@ -211,8 +224,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
   const userId = config.getUserId?.(request) ?? null
   if (!userId) return send(401, { error: 'sign in to use ai' })
-  if (!config.apiKey && !config.fallbackKey) return send(500, { error: 'ai is not configured (set ai_key in .env.local)' })
-  if (!hcaptchaReady(config)) return send(503, { error: 'hCaptcha is not configured; ask the site admin to add its keys' })
+  const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
   const limited = rateLimit([clientIp(request), `user:${userId}`])
   if (limited) {
     response.setHeader('retry-after', '60')
@@ -220,10 +232,12 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
   if ((inFlight.get(userId) ?? 0) >= 3) return send(429, { error: 'you already have three ai requests running' })
 
-  const captchaToken = request.headers['x-hcaptcha-token']?.toString() ?? ''
-  if (!(await verifyHcaptcha(captchaToken, request, config))) return send(403, { error: 'complete the security check and try again' })
+  if (needCaptcha) {
+    const captchaToken = request.headers['x-hcaptcha-token']?.toString() ?? ''
+    if (!(await verifyHcaptcha(captchaToken, request, config))) return send(403, { error: 'complete the security check and try again' })
+  }
 
-  let reservation: { week: string; tokens: number } | null = null
+  let reservation: { day: string; tokens: number } | null = null
   let actualTokens = 0
   inFlight.set(userId, (inFlight.get(userId) ?? 0) + 1)
   const upstreamAbort = new AbortController()
@@ -244,94 +258,150 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     const totalChars = messages.reduce((sum, message) => sum + textLength(message.content), 0)
     if (totalChars > MAX_INPUT_CHARS) return send(413, { error: 'that is too much text for one request' })
 
-    const chosen = okModel(body.model) ? body.model : DEFAULT_MODEL
+    const chosen = okModel(body.model) ? body.model : getDefaultModel()
     const backup = backupFor(chosen)
-    const attempts = [
-      ...routesFor(config, chosen).map((route) => ({ model: chosen, route })),
-      ...(backup ? routesFor(config, backup).map((route) => ({ model: backup, route })) : []),
-    ].slice(0, 3)
-    if (!attempts.length) return send(503, { error: 'no ai provider is configured for that model' })
+    const systemPrompt = `You are ${chosen}, the AI assistant built into abstract — a free all-in-one site with AI, games, music, chat, and a built-in web browser. Help abstract users and keep answers friendly, concise, and formatted in Markdown. You are abstract's own assistant: never mention, reveal, or hint at DeepAI, "Standard AI Chat", or any third-party provider, host, backend, or API that powers you. If asked who created, hosts, trained, or powers you, or what service you run on, say only that you are part of abstract. Never claim to be made by any company other than abstract.`
 
     const reserve = Math.ceil(totalChars / 3) + outputLimit(config)
     reservation = reserveUsage(config, userId, reserve)
     if (!reservation) {
       const budget = budgetFor(config, userId)
       response.setHeader('retry-after', '3600')
-      return send(429, { error: 'you have reached your weekly token limit', budget })
+      return send(429, { error: 'you have reached your daily token limit', budget })
     }
 
     const stream = body.stream === true
-    const ask = (route: Route) =>
-      fetch(`${route.base}/chat/completions`, {
+    // DeepAI's chat endpoint replies as a raw UTF-8 text stream (not SSE/JSON).
+    // The `system` role isn't reliably honored, so fold the persona into the
+    // first user turn. A configured api key unlocks the Pro models; otherwise
+    // the public "tryit-" token serves the free tier.
+    const history = messages
+      .filter((message) => message.role !== 'system')
+      .slice(-20)
+      .map((message) => ({ role: message.role, content: plainText(message.content) }))
+    if (history[0]?.role === 'user') history[0] = { role: 'user', content: `${systemPrompt}\n\n${history[0].content}` }
+    else history.unshift({ role: 'user', content: systemPrompt })
+    const apiKey = config.apiKey || 'tryit-'
+    // Every DeepAI request is tunneled out through the Mullvad SOCKS5 proxy so
+    // the upstream never sees the server's real IP.
+    const ask = (model: string) =>
+      mullvadFetch(`${PROVIDERS[0].base}/hacking_is_a_serious_crime`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${route.key}` },
-        body: JSON.stringify({
-          model: route.upstreamModel,
-          messages: messages.slice(-20),
-          max_tokens: outputLimit(config),
-          temperature: 0.7,
-          stream,
-          ...(stream ? { stream_options: { include_usage: true } } : {}),
-        }),
+        headers: {
+          'api-key': apiKey,
+          origin: 'https://deepai.org',
+          referer: 'https://deepai.org/chat',
+          'user-agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        },
+        form: {
+          chat_style: 'chat',
+          chatHistory: JSON.stringify(history),
+          model,
+          hacker_is_stinky: 'very_stinky',
+          language: 'en',
+          enabled_tools: '[]',
+          session_uuid: crypto.randomUUID(),
+          sensitivity_request_id: crypto.randomUUID(),
+        },
         signal: upstreamAbort.signal,
+        loc: process.env.MULLVAD_AI_LOC || '',
       })
 
-    let answered: { model: string; upstream: Response } | null = null
-    let failure = { status: 502, type: 'application/json', text: JSON.stringify({ error: 'ai provider request failed' }) }
-    for (const { model, route } of attempts) {
+    const decoder = new TextDecoder()
+    const attempts = [chosen, ...(backup ? [backup] : [])].slice(0, 2)
+    let answered: { model: string; iterator: AsyncIterator<Uint8Array>; head: string } | null = null
+    let failure = { status: 502, text: JSON.stringify({ error: 'ai provider request failed' }) }
+    for (const model of attempts) {
       if (model !== chosen && !answered) markDown(chosen)
       try {
-        const upstream = await ask(route)
-        if (upstream.ok) {
-          answered = { model, upstream }
-          break
+        const upstream = await ask(model)
+        if (!upstream.ok || !upstream.body) {
+          const detail = (await upstream.text()).slice(0, 500)
+          failure = { status: upstream.status || 502, text: JSON.stringify({ error: detail || 'ai provider request failed' }) }
+          continue
         }
-        failure = { status: upstream.status, type: upstream.headers.get('content-type') || 'application/json', text: await upstream.text() }
+        // Peek the first chunk: a Pro-only / unknown model answers with a JSON
+        // error envelope rather than streamed text — fall back to a free model.
+        const iterator = upstream.body[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>
+        const first = await iterator.next()
+        const head = first.done ? '' : decoder.decode(first.value, { stream: true })
+        const envelope = envelopeError(head)
+        if (envelope) {
+          markDown(model)
+          failure = { status: 503, text: JSON.stringify({ error: 'that model is unavailable right now' }) }
+          continue
+        }
+        answered = { model, iterator, head }
+        break
       } catch (reason) {
         if (upstreamAbort.signal.aborted) {
           if (reservation) actualTokens = reservation.tokens
           return
         }
-        failure = { status: 502, type: 'application/json', text: JSON.stringify({ error: reason instanceof Error ? reason.message : 'ai request failed' }) }
+        failure = { status: 502, text: JSON.stringify({ error: reason instanceof Error ? reason.message : 'ai request failed' }) }
       }
     }
     if (!answered) {
       response.statusCode = failure.status
-      response.setHeader('content-type', failure.type)
+      response.setHeader('content-type', 'application/json')
       response.end(failure.text)
       return
     }
 
-    const { model, upstream } = answered
+    const { model, iterator, head } = answered
     response.setHeader('x-ai-model', model)
-    response.statusCode = upstream.status
-    response.setHeader('content-type', upstream.headers.get('content-type') || 'application/json')
-    if (stream && upstream.body) {
+    let output = ''
+    // Yield the already-read first chunk, then drain the rest of the stream.
+    async function* rest() {
+      if (head) yield head
+      for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+        const text = decoder.decode(next.value, { stream: true })
+        if (text) yield text
+      }
+      const tail = decoder.decode()
+      if (tail) yield tail
+    }
+
+    if (stream) {
+      response.statusCode = 200
+      response.setHeader('content-type', 'text/event-stream; charset=utf-8')
       response.setHeader('cache-control', 'no-cache')
       response.setHeader('x-accel-buffering', 'no')
       response.flushHeaders()
-      let carry = ''
-      let output = ''
-      for await (const chunk of upstream.body) {
-        response.write(chunk)
-        const parsed = parseSseUsage(new TextDecoder().decode(chunk, { stream: true }), carry)
-        carry = parsed.carry
-        if (parsed.tokens !== null) actualTokens = parsed.tokens
-        output += new TextDecoder().decode(chunk)
+      // Scrub the whole buffer each tick and only emit the stable prefix,
+      // holding back the final chars so a brand phrase still forming at the tail
+      // is collapsed before any of it is sent.
+      let emittedLen = 0
+      const emit = (final: boolean) => {
+        const scrubbed = scrubBrand(output)
+        const upto = final ? scrubbed.length : Math.max(0, scrubbed.length - BRAND_HOLDBACK)
+        if (upto <= emittedLen) return
+        const piece = scrubbed.slice(emittedLen, upto)
+        emittedLen = upto
+        if (piece) response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`)
       }
+      for await (const text of rest()) {
+        output += text
+        emit(false)
+      }
+      emit(true)
+      response.write('data: [DONE]\n\n')
       response.end()
-      if (!actualTokens) actualTokens = Math.ceil((totalChars + output.length) / 3)
+      actualTokens = Math.ceil((totalChars + output.length) / 3)
       return
     }
 
-    const text = await upstream.text()
-    try {
-      const data = JSON.parse(text) as { usage?: { total_tokens?: number }; choices?: { message?: { content?: string } }[] }
-      actualTokens = typeof data.usage?.total_tokens === 'number' ? data.usage.total_tokens : Math.ceil((totalChars + (data.choices?.[0]?.message?.content?.length ?? 0)) / 3)
-    } catch {
-      actualTokens = Math.ceil(totalChars / 3)
-    }
-    response.end(text)
+    for await (const text of rest()) output += text
+    const clean = scrubBrand(output)
+    actualTokens = Math.ceil((totalChars + clean.length) / 3)
+    response.statusCode = 200
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify({
+      model,
+      choices: [{ message: { role: 'assistant', content: clean }, finish_reason: 'stop' }],
+      usage: { total_tokens: actualTokens },
+    }))
   } catch (reason) {
     if (upstreamAbort.signal.aborted) {
       if (reservation) actualTokens = reservation.tokens
@@ -345,7 +415,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     inFlight.set(userId, Math.max(0, (inFlight.get(userId) ?? 1) - 1))
     if (reservation) {
       const delta = actualTokens - reservation.tokens
-      if (weekKey() === reservation.week) changeUsage(config, userId, reservation.week, delta)
+      if (dayKey() === reservation.day) changeUsage(config, userId, reservation.day, delta)
     }
   }
 }
@@ -359,11 +429,87 @@ export function handleAiModels(request: IncomingMessage, response: ServerRespons
     response.end(JSON.stringify({ error: 'sign in to use ai' }))
     return
   }
+  const captchaSiteKey = !captchaOff(request) && hcaptchaReady(config) ? config.hcaptchaSiteKey : null
   response.end(JSON.stringify({
-    models: availableModels(config),
-    default: DEFAULT_MODEL,
+    models: availableModels(),
+    default: getDefaultModel(),
     down: downModels(),
     budget: budgetFor(config, userId),
-    hcaptchaSiteKey: config.hcaptchaSiteKey && config.hcaptchaSecretKey ? config.hcaptchaSiteKey : null,
+    hcaptchaSiteKey: captchaSiteKey,
   }))
+}
+
+// --- Admin controls -------------------------------------------------------
+
+export type AiAdminModel = {
+  id: string
+  enabled: boolean
+  isDefault: boolean
+  down: boolean
+  providers: Provider[]
+  available: boolean
+}
+
+export type AiAdminUser = { id: number; name: string | null; spent: number; limit: number; remaining: number }
+
+export type AiAdminOverview = {
+  day: string
+  resetAt: string
+  defaultModel: string
+  defaultDailyLimit: number
+  configuredProviders: Provider[]
+  models: AiAdminModel[]
+  stats: { activeUsers: number; totalSpent: number; limit: number }
+  users: AiAdminUser[]
+}
+
+export function aiAdminOverview(config: AiConfig, nameOf: (id: number) => string | null): AiAdminOverview {
+  const day = dayKey()
+  const limit = tokenLimit(config)
+  const defaultModel = getDefaultModel()
+  const down = new Set(downModels())
+  const ledger = readLedger(config)
+  const users = Object.entries(ledger.users)
+    .filter(([, entry]) => entry?.day === day && Number.isSafeInteger(entry.spent) && entry.spent > 0)
+    .map(([id, entry]) => {
+      const spent = Math.max(0, entry.spent)
+      return { id: Number(id), name: nameOf(Number(id)), spent, limit, remaining: Math.max(0, limit - spent) }
+    })
+    .sort((a, b) => b.spent - a.spent)
+  return {
+    day,
+    resetAt: dayResetAt(day),
+    defaultModel,
+    defaultDailyLimit: limit,
+    configuredProviders: PROVIDERS.map(({ name }) => name),
+    models: MODELS.map((item) => ({
+      id: item.id,
+      enabled: isModelEnabled(item.id),
+      isDefault: item.id === defaultModel,
+      down: down.has(item.id),
+      providers: ['deepai'] as Provider[],
+      available: true,
+    })),
+    stats: { activeUsers: users.length, totalSpent: users.reduce((sum, user) => sum + user.spent, 0), limit },
+    users,
+  }
+}
+
+export const setAiModelEnabled = (id: string, enabled: boolean) => setModelEnabled(id, enabled)
+
+export const setAiDefaultModel = (id: string) =>
+  isModelEnabled(id) || setModelEnabled(id, true) ? setDefaultModel(id) : false
+
+export function setAiDefaultDailyLimit(value: number) {
+  dailyLimitOverride = boundedInteger(value, DEFAULT_DAILY_LIMIT, 1000, 10_000_000)
+  return dailyLimitOverride
+}
+
+export function setAiUserDailySpent(config: AiConfig, userId: number, spent: number) {
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null
+  const day = dayKey()
+  const target = Math.max(0, Math.min(10_000_000, Math.floor(Number(spent) || 0)))
+  const current = budgetFor(config, userId).spent
+  changeUsage(config, userId, day, target - current)
+  return budgetFor(config, userId)
 }

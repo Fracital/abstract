@@ -12,7 +12,7 @@ import {
   type PartnerInfo,
 } from '../sdk/abstract-chat.ts'
 import { hasBlockedWord } from './blocklist.ts'
-import { hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
+import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -377,6 +377,7 @@ export type ChatOptions = {
 export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
   getUserId: (request: IncomingMessage) => number | null
   isAdmin: (request: IncomingMessage) => boolean
+  nameOf: (id: number) => string | null
 }
 
 export function createChat(
@@ -483,6 +484,7 @@ export function createChat(
     countUsers: db.prepare('SELECT COUNT(*) AS count FROM users'),
     countMessages: db.prepare('SELECT COUNT(*) AS count FROM messages'),
     broadcastRooms: db.prepare("SELECT id FROM rooms WHERE kind = 'room'"),
+    userName: db.prepare('SELECT name, display_name FROM users WHERE id = ?'),
     linkRooms: db.prepare(`
       SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
     `),
@@ -1599,9 +1601,10 @@ export function createChat(
     }
 
     if (method === 'GET' && path[0] === 'auth-config') {
+      const on = !captchaOff(request) && hcaptchaReady(captcha)
       return {
-        hcaptchaSiteKey: hcaptchaReady(captcha) ? hcaptchaSiteKey : null,
-        hcaptchaRequired: true,
+        hcaptchaSiteKey: on ? hcaptchaSiteKey : null,
+        hcaptchaRequired: on,
       }
     }
 
@@ -1628,9 +1631,10 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'register') {
       const body = await readJson(request)
-      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
-      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
-        throw new ChatError(403, 'complete the security check and try again')
+      if (!captchaOff(request) && hcaptchaReady(captcha)) {
+        if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+          throw new ChatError(403, 'complete the security check and try again')
+        }
       }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!NAME.test(name)) throw new ChatError(400, 'usernames are 3-20 letters, numbers, dots, dashes or underscores')
@@ -1648,9 +1652,10 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'login') {
       const body = await readJson(request)
-      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
-      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
-        throw new ChatError(403, 'complete the security check and try again')
+      if (!captchaOff(request) && hcaptchaReady(captcha)) {
+        if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+          throw new ChatError(403, 'complete the security check and try again')
+        }
       }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       const password = typeof body.password === 'string' ? body.password : ''
@@ -1951,6 +1956,10 @@ export function createChat(
     isAdmin: (request: IncomingMessage) => {
       const user = currentUser(request)
       return Boolean(user && RANK[user.role] >= RANK.admin)
+    },
+    nameOf: (id: number) => {
+      const row = sql.userName.get(id) as { name?: string; display_name?: string } | undefined
+      return row ? String(row.display_name || row.name) : null
     },
   })
   return handleChat

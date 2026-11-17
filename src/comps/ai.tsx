@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -66,7 +67,7 @@ const toModel = (id: string): Model => ({
   id,
   name: id,
   maker: makerOf(id),
-  note: IMAGE_MODEL.test(id) ? 'makes images' : /^(qwen|gemma)/i.test(id) ? 'open weight · low cost' : /^minimax/i.test(id) ? 'low cost' : '',
+  note: IMAGE_MODEL.test(id) ? 'makes images' : '',
 })
 
 const withoutImages = (text: string, note: string) =>
@@ -353,6 +354,31 @@ function CopyButton({ text }: { text: string }) {
 
 type AiProps = {
   onNavigate: (url: string) => void
+}
+
+// Adsterra 728x90 banner, isolated in its own iframe so the global atOptions
+// doesn't clash across the many banners rendered under each AI response.
+const AD_SRCDOC =
+  '<!doctype html><html><head><meta charset="utf-8">' +
+  '<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style></head><body>' +
+  "<script type=\"text/javascript\">atOptions={'key':'427133cdb2bc5dec94ac6f7e840c3efc','format':'iframe','height':90,'width':728,'params':{}};<\/script>" +
+  '<script type="text/javascript" src="https://bicea.org/22/427133cdb2bc5dec94ac6f7e840c3efc"><\/script>' +
+  '</body></html>'
+
+function AdBanner() {
+  return (
+    <div className="ai-ad">
+      <iframe
+        className="ai-ad_frame"
+        title="advertisement"
+        width={728}
+        height={90}
+        scrolling="no"
+        sandbox="allow-scripts allow-popups allow-same-origin allow-popups-to-escape-sandbox"
+        srcDoc={AD_SRCDOC}
+      />
+    </div>
+  )
 }
 
 function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
@@ -742,7 +768,8 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                     {message.content && <p className="ai-msg_text">{message.content}</p>}
                   </div>
                 ) : (
-                  <div key={index} className="ai-msg ai-msg--assistant">
+                  <Fragment key={index}>
+                    <div className="ai-msg ai-msg--assistant">
                     <img className="ai-msg_avatar" src="/logo.png" alt="" />
                     <div className="ai-msg_body">
                       {message.content ? (
@@ -766,7 +793,9 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                         </div>
                       )}
                     </div>
-                  </div>
+                    </div>
+                    {message.content && !(busy && index === messages.length - 1) && <AdBanner />}
+                  </Fragment>
                 ),
               )}
               {error && (

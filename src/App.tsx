@@ -8,7 +8,6 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
-import Roblox from './comps/roblox'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import { useForwardPointer } from './forward-pointer'
@@ -51,12 +50,11 @@ function App() {
       {section === 'settings' && <Settings />}
       {section === 'admin' && <Admin />}
       {section === 'games' && <Games />}
-      {section === 'roblox' && <Roblox onNavigate={setSite} />}
       {section === 'ai' && <Ai onNavigate={setSite} />}
       {section === 'chat' && <Chat onNavigate={setSite} onOpenProfile={() => setSection('profile')} />}
       {section === 'profile' && <Profile />}
       {section === 'music' && <Music />}
-      {!['settings', 'admin', 'games', 'roblox', 'ai', 'chat', 'profile', 'music'].includes(section) && (
+      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music'].includes(section) && (
         <Home onOpen={setSection} onNavigate={setSite} />
       )}
 

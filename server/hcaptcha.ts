@@ -7,6 +7,14 @@ export type HcaptchaConfig = {
 
 export const hcaptchaReady = (config: HcaptchaConfig) => Boolean(config.hcaptchaSiteKey && config.hcaptchaSecretKey)
 
+// hCaptcha is turned off in local development (localhost) — real site keys are
+// domain-locked and fail there, so dev skips the widget and the check entirely.
+// Production hosts are unaffected.
+export const captchaOff = (request: IncomingMessage) => {
+  const host = (request.headers.host ?? '').split(':')[0].toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost')
+}
+
 export async function verifyHcaptcha(token: string, request: IncomingMessage, config: HcaptchaConfig) {
   if (!hcaptchaReady(config) || !token) return false
   try {
