@@ -78,6 +78,13 @@ const CHAT_COMMANDS: SlashCommand[] = [
   { name: 'announce', usage: '/announce <text>', desc: 'Announce to the channel', rank: 2 },
 ]
 
+const MEMBER_GROUPS: { role: ChatRole; label: string }[] = [
+  { role: 'owner', label: 'Owner' },
+  { role: 'admin', label: 'Admins' },
+  { role: 'mod', label: 'Mods' },
+  { role: 'member', label: 'Members' },
+]
+
 const order = (index: number) => ({ '--order': index }) as CSSProperties
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const dayKey = (at: number) => new Date(at).toDateString()
@@ -350,11 +357,11 @@ function MessageRow(props: RowProps) {
   return (
     <div
       id={`message-${message.id}`}
-      className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''} ${remote ? 'chat-msg--remote' : ''}`}
+      className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''} ${remote ? 'chat-msg--remote' : ''} ${message.bot ? 'chat-msg--bot' : ''}`}
     >
       {grouped ? (
         <span className="chat-msg_side-time">{time(message.created)}</span>
-      ) : remote ? (
+      ) : remote || message.bot ? (
         <span className="chat-msg_avatar chat-msg_avatar--static">
           <Avatar user={message.author} />
         </span>
@@ -383,26 +390,32 @@ function MessageRow(props: RowProps) {
         )}
         {!grouped && (
           <div className="chat-msg_head">
-            {remote ? (
-              <span className="chat-msg_author chat-msg_author--member" title={`@${message.author.name} on ${remote.name}`}>
-                {displayName(message.author)}
-              </span>
+            {message.bot ? (
+              <>
+                <span className="chat-msg_author chat-msg_author--member">abstract</span>
+                <span className="chat-msg_app">APP</span>
+              </>
+            ) : remote ? (
+              <>
+                <span className="chat-msg_author chat-msg_author--member" title={`@${message.author.name} on ${remote.name}`}>
+                  {displayName(message.author)}
+                </span>
+                <span className="chat-msg_via" title={`this message lives on ${remote.name}'s server`}>
+                  via {remote.name}
+                </span>
+              </>
             ) : (
-              <button
-                type="button"
-                className={`chat-msg_author chat-msg_author--${message.author.role}`}
-                onClick={(event) => props.onCard(message.author, event)}
-                title={`@${message.author.name}`}
-              >
-                {displayName(message.author)}
-              </button>
-            )}
-            {remote ? (
-              <span className="chat-msg_via" title={`this message lives on ${remote.name}'s server`}>
-                via {remote.name}
-              </span>
-            ) : (
-              <RoleBadge role={message.author.role} />
+              <>
+                <button
+                  type="button"
+                  className={`chat-msg_author chat-msg_author--${message.author.role}`}
+                  onClick={(event) => props.onCard(message.author, event)}
+                  title={`@${message.author.name}`}
+                >
+                  {displayName(message.author)}
+                </button>
+                <RoleBadge role={message.author.role} />
+              </>
             )}
             <span className="chat-msg_time">{time(message.created)}</span>
           </div>
@@ -491,6 +504,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [activeId, setActiveId] = useState<number | null>(null)
   const [threads, setThreads] = useState<Record<number, ChatPage>>({})
   const [online, setOnline] = useState<number[]>([])
+  const [members, setMembers] = useState<ChatUser[]>([])
   const [typing, setTyping] = useState<Typing>({})
   const [pings, setPings] = useState<Record<number, number>>({})
   const [connected, setConnected] = useState(true)
@@ -506,6 +520,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [mentionIndex, setMentionIndex] = useState(0)
   const [commandQuery, setCommandQuery] = useState<string | null>(null)
   const [commandIndex, setCommandIndex] = useState(0)
+  const [commandVisible, setCommandVisible] = useState<'me' | 'everyone'>('me')
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [card, setCard] = useState<Card | null>(null)
   const [picker, setPicker] = useState<Popover | null>(null)
@@ -662,9 +677,14 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setThreads((current) => (current[room] ? { ...current, [room]: { messages: [], more: false } } : current))
   }
 
+  const patchRoom = (id: number, locked: boolean) => {
+    setRooms((list) => list.map((room) => (room.id === id ? { ...room, locked } : room)))
+  }
+
   const receive = useEffectEvent(addMessage)
   const forget = useEffectEvent(dropMessage)
   const cleared = useEffectEvent(clearRoom)
+  const roomPatched = useEffectEvent(patchRoom)
   const edited = useEffectEvent(replaceMessage)
   const reacted = useEffectEvent(setReactions)
 
@@ -739,6 +759,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('edit', (data) => edited(data.message as ChatMessage))
     on('delete', (data) => forget(data.room as number, data.id as number | string))
     on('clear', (data) => cleared(data.room as number))
+    on('room', (data) => roomPatched(data.id as number, Boolean(data.locked)))
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
     on('sites', (data) => setSiteRequests(data.pending as number))
@@ -913,10 +934,10 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setMentionQuery(null)
     setCommandQuery(null)
     stickRef.current = true
+    const isCommand = body.startsWith('/') && !body.startsWith('//')
     try {
-      const result = await chatApi.send(activeId, body, localId(reply))
-      if (result.command !== undefined) setNotice(result.command || 'done')
-      else if (result.message) addMessage(result.message)
+      const result = await chatApi.send(activeId, body, localId(reply), isCommand ? commandVisible : undefined)
+      if (result.message) addMessage(result.message)
     } catch (reason) {
       setDraft(body)
       setReplyTo(reply)
@@ -929,6 +950,13 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     const timer = window.setTimeout(() => setNotice(''), 5000)
     return () => window.clearTimeout(timer)
   }, [notice])
+
+  useEffect(() => {
+    const load = () => chatApi.members().then(({ members: list }) => setMembers(list)).catch(() => {})
+    void load()
+    const timer = window.setInterval(load, 120_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const remove = async (message: ChatMessage) => {
     if (typeof message.id !== 'number') return
@@ -1303,6 +1331,28 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             )}
           </p>
 
+          {draft.startsWith('/') && !draft.startsWith('//') && (
+            <div className="chat-cmdvis">
+              <span className="chat-cmdvis_label">reply shows to</span>
+              <button
+                type="button"
+                className={`chat-cmdvis_opt ${commandVisible === 'me' ? 'chat-cmdvis_opt--on' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setCommandVisible('me')}
+              >
+                only me
+              </button>
+              <button
+                type="button"
+                className={`chat-cmdvis_opt ${commandVisible === 'everyone' ? 'chat-cmdvis_opt--on' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setCommandVisible('everyone')}
+              >
+                everyone
+              </button>
+            </div>
+          )}
+
           {commandMatches.length > 0 && (
             <div className="chat-commands" role="listbox" aria-label="commands">
               <div className="chat-commands_title">Commands</div>
@@ -1395,6 +1445,48 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           </div>
         </form>
       </section>
+
+      {active && active.kind === 'room' && (
+        <aside className="chat-members" aria-label="members">
+          <div className="chat-members_head">Members — {members.length.toLocaleString()}</div>
+          <div className="chat-members_scroll">
+            {MEMBER_GROUPS.map((group) => {
+              const list = members
+                .filter((member) => member.role === group.role)
+                .sort(
+                  (a, b) =>
+                    Number(online.includes(b.id)) - Number(online.includes(a.id)) ||
+                    displayName(a).localeCompare(displayName(b)),
+                )
+              if (!list.length) return null
+              return (
+                <div className="chat-members_group" key={group.role}>
+                  <div className="chat-members_label">
+                    {group.label} — {list.length.toLocaleString()}
+                  </div>
+                  {list.map((member) => {
+                    const isOnline = online.includes(member.id)
+                    return (
+                      <button
+                        type="button"
+                        key={member.id}
+                        className={`chat-members_item ${isOnline ? '' : 'chat-members_item--offline'}`}
+                        onClick={(event) => showCard(member, event)}
+                      >
+                        <span className="chat-members_avatar">
+                          <Avatar user={member} size="sm" />
+                          <span className={`chat-members_dot ${isOnline ? 'chat-members_dot--online' : ''}`} />
+                        </span>
+                        <span className="chat-members_name">{displayName(member)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </aside>
+      )}
 
       {picker && (
         <EmojiPicker

@@ -569,6 +569,7 @@ export function createChat(
     clearRoomMessages: db.prepare('DELETE FROM messages WHERE room_id = ?'),
     memberCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE banned = 0'),
     staffCount: db.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('owner', 'admin', 'mod')"),
+    members: db.prepare(`SELECT ${USER} FROM users u ${AVATAR} WHERE u.banned = 0 ORDER BY u.name COLLATE NOCASE LIMIT 2000`),
     reactions: db.prepare(`
       SELECT message_id, emoji, user_id FROM reactions
       WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created
@@ -919,6 +920,25 @@ export function createChat(
     publish(room, 'clear', { room: room.id }, (channel) => ({ channel }))
   }
 
+  const BOT_AUTHOR = { id: 0, name: 'abstract', display: 'abstract', avatar: null, role: 'member' as Role }
+  let botSeq = 0
+  const emitBot = (room: Place, audience: number[] | 'everyone', text: string) => {
+    emit(audience, 'message', {
+      message: {
+        id: `cmd-${Date.now()}-${botSeq++}`,
+        room: room.id,
+        author: BOT_AUTHOR,
+        body: text,
+        created: Date.now(),
+        edited: null,
+        everyone: false,
+        reply: null,
+        reactions: [],
+        bot: true,
+      },
+    })
+  }
+
   const parseDuration = (value: string | undefined): number | null => {
     const match = /^(\d+)\s*(s|sec|m|min|h|hr|hour|d|day)?$/i.exec((value ?? '').trim())
     if (!match) return null
@@ -1052,11 +1072,13 @@ export function createChat(
       case 'lockdown': {
         needRank(RANK.mod, 'only mods can lock channels')
         sql.setRoomLocked.run(1, room.id)
-        return '🔒 locked this channel'
+        emit('everyone', 'room', { id: room.id, locked: true })
+        return '🔒 locked this channel — only staff can post here now'
       }
       case 'unlock': {
         needRank(RANK.mod, 'only mods can unlock channels')
         sql.setRoomLocked.run(0, room.id)
+        emit('everyone', 'room', { id: room.id, locked: false })
         return '🔓 unlocked this channel'
       }
       case 'announce': {
@@ -2006,6 +2028,10 @@ export function createChat(
       }
     }
 
+    if (method === 'GET' && path[0] === 'members') {
+      return { members: sql.members.all().map(toUser) }
+    }
+
     if (method === 'GET' && path[0] === 'users') {
       limit(`users:${user.id}`, 60, 60_000)
       const q = (query.get('q') ?? '').trim().replace(/[\\%_]/g, (match) => `\\${match}`)
@@ -2085,7 +2111,9 @@ export function createChat(
         const body = await readJson(request)
         const raw = typeof body.body === 'string' ? body.body.trim() : ''
         if (raw.startsWith('/') && !raw.startsWith('//')) {
-          return { command: runCommand(room, user, raw) }
+          const result = runCommand(room, user, raw)
+          emitBot(room, body.visible === 'everyone' ? audienceOf(room) : [user.id], result)
+          return { ok: true }
         }
         checkNotMuted(user)
         if (room.locked && RANK[user.role] < RANK.mod) throw new ChatError(403, 'only staff can post here')

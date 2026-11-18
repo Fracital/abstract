@@ -21,6 +21,7 @@ export type ChatReply = { id: number; author: Pick<ChatUser, 'id' | 'name' | 'di
 export type ChatMessage = {
   id: number | string
   remote?: { link: number; name: string }
+  bot?: boolean
   room: number
   author: ChatUser
   body: string
@@ -188,8 +189,9 @@ export const chatApi = {
   acceptSite: (id: number, channels: string[]) => call<SiteData>(`sites/${id}/approve`, { channels }),
   resendSite: (id: number) => call<SiteData>(`sites/${id}/retry`, {}),
   removeSite: (id: number) => call<SiteData>(`sites/${id}`, undefined, 'DELETE'),
-  send: (room: number, body: string, reply?: number) =>
-    call<{ message?: ChatMessage; command?: string }>(`rooms/${room}/messages`, { body, reply }),
+  send: (room: number, body: string, reply?: number, visible?: 'me' | 'everyone') =>
+    call<{ message?: ChatMessage; command?: string; ok?: boolean }>(`rooms/${room}/messages`, { body, reply, visible }),
+  members: () => call<{ members: ChatUser[] }>('members'),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
   react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),
   setRole: (id: number, role: ChatRole) => call<ChatSession>(`users/${id}/role`, { role }),
