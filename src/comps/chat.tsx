@@ -53,6 +53,31 @@ const MAX_BODY = 2000
 const COLLAPSED_KEY = 'abstract:chat-collapsed'
 const MENTION_DRAFT = /(?:^|\s)@([a-z0-9_.-]{0,20})$/i
 
+type SlashCommand = { name: string; usage: string; desc: string; rank: number }
+const CHAT_COMMANDS: SlashCommand[] = [
+  { name: 'help', usage: '/help', desc: 'List every command', rank: 0 },
+  { name: 'ping', usage: '/ping', desc: 'Check the bot responds', rank: 0 },
+  { name: 'membercount', usage: '/membercount', desc: 'How many members and who is online', rank: 0 },
+  { name: 'serverinfo', usage: '/serverinfo', desc: 'About this chat', rank: 0 },
+  { name: 'whois', usage: '/whois @user', desc: "Show a member's role", rank: 0 },
+  { name: 'avatar', usage: '/avatar @user', desc: "Link a member's avatar", rank: 0 },
+  { name: 'roll', usage: '/roll [max]', desc: 'Roll a die', rank: 0 },
+  { name: 'flip', usage: '/flip', desc: 'Flip a coin', rank: 0 },
+  { name: '8ball', usage: '/8ball <question>', desc: 'Ask the magic 8-ball', rank: 0 },
+  { name: 'mute', usage: '/mute @user [10m]', desc: 'Time a member out', rank: 1 },
+  { name: 'unmute', usage: '/unmute @user', desc: 'Remove a timeout', rank: 1 },
+  { name: 'warn', usage: '/warn @user [reason]', desc: 'Warn a member', rank: 1 },
+  { name: 'kick', usage: '/kick @user', desc: 'Disconnect a member', rank: 1 },
+  { name: 'purge', usage: '/purge <count|all>', desc: 'Delete recent messages, or the whole channel', rank: 1 },
+  { name: 'lock', usage: '/lock', desc: 'Lock this channel', rank: 1 },
+  { name: 'lockdown', usage: '/lockdown', desc: 'Lock down this channel', rank: 1 },
+  { name: 'unlock', usage: '/unlock', desc: 'Unlock this channel', rank: 1 },
+  { name: 'ban', usage: '/ban @user [reason]', desc: 'Ban a member', rank: 2 },
+  { name: 'unban', usage: '/unban @user', desc: 'Lift a ban', rank: 2 },
+  { name: 'role', usage: '/role @user <member|mod|admin>', desc: "Change a member's role", rank: 2 },
+  { name: 'announce', usage: '/announce <text>', desc: 'Announce to the channel', rank: 2 },
+]
+
 const order = (index: number) => ({ '--order': index }) as CSSProperties
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const dayKey = (at: number) => new Date(at).toDateString()
@@ -479,6 +504,8 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionUsers, setMentionUsers] = useState<ChatUser[]>([])
   const [mentionIndex, setMentionIndex] = useState(0)
+  const [commandQuery, setCommandQuery] = useState<string | null>(null)
+  const [commandIndex, setCommandIndex] = useState(0)
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [card, setCard] = useState<Card | null>(null)
   const [picker, setPicker] = useState<Popover | null>(null)
@@ -520,6 +547,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             .map((group) => ({ key: group, insert: group, label: `@${group}`, user: null })),
           ...mentionUsers.map((user) => ({ key: String(user.id), insert: user.name, label: displayName(user), user })),
         ].slice(0, 8)
+
+  const commandMatches =
+    commandQuery === null
+      ? []
+      : CHAT_COMMANDS.filter((command) => RANK[me.role] >= command.rank && command.name.startsWith(commandQuery)).slice(0, 8)
 
   const loadRooms = async () => {
     try {
@@ -626,8 +658,13 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     )
   }
 
+  const clearRoom = (room: number) => {
+    setThreads((current) => (current[room] ? { ...current, [room]: { messages: [], more: false } } : current))
+  }
+
   const receive = useEffectEvent(addMessage)
   const forget = useEffectEvent(dropMessage)
+  const cleared = useEffectEvent(clearRoom)
   const edited = useEffectEvent(replaceMessage)
   const reacted = useEffectEvent(setReactions)
 
@@ -701,6 +738,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('message', (data) => receive(data.message as ChatMessage))
     on('edit', (data) => edited(data.message as ChatMessage))
     on('delete', (data) => forget(data.room as number, data.id as number | string))
+    on('clear', (data) => cleared(data.room as number))
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
     on('sites', (data) => setSiteRequests(data.pending as number))
@@ -873,6 +911,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setDraft('')
     setReplyTo(null)
     setMentionQuery(null)
+    setCommandQuery(null)
     stickRef.current = true
     try {
       const result = await chatApi.send(activeId, body, localId(reply))
@@ -919,9 +958,24 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     })
   }
 
+  const pickCommand = (command: SlashCommand) => {
+    const needsArg = /[<@[]/.test(command.usage.slice(command.name.length + 1))
+    const next = `/${command.name}${needsArg ? ' ' : ''}`
+    setDraft(next)
+    setCommandQuery(null)
+    window.requestAnimationFrame(() => {
+      const input = inputRef.current
+      input?.focus()
+      input?.setSelectionRange(next.length, next.length)
+    })
+  }
+
   const onInput = (value: string, caret: number) => {
     setDraft(value)
-    const match = MENTION_DRAFT.exec(value.slice(0, caret))
+    const command = /^\/(\w{0,20})$/.exec(value)
+    setCommandQuery(command ? command[1].toLowerCase() : null)
+    setCommandIndex(0)
+    const match = command ? null : MENTION_DRAFT.exec(value.slice(0, caret))
     setMentionQuery(match ? match[1] : null)
     setMentionIndex(0)
     if (activeId !== null && value && Date.now() - typingSentRef.current > 2500) {
@@ -931,6 +985,23 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (commandMatches.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setCommandIndex((index) => (index + step + commandMatches.length) % commandMatches.length)
+        return
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault()
+        pickCommand(commandMatches[Math.min(commandIndex, commandMatches.length - 1)])
+        return
+      }
+      if (event.key === 'Escape') {
+        setCommandQuery(null)
+        return
+      }
+    }
     if (suggestions.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -1232,6 +1303,26 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             )}
           </p>
 
+          {commandMatches.length > 0 && (
+            <div className="chat-commands" role="listbox" aria-label="commands">
+              <div className="chat-commands_title">Commands</div>
+              {commandMatches.map((command, index) => (
+                <button
+                  key={command.name}
+                  type="button"
+                  role="option"
+                  aria-selected={index === commandIndex}
+                  className={`chat-commands_item ${index === commandIndex ? 'chat-commands_item--active' : ''}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickCommand(command)}
+                >
+                  <span className="chat-commands_usage">{command.usage}</span>
+                  <span className="chat-commands_desc">{command.desc}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {suggestions.length > 0 && (
             <div className="chat-suggest" role="listbox" aria-label="mention someone">
               {suggestions.map((suggestion, index) => (
@@ -1277,7 +1368,10 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
               maxLength={MAX_BODY}
               onChange={(event) => onInput(event.target.value, event.target.selectionStart)}
               onKeyDown={onKeyDown}
-              onBlur={() => setMentionQuery(null)}
+              onBlur={() => {
+                setMentionQuery(null)
+                setCommandQuery(null)
+              }}
               placeholder={
                 blockedText ||
                 (active ? `message ${active.kind === 'room' ? '#' : ''}${roomName(active)}` : 'message')

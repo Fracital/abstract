@@ -67,6 +67,16 @@ const NAME = /^[a-z0-9_.-]{3,20}$/i
 const COLOR = /^#[0-9a-f]{6}$/i
 const EVERYONE = /(^|\s)@(everyone|here)\b/i
 const COOKIE = 'abstract_chat'
+
+const BLOCKED_DOMAINS = [
+  'doxbin.com', 'doxbin.org', 'pornhub.com', 'xvideos.com', 'xnxx.com', 'xhamster.com', 'redtube.com',
+  'youporn.com', 'spankbang.com', 'rule34.xxx', 'e621.net', 'nhentai.net', 'onlyfans.com',
+  'grabify.link', 'iplogger.org', 'iplogger.com', 'ipgrabber.ru', 'blasze.tk', 'yip.su',
+]
+const hasBlockedLink = (text: string) => {
+  const hosts = text.toLowerCase().match(/[a-z0-9.-]+\.[a-z]{2,}/g) ?? []
+  return hosts.some((host) => BLOCKED_DOMAINS.some((bad) => host === bad || host.endsWith(`.${bad}`)))
+}
 const SESSION_MS = 30 * 86_400_000
 const PAGE = 50
 const MAX_BODY = 2000
@@ -555,6 +565,10 @@ export function createChat(
     recentMessages: db.prepare('SELECT id, user_id FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?'),
     userByName: db.prepare('SELECT id, name, role, banned, muted_until FROM users WHERE name = ? COLLATE NOCASE'),
     setRoomLocked: db.prepare('UPDATE rooms SET locked = ? WHERE id = ?'),
+    clearRoomReactions: db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ?)'),
+    clearRoomMessages: db.prepare('DELETE FROM messages WHERE room_id = ?'),
+    memberCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE banned = 0'),
+    staffCount: db.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('owner', 'admin', 'mod')"),
     reactions: db.prepare(`
       SELECT message_id, emoji, user_id FROM reactions
       WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created
@@ -711,7 +725,7 @@ export function createChat(
 
   const publish = (
     room: { id: number; kind: string },
-    event: 'message' | 'edit' | 'delete' | 'react',
+    event: 'message' | 'edit' | 'delete' | 'react' | 'clear',
     local: unknown,
     remote: (channel: string) => unknown,
   ) => {
@@ -874,6 +888,7 @@ export function createChat(
 
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
     checkWords(author, text)
+    if (hasBlockedLink(text)) throw new ChatError(400, "that link isn't allowed here")
     const target = Number(replyTo)
     const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
     const result = sql.createMessage.run(room.id, author.id, text, Date.now(), reply, everyone ? 1 : 0)
@@ -898,6 +913,12 @@ export function createChat(
     publish(room, 'delete', { room: room.id, id: message.id }, (channel) => ({ channel, id: message.id }))
   }
 
+  const clearChannel = (room: Place) => {
+    sql.clearRoomReactions.run(room.id)
+    sql.clearRoomMessages.run(room.id)
+    publish(room, 'clear', { room: room.id }, (channel) => ({ channel }))
+  }
+
   const parseDuration = (value: string | undefined): number | null => {
     const match = /^(\d+)\s*(s|sec|m|min|h|hr|hour|d|day)?$/i.exec((value ?? '').trim())
     if (!match) return null
@@ -915,10 +936,17 @@ export function createChat(
   }
 
   const COMMAND_HELP = [
-    '/ban @user [reason]', '/unban @user', '/mute @user [10m]', '/unmute @user', '/purge <count>',
-    '/clear <count>', '/warn @user [reason]', '/kick @user', '/role @user <member|mod|admin>', '/lock',
-    '/unlock', '/announce <text>', '/whois @user', '/ping',
+    '/help', '/ping', '/membercount', '/serverinfo', '/whois @user', '/avatar @user', '/roll [max]',
+    '/flip', '/8ball <question>', '/ban @user [reason]', '/unban @user', '/mute @user [10m]',
+    '/unmute @user', '/warn @user [reason]', '/kick @user', '/role @user <member|mod|admin>',
+    '/purge <count|all>', '/lock', '/lockdown', '/unlock', '/announce <text>',
   ].join(', ')
+
+  const EIGHT_BALL = [
+    'it is certain', 'without a doubt', 'yes, definitely', 'most likely', 'signs point to yes',
+    'reply hazy, try again', 'ask again later', 'cannot predict now', "don't count on it",
+    'my reply is no', 'very doubtful', 'outlook not so good',
+  ]
 
   const runCommand = (room: Place & { locked?: boolean }, actor: Account, raw: string): string => {
     const parts = raw.slice(1).trim().split(/\s+/)
@@ -998,8 +1026,12 @@ export function createChat(
       case 'purge':
       case 'clear': {
         needRank(RANK.mod, 'only mods can purge')
+        if ((rest[0] ?? '').toLowerCase() === 'all') {
+          clearChannel(room)
+          return '🧹 purged the whole channel'
+        }
         const count = Math.min(100, Math.max(0, Math.floor(Number(rest[0]) || 0)))
-        if (!count) throw new ChatError(400, 'how many? e.g. /purge 10')
+        if (!count) throw new ChatError(400, 'how many? e.g. /purge 10 (or /purge all)')
         const rows = sql.recentMessages.all(room.id, count) as { id: number }[]
         let removed = 0
         for (const row of rows) {
@@ -1011,7 +1043,13 @@ export function createChat(
         }
         return `🧹 purged ${removed} message${removed === 1 ? '' : 's'}`
       }
-      case 'lock': {
+      case 'nuke': {
+        needRank(RANK.mod, 'only mods can nuke a channel')
+        clearChannel(room)
+        return '💥 nuked the channel'
+      }
+      case 'lock':
+      case 'lockdown': {
         needRank(RANK.mod, 'only mods can lock channels')
         sql.setRoomLocked.run(1, room.id)
         return '🔒 locked this channel'
@@ -1030,9 +1068,37 @@ export function createChat(
       }
       case 'whois':
       case 'userinfo': {
-        const found = findUserArg(rest[0])
-        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        const found = findUserArg(rest[0]) ?? { id: actor.id, name: actor.name, role: actor.role }
         return `@${found.name} — ${found.role}`
+      }
+      case 'membercount':
+      case 'members': {
+        const total = Number((sql.memberCount.get() as { n: number }).n)
+        const staff = Number((sql.staffCount.get() as { n: number }).n)
+        return `👥 ${total} member${total === 1 ? '' : 's'} · ${online().length} online · ${staff} staff`
+      }
+      case 'serverinfo':
+      case 'server': {
+        const total = Number((sql.memberCount.get() as { n: number }).n)
+        return `abstract chat · ${total} members · ${online().length} online`
+      }
+      case 'avatar':
+      case 'pfp': {
+        const found = findUserArg(rest[0]) ?? { id: actor.id, name: actor.name, role: actor.role }
+        return `@${found.name}'s avatar: /api/chat/avatars/${found.id}`
+      }
+      case 'roll':
+      case 'dice': {
+        const max = Math.min(1000000, Math.max(1, Math.floor(Number(rest[0]) || 6)))
+        return `🎲 you rolled ${Math.floor(Math.random() * max) + 1} (1-${max})`
+      }
+      case 'flip':
+      case 'coin':
+        return `🪙 ${Math.random() < 0.5 ? 'heads' : 'tails'}`
+      case '8ball':
+      case '8-ball': {
+        if (!reason(0)) throw new ChatError(400, 'ask a question — /8ball will it rain?')
+        return `🎱 ${EIGHT_BALL[Math.floor(Math.random() * EIGHT_BALL.length)]}`
       }
       default:
         throw new ChatError(400, `unknown command /${name} — try /help`)
