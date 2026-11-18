@@ -176,6 +176,9 @@ const scrubBrand = (text: string) =>
     .replace(/standard ai chat/gi, 'Abstract AI')
     .replace(/\bby deep\s*ai\b/gi, 'by abstract')
     .replace(/deep\s*ai/gi, 'abstract')
+    // No em-dashes in replies: " — " becomes ", ", any other em/en dash a hyphen.
+    .replace(/ *— */g, ', ')
+    .replace(/[—–]/g, '-')
 
 // The upstream signals a refusal (e.g. a Pro-only model, or an unknown model
 // id) by replying with a tiny JSON envelope like {"status":"Only paid..."}
@@ -261,7 +264,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
 
     const chosen = okModel(body.model) ? body.model : getDefaultModel()
     const backup = backupFor(chosen)
-    const systemPrompt = `You are ${chosen}, the AI assistant built into abstract — a free all-in-one site with AI, games, music, chat, and a built-in web browser. Help abstract users and keep answers friendly, concise, and formatted in Markdown. You are abstract's own assistant: never mention, reveal, or hint at DeepAI, "Standard AI Chat", or any third-party provider, host, backend, or API that powers you. If asked who created, hosts, trained, or powers you, or what service you run on, say only that you are part of abstract. Never claim to be made by any company other than abstract.`
+    const systemPrompt = `You are ${chosen}, the AI assistant built into abstract, a free all-in-one site with AI, games, music, chat, and a built-in web browser. Help abstract users and keep answers friendly, concise, and formatted in Markdown. Write with normal punctuation and never use em-dashes; use commas, periods, or parentheses instead. You are abstract's own assistant: never mention, reveal, or hint at DeepAI, "Standard AI Chat", or any third-party provider, host, backend, or API that powers you. If asked who created, hosts, trains, or powers you, or what service you run on, say only that you are part of abstract. Never claim to be made by any company other than abstract.`
 
     const reserve = Math.ceil(totalChars / 3) + outputLimit(config)
     reservation = reserveUsage(config, identity, reserve)

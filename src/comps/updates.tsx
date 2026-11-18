@@ -6,7 +6,7 @@ const VERSION = '2026-11-18'
 const STORAGE_KEY = 'abstract:updates-seen'
 
 const UPDATES: { title: string; body: string }[] = [
-  { title: 'AI — no account needed', body: 'Jump straight into the AI assistant. No sign-up, no login — just ask.' },
+  { title: 'AI with no account needed', body: 'Jump straight into the AI assistant. No sign-up, no login, just ask.' },
   { title: 'More models to choose from', body: 'Switch between several AI models right from the chat.' },
   { title: 'Bigger daily limits', body: 'A generous daily token allowance that resets every day.' },
   { title: 'Bring your own domain', body: 'Point your own domain at Abstract and serve it as your own.' },
