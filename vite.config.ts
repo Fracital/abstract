@@ -5,6 +5,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiAdmin } from './server/ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
 import { createChat } from './server/chat.ts'
+import { handleGameProxy } from './server/games.ts'
 import { handleOperations } from './server/operations.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
@@ -12,7 +13,9 @@ import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
-    if (request.url?.split('?')[0] === '/api/mullvad/locations') void handleMullvadLocations(request, response)
+    const path = request.url?.split('?')[0] ?? ''
+    if (path === '/api/mullvad/locations') void handleMullvadLocations(request, response)
+    else if (path.startsWith('/api/gm/')) void handleGameProxy(request, response)
     else next()
   }
   return {

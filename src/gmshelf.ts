@@ -3,6 +3,10 @@ import { COVER_FILES } from './gmshelf-covers'
 const RAW = 'https://raw.githubusercontent.com/gmshelf/'
 const ASSETS = 'https://rawcdn.githack.com/gmshelf/'
 
+// Route game files through the same-origin proxy so the client never hits the
+// (often blocked) game CDNs directly, and relative asset URLs still resolve.
+const prox = (url: string) => '/api/gm/' + url.replace(/^https?:\/\//, '')
+
 export const COLLECTIONS = {
   seraph: { name: 'Seraph' },
   truffled: { name: 'Truffled' },
@@ -34,7 +38,7 @@ const slugOf = (path: string) => {
 }
 
 async function loadCollection(collection: Collection): Promise<Game[]> {
-  const response = await fetch(`${RAW}${collection}/main/${collection}.json`)
+  const response = await fetch(prox(`${RAW}${collection}/main/${collection}.json`))
   if (!response.ok) throw new Error(`${COLLECTIONS[collection].name}: HTTP ${response.status}`)
   const data: unknown = await response.json()
   const entries: Entry[] = Array.isArray(data) ? data : ((data as { games?: Entry[] }).games ?? [])
@@ -49,7 +53,8 @@ async function loadCollection(collection: Collection): Promise<Game[]> {
     const img = typeof entry.img === 'string' && !entry.img.includes('placeholder') ? entry.img : null
     const listed = covers.get(slugOf(entry.url))
     const coverPath = img ? `${collection}/main${img}` : listed ? `${collection}/main/covers/${listed}` : null
-    const cover = coverPath ? within(RAW, coverPath) : null
+    const coverUrl = coverPath ? within(RAW, coverPath) : null
+    const cover = coverUrl ? prox(coverUrl) : null
     return [{ id: `${collection}:${entry.url}`, name: entry.name.trim(), collection, file, cover }]
   })
 }
@@ -154,16 +159,17 @@ function linkOtherRepos(html: string, game: Game) {
   return html.replace(/(\s(?:src|href)\s*=\s*["'])(\.\.\/[^"']*)/gi, (match, attribute: string, link: string) => {
     const [repo, ...rest] = new URL(link, dir).pathname.slice(1).split('/')
     if (repo === game.collection || !(repo in COLLECTIONS)) return match
-    return `${attribute}${ASSETS}${repo}/main/${rest.join('/')}`
+    return `${attribute}${prox(`${ASSETS}${repo}/main/${rest.join('/')}`)}`
   })
 }
 
 export async function prepareGame(game: Game) {
-  const response = await fetch(`${RAW}${game.file}`)
+  const response = await fetch(prox(`${RAW}${game.file}`))
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   const html = linkOtherRepos(await response.text(), game)
-  const base = within(ASSETS, game.file.slice(0, game.file.lastIndexOf('/') + 1))
-  if (!base) throw new Error('bad game path')
+  const assets = within(ASSETS, game.file.slice(0, game.file.lastIndexOf('/') + 1))
+  if (!assets) throw new Error('bad game path')
+  const base = prox(assets)
   const saved = JSON.stringify(loadSave(game)).replace(/</g, '\\u003c')
   const head = `<base href="${base}"><script>${STORAGE_SHIM}(${saved})</script>`
   const tag = /<head[^>]*>/i.exec(html) ?? /<html[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html)

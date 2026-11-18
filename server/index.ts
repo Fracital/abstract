@@ -4,6 +4,7 @@ import { extname, resolve, sep } from 'node:path'
 import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { createChat } from './chat.ts'
+import { handleGameProxy } from './games.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
@@ -93,6 +94,7 @@ createServer((request, response) => {
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
+  if (pathname.startsWith('/api/gm/')) return void handleGameProxy(request, response)
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
   // Public static/SPA assets: allow cross-origin reads so the external SVG
