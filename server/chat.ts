@@ -221,6 +221,13 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_logins_device ON logins(device);
   CREATE INDEX IF NOT EXISTS idx_logins_user ON logins(user_id);
+  CREATE TABLE IF NOT EXISTS friends (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created INTEGER NOT NULL,
+    PRIMARY KEY (user_id, friend_id)
+  );
 `
 
 const COLUMNS = {
@@ -568,6 +575,19 @@ export function createChat(
     logLogin: db.prepare('INSERT INTO logins (user_id, ip, device, country, agent, at) VALUES (?, ?, ?, ?, ?, ?)'),
     deviceAccounts: db.prepare('SELECT DISTINCT u.id AS id, u.banned AS banned FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ?'),
     userLogins: db.prepare('SELECT ip, device, country, agent, MAX(at) AS at, COUNT(*) AS count FROM logins WHERE user_id = ? GROUP BY ip, device ORDER BY at DESC LIMIT 25'),
+    addFriend: db.prepare("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created) VALUES (?, ?, 'pending', ?)"),
+    acceptFriend: db.prepare("UPDATE friends SET status = 'accepted' WHERE user_id = ? AND friend_id = ? AND status = 'pending'"),
+    removeFriend: db.prepare('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)'),
+    friendPair: db.prepare('SELECT user_id, friend_id, status FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)'),
+    friendsOf: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = CASE WHEN f.user_id = $me THEN f.friend_id ELSE f.user_id END ${AVATAR} WHERE (f.user_id = $me OR f.friend_id = $me) AND f.status = 'accepted' AND u.banned = 0 ORDER BY u.name COLLATE NOCASE`,
+    ),
+    incomingFriends: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = f.user_id ${AVATAR} WHERE f.friend_id = ? AND f.status = 'pending' AND u.banned = 0`,
+    ),
+    outgoingFriends: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = f.friend_id ${AVATAR} WHERE f.user_id = ? AND f.status = 'pending' AND u.banned = 0`,
+    ),
     profile: db.prepare(`
       SELECT ${USER}, u.bio, u.banner, u.created, u.muted_until, u.banned, u.recovery IS NOT NULL AS has_recovery
       FROM users u ${AVATAR} WHERE u.id = ?
@@ -2183,6 +2203,45 @@ export function createChat(
       const detail = typeof body.detail === 'string' ? cleanText(body.detail, 80, false) : ''
       setPresence(user.id, act || 'online', detail)
       return { ok: true }
+    }
+
+    if (path[0] === 'friends') {
+      if (method === 'GET' && path.length === 1) {
+        return {
+          friends: sql.friendsOf.all({ $me: user.id }).map(toUser),
+          incoming: sql.incomingFriends.all(user.id).map(toUser),
+          outgoing: sql.outgoingFriends.all(user.id).map(toUser),
+        }
+      }
+      if (method === 'POST' && path.length === 1) {
+        limit(`friend:${user.id}`, 30, 60_000)
+        const body = await readJson(request)
+        const name = typeof body.name === 'string' ? body.name.trim() : ''
+        const target = sql.userByName.get(name) as { id: number } | undefined
+        if (!target) throw new ChatError(404, 'no one goes by that name')
+        const targetId = Number(target.id)
+        if (targetId === user.id) throw new ChatError(400, "you can't add yourself")
+        const pair = sql.friendPair.get(user.id, targetId, targetId, user.id) as { status: string; user_id: number } | undefined
+        if (pair?.status === 'accepted') throw new ChatError(409, "you're already friends")
+        if (pair?.status === 'pending') {
+          if (Number(pair.user_id) === targetId) {
+            sql.acceptFriend.run(targetId, user.id)
+            return { ok: true, accepted: true }
+          }
+          throw new ChatError(409, 'you already sent them a request')
+        }
+        sql.addFriend.run(user.id, targetId, Date.now())
+        return { ok: true }
+      }
+      if (method === 'POST' && path[1] && path[2] === 'accept') {
+        const result = sql.acceptFriend.run(Number(path[1]), user.id)
+        if (!result.changes) throw new ChatError(404, 'no pending request from them')
+        return { ok: true }
+      }
+      if (method === 'DELETE' && path[1] && path.length === 2) {
+        sql.removeFriend.run(user.id, Number(path[1]), Number(path[1]), user.id)
+        return { ok: true }
+      }
     }
 
     if (method === 'GET' && path[0] === 'users') {

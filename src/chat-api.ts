@@ -199,6 +199,10 @@ export const chatApi = {
   send: (room: number, body: string, reply?: number, visible?: 'me' | 'everyone') =>
     call<{ message?: ChatMessage; command?: string; ok?: boolean }>(`rooms/${room}/messages`, { body, reply, visible }),
   members: () => call<{ members: ChatUser[] }>('members'),
+  friends: () => call<{ friends: ChatUser[]; incoming: ChatUser[]; outgoing: ChatUser[] }>('friends'),
+  addFriend: (name: string) => call<{ ok: boolean; accepted?: boolean }>('friends', { name }),
+  acceptFriend: (id: number) => call<{ ok: boolean }>(`friends/${id}/accept`, {}),
+  removeFriend: (id: number) => call<{ ok: boolean }>(`friends/${id}`, undefined, 'DELETE'),
   presence: (activity: string, detail = '') => call<{ ok: boolean }>('presence', { activity, detail }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
   react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),

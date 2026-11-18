@@ -1702,3 +1702,169 @@
 .chat-main_delete {
   margin-left: auto;
 }
+
+.chat-side_friends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e9eaec;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chat-side_friends:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.chat-side_friends-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e24d4d;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.friends {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.friends_backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+.friends_card {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: 86vh;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  background: #0e0e12;
+  padding: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+.friends_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.friends_title {
+  margin: 0;
+  font-size: 18px;
+  color: #fff;
+}
+.friends_x {
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 15px;
+  cursor: pointer;
+}
+.friends_x:hover {
+  color: #fff;
+}
+.friends_add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.friends_input {
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.friends_addbtn {
+  border: none;
+  border-radius: 10px;
+  background: var(--accent, #7c5cff);
+  color: var(--accent-contrast, #fff);
+  padding: 0 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.friends_addbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.friends_section {
+  margin-bottom: 14px;
+}
+.friends_label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8d9297;
+  margin-bottom: 6px;
+}
+.friends_row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+}
+.friends_text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.friends_name {
+  font-size: 14px;
+  font-weight: 500;
+  color: #e9eaec;
+}
+.friends_msg,
+.friends_accept {
+  margin-left: auto;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent, #7c5cff);
+  color: var(--accent-contrast, #fff);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.friends_decline {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: transparent;
+  color: #c9cdd2;
+  padding: 5px 11px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.friends_accept + .friends_decline {
+  margin-left: 0;
+}
+.friends_pending {
+  margin-left: auto;
+  font-size: 12px;
+  color: #8d9297;
+}
+.friends_empty {
+  font-size: 13px;
+  color: #8d9297;
+  margin: 4px 0;
+}

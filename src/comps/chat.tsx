@@ -520,6 +520,13 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [online, setOnline] = useState<number[]>([])
   const [members, setMembers] = useState<ChatUser[]>([])
   const [activities, setActivities] = useState<Record<number, { activity: string; detail: string }>>({})
+  const [friendsOpen, setFriendsOpen] = useState(false)
+  const [friendName, setFriendName] = useState('')
+  const [friendData, setFriendData] = useState<{ friends: ChatUser[]; incoming: ChatUser[]; outgoing: ChatUser[] }>({
+    friends: [],
+    incoming: [],
+    outgoing: [],
+  })
   const [typing, setTyping] = useState<Typing>({})
   const [pings, setPings] = useState<Record<number, number>>({})
   const [connected, setConnected] = useState(true)
@@ -890,6 +897,38 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     }
   }
 
+  const loadFriends = () => chatApi.friends().then(setFriendData).catch(() => {})
+  useEffect(() => {
+    void loadFriends()
+  }, [])
+  const addFriend = async () => {
+    const name = friendName.trim()
+    if (!name) return
+    try {
+      await chatApi.addFriend(name)
+      setFriendName('')
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+  const acceptFriend = async (id: number) => {
+    try {
+      await chatApi.acceptFriend(id)
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+  const removeFriend = async (id: number) => {
+    try {
+      await chatApi.removeFriend(id)
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
   const showCard = (user: ChatUser, event: MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     setPicker(null)
@@ -1221,6 +1260,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           )}
         </div>
 
+        <button
+          type="button"
+          className="chat-side_friends"
+          onClick={() => {
+            setFriendsOpen(true)
+            void loadFriends()
+          }}
+        >
+          <span>Friends</span>
+          {friendData.incoming.length > 0 && <span className="chat-side_friends-badge">{friendData.incoming.length}</span>}
+        </button>
         <nav className="chat-side_list">
           {categories.map((category) => {
             const closed = collapsed.includes(category.name)
@@ -1552,6 +1602,106 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             })}
           </div>
         </aside>
+      )}
+
+      {friendsOpen && (
+        <div className="friends" role="dialog" aria-modal="true" aria-label="friends">
+          <div className="friends_backdrop" onClick={() => setFriendsOpen(false)} />
+          <div className="friends_card">
+            <header className="friends_head">
+              <h2 className="friends_title">Friends</h2>
+              <button type="button" className="friends_x" onClick={() => setFriendsOpen(false)} aria-label="close">
+                ✕
+              </button>
+            </header>
+            <form
+              className="friends_add"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void addFriend()
+              }}
+            >
+              <input
+                className="friends_input"
+                value={friendName}
+                onChange={(event) => setFriendName(event.target.value)}
+                placeholder="add a friend by username"
+                aria-label="add a friend"
+              />
+              <button type="submit" className="friends_addbtn" disabled={!friendName.trim()}>
+                Add
+              </button>
+            </form>
+            {friendData.incoming.length > 0 && (
+              <section className="friends_section">
+                <div className="friends_label">Requests — {friendData.incoming.length}</div>
+                {friendData.incoming.map((person) => (
+                  <div className="friends_row" key={person.id}>
+                    <Avatar user={person} size="sm" />
+                    <span className="friends_name">{displayName(person)}</span>
+                    <button type="button" className="friends_accept" onClick={() => void acceptFriend(person.id)}>
+                      Accept
+                    </button>
+                    <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                      Decline
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+            <section className="friends_section">
+              <div className="friends_label">Your friends — {friendData.friends.length}</div>
+              {friendData.friends.length === 0 ? (
+                <p className="friends_empty">no friends yet — add someone above</p>
+              ) : (
+                friendData.friends.map((person) => {
+                  const isOnline = online.includes(person.id)
+                  const status = isOnline ? activityText(activities[person.id]) : ''
+                  return (
+                    <div className="friends_row" key={person.id}>
+                      <span className="chat-members_avatar">
+                        <Avatar user={person} size="sm" />
+                        <span className={`chat-members_dot ${isOnline ? 'chat-members_dot--online' : ''}`} />
+                      </span>
+                      <span className="friends_text">
+                        <span className="friends_name">{displayName(person)}</span>
+                        {status && <span className="chat-members_activity">{status}</span>}
+                      </span>
+                      <button
+                        type="button"
+                        className="friends_msg"
+                        onClick={() => {
+                          setFriendsOpen(false)
+                          void openDm(person.name)
+                        }}
+                      >
+                        Message
+                      </button>
+                      <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  )
+                })
+              )}
+            </section>
+            {friendData.outgoing.length > 0 && (
+              <section className="friends_section">
+                <div className="friends_label">Pending — {friendData.outgoing.length}</div>
+                {friendData.outgoing.map((person) => (
+                  <div className="friends_row" key={person.id}>
+                    <Avatar user={person} size="sm" />
+                    <span className="friends_name">{displayName(person)}</span>
+                    <span className="friends_pending">sent</span>
+                    <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                      Cancel
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        </div>
       )}
 
       {picker && (
