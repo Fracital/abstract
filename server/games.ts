@@ -33,8 +33,6 @@ export async function handleGameProxy(request: IncomingMessage, response: Server
     response.statusCode = upstream.status
     const type = upstream.headers.get('content-type')
     if (type) response.setHeader('content-type', type)
-    const length = upstream.headers.get('content-length')
-    if (length) response.setHeader('content-length', length)
     response.setHeader('cache-control', 'public, max-age=3600')
     response.setHeader('access-control-allow-origin', '*')
     if (!upstream.body) return response.end()
