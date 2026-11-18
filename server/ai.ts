@@ -40,8 +40,6 @@ const RATE_LIMITS = { minute: { max: 15, ms: 60_000 }, day: { max: 400, ms: 86_4
 const hits = new Map<string, number[]>()
 const inFlight = new Map<string, number>()
 
-// All listed models are on DeepAI's free (keyless "tryit-") tier, so every
-// enabled model is available.
 const availableModels = () => MODELS.filter((item) => isModelEnabled(item.id)).map((item) => item.id)
 const okModel = (model: unknown): model is string =>
   typeof model === 'string' && isModelEnabled(model) && MODELS.some((item) => item.id === model)
@@ -160,15 +158,9 @@ type ChatMessage = { role: 'user' | 'assistant' | 'system'; content: string | Co
 const textLength = (content: string | ContentPart[]) =>
   typeof content === 'string' ? content.length : content.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : 0), 0)
 
-// The upstream chat endpoint takes plain-text turns, so flatten any rich
-// content down to its text parts (images are dropped — chat is text-only).
 const plainText = (content: string | ContentPart[]) =>
   typeof content === 'string' ? content : content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
 
-// Safety net: never let the upstream provider's brand leak into a reply, even
-// if a model ignores the system prompt. Applied on the server before the client
-// sees anything. BRAND_HOLDBACK is >= the longest phrase rewritten, so a match
-// split across stream chunks is still caught before any of it is emitted.
 const BRAND_HOLDBACK = 28
 const scrubBrand = (text: string) =>
   text
@@ -176,14 +168,9 @@ const scrubBrand = (text: string) =>
     .replace(/standard ai chat/gi, 'Abstract AI')
     .replace(/\bby deep\s*ai\b/gi, 'by abstract')
     .replace(/deep\s*ai/gi, 'abstract')
-    // No em-dashes in replies: " — " becomes ", ", any other em/en dash a hyphen.
     .replace(/ *— */g, ', ')
     .replace(/[—–]/g, '-')
 
-// The upstream signals a refusal (e.g. a Pro-only model, or an unknown model
-// id) by replying with a tiny JSON envelope like {"status":"Only paid..."}
-// instead of streamed text. Detect that from the first chunk so we can fall
-// back to a free model rather than streaming the error to the user.
 const envelopeError = (head: string): string | null => {
   const text = head.trimStart()
   if (!/^\{\s*"(status|error|message|detail)"\s*:/.test(text)) return null
@@ -224,8 +211,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     response.end(JSON.stringify(body))
   }
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
-  // No account required: signed-in users are tracked by id, anonymous users by
-  // client IP, so the daily token budget and limits still apply to everyone.
   const userId = config.getUserId?.(request) ?? null
   const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
   const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
@@ -275,10 +260,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     }
 
     const stream = body.stream === true
-    // DeepAI's chat endpoint replies as a raw UTF-8 text stream (not SSE/JSON).
-    // The `system` role isn't reliably honored, so fold the persona into the
-    // first user turn. A configured api key unlocks the Pro models; otherwise
-    // the public "tryit-" token serves the free tier.
     const history = messages
       .filter((message) => message.role !== 'system')
       .slice(-20)
@@ -286,8 +267,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     if (history[0]?.role === 'user') history[0] = { role: 'user', content: `${systemPrompt}\n\n${history[0].content}` }
     else history.unshift({ role: 'user', content: systemPrompt })
     const apiKey = config.apiKey || 'tryit-'
-    // Every DeepAI request is tunneled out through the Mullvad SOCKS5 proxy so
-    // the upstream never sees the server's real IP.
     const ask = (model: string) =>
       mullvadFetch(`${PROVIDERS[0].base}/hacking_is_a_serious_crime`, {
         method: 'POST',
@@ -325,8 +304,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
           failure = { status: upstream.status || 502, text: JSON.stringify({ error: detail || 'ai provider request failed' }) }
           continue
         }
-        // Peek the first chunk: a Pro-only / unknown model answers with a JSON
-        // error envelope rather than streamed text — fall back to a free model.
         const iterator = upstream.body[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>
         const first = await iterator.next()
         const head = first.done ? '' : decoder.decode(first.value, { stream: true })
@@ -356,7 +333,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     const { model, iterator, head } = answered
     response.setHeader('x-ai-model', model)
     let output = ''
-    // Yield the already-read first chunk, then drain the rest of the stream.
     async function* rest() {
       if (head) yield head
       for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
@@ -373,9 +349,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
       response.setHeader('cache-control', 'no-cache')
       response.setHeader('x-accel-buffering', 'no')
       response.flushHeaders()
-      // Scrub the whole buffer each tick and only emit the stable prefix,
-      // holding back the final chars so a brand phrase still forming at the tail
-      // is collapsed before any of it is sent.
       let emittedLen = 0
       const emit = (final: boolean) => {
         const scrubbed = scrubBrand(output)
@@ -427,7 +400,6 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
 export function handleAiModels(request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   response.setHeader('content-type', 'application/json')
   response.setHeader('cache-control', 'no-store')
-  // No account required — anonymous users get a budget keyed on their IP.
   const userId = config.getUserId?.(request) ?? null
   const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
   const captchaSiteKey = !captchaOff(request) && hcaptchaReady(config) ? config.hcaptchaSiteKey : null
@@ -439,8 +411,6 @@ export function handleAiModels(request: IncomingMessage, response: ServerRespons
     hcaptchaSiteKey: captchaSiteKey,
   }))
 }
-
-// --- Admin controls -------------------------------------------------------
 
 export type AiAdminModel = {
   id: string
@@ -470,9 +440,6 @@ export function aiAdminOverview(config: AiConfig, nameOf: (id: number) => string
   const defaultModel = getDefaultModel()
   const down = new Set(downModels())
   const ledger = readLedger(config)
-  // Ledger keys are `u:<userId>` for signed-in users and `ip:<addr>` for
-  // anonymous ones. Both count toward the totals; the per-user list shows
-  // signed-in accounts (the ones an admin can act on).
   const entries = Object.entries(ledger.users).filter(
     ([, entry]) => entry?.day === day && Number.isSafeInteger(entry.spent) && entry.spent > 0,
   )

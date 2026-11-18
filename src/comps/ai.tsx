@@ -355,8 +355,6 @@ type AiProps = {
   onNavigate: (url: string) => void
 }
 
-// Adsterra 728x90 banner, isolated in its own iframe so the global atOptions
-// doesn't clash across the many banners rendered under each AI response.
 const AD_SRCDOC =
   '<!doctype html><html><head><meta charset="utf-8">' +
   '<style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style></head><body>' +
@@ -552,7 +550,6 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
     setMenuOpen(false)
     inputRef.current?.focus()
   }
-
 
   const openChat = (id: string | null) => {
     stop()
@@ -967,8 +964,6 @@ function Ai({ onNavigate }: AiProps) {
       </main>
     )
   }
-  // No account required: guests use the AI directly (local history keyed to a
-  // guest id); signed-in users keep their own history and budget.
   if (!session) return <AiChat key="guest" onNavigate={onNavigate} accountId={0} />
   return <AiChat key={session.profile.id} onNavigate={onNavigate} accountId={session.profile.id} />
 }

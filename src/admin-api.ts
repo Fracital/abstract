@@ -1,5 +1,3 @@
-// Client for the AI admin API (/api/admin/ai/*). Every write returns the
-// refreshed overview so the dashboard stays in sync with one round trip.
 
 export type AiAdminModel = {
   id: string

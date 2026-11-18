@@ -3,8 +3,6 @@ import { COVER_FILES } from './gmshelf-covers'
 const RAW = 'https://raw.githubusercontent.com/gmshelf/'
 const ASSETS = 'https://rawcdn.githack.com/gmshelf/'
 
-// Route game files through the same-origin proxy so the client never hits the
-// (often blocked) game CDNs directly, and relative asset URLs still resolve.
 const prox = (url: string) => '/api/gm/' + url.replace(/^https?:\/\//, '')
 
 export const COLLECTIONS = {

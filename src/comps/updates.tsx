@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import './updates.css'
 
-// Bump VERSION whenever the list changes to re-show the popup once per visitor.
 const VERSION = '2026-11-18'
 const STORAGE_KEY = 'abstract:updates-seen'
 

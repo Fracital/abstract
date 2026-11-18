@@ -97,9 +97,6 @@ createServer((request, response) => {
   if (pathname.startsWith('/api/gm/')) return void handleGameProxy(request, response)
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
-  // Public static/SPA assets: allow cross-origin reads so the external SVG
-  // loader (svg/index.svg) can probe this origin. API routes returned above, so
-  // this never exposes the API.
   response.setHeader('Access-Control-Allow-Origin', '*')
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')

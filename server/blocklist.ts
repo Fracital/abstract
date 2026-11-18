@@ -73,10 +73,6 @@ const normalize = (text: string) =>
 
 const joinSpacedLetters = (text: string) => text.replace(/(?<![a-z])([a-z])[^a-z]{1,2}(?=[a-z](?![a-z]))/g, '$1')
 
-// Benign or mild words that appear in the vendored list but are common in
-// ordinary conversation — excluded so the filter targets genuinely offensive
-// language. The hateful slurs some of these overlap with stay covered by the
-// curated ANYWHERE / WHOLE_WORD lists above.
 const ALLOW = new Set(
   [
     'sex', 'sexy', 'sexed', 'sexes', 'sexual', 'sexuals', 'sexo', 'sexier', 'sexist',
@@ -96,9 +92,6 @@ const ALLOW = new Set(
   ].map((word) => normalize(word)),
 )
 
-// General profanity list (censor-text/profanity-list, list/en.txt), matched
-// whole-word. Tokens under 4 chars and the ALLOW words above are dropped to
-// limit false positives.
 const PROFANITY = new Set(
   readFileSync(resolve(import.meta.dirname, 'profanity-en.txt'), 'utf8')
     .split('\n')

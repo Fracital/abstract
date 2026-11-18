@@ -4,10 +4,6 @@ export const PROVIDERS: { name: Provider; base: string }[] = [{ name: 'deepai', 
 
 export const DEFAULT_MODEL = 'standard'
 
-// Models served by DeepAI's chat selector on the FREE (unlocked) tier — the id
-// is sent as the `model` field. The brand flagships (Claude Opus 5.5, GPT-6
-// Astra, Gemini 4 Argon, etc.) are Pro/"Super Genius" locked and are omitted.
-// `standard` is DeepAI's free house model and is the safe default/backup.
 export const MODELS: { id: string; label: string }[] = [
   { id: 'standard', label: 'Standard' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
@@ -20,7 +16,6 @@ export const MODELS: { id: string; label: string }[] = [
 
 const knownModel = (id: string) => MODELS.some((item) => item.id === id)
 
-// Admin-controlled, in-memory overrides (reset on restart).
 const disabledModels = new Set<string>()
 let activeDefaultModel = DEFAULT_MODEL
 

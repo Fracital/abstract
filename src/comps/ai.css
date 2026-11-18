@@ -1314,7 +1314,6 @@
   font-size: 1.04em;
 }
 
-/* Ad banner shown under completed AI responses */
 .ai-ad {
   display: flex;
   justify-content: center;

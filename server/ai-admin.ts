@@ -8,10 +8,6 @@ import {
   type AiConfig,
 } from './ai.ts'
 
-// Admin API for the AI section of the dashboard. Every route requires an admin
-// account. Reads return the full overview; writes apply the change and return
-// the refreshed overview so the client stays in sync with one round trip.
-
 export type AiAdminConfig = {
   ai: AiConfig
   isAdmin: (request: IncomingMessage) => boolean

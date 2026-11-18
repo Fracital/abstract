@@ -242,11 +242,6 @@ export async function handleMullvadLocations(_request: IncomingMessage, response
   }
 }
 
-// --- Outbound requests through Mullvad --------------------------------------
-
-// Open a raw TCP tunnel to host:port through the Mullvad SOCKS5 proxy (the
-// local pool by default, or a specific city when `loc` is given). Resolves with
-// a connected net.Socket, with the SOCKS handshake already consumed.
 export function connectThroughMullvad(host: string, port: number, loc = ''): Promise<net.Socket> {
   const safe = LOC_RE.test(loc) ? loc : ''
   return socksTarget(safe).then(
@@ -315,9 +310,6 @@ export type MullvadResponse = {
   text: () => Promise<string>
 }
 
-// Minimal HTTPS POST/GET that tunnels through Mullvad SOCKS5. `form` builds a
-// multipart/form-data body. Returns a small fetch-like object; `body` is the
-// response stream (async-iterable) and may be consumed with `for await`.
 export function mullvadFetch(
   url: string,
   init: {

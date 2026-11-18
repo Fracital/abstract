@@ -1,9 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 
-// Same-origin proxy for game files so clients never contact the (often blocked)
-// game CDNs directly. URL form: /api/gm/<host>/<path...> -> https://<host>/<path>.
-// Locked to the gmshelf repos to prevent it being used as an open proxy (SSRF).
 const ALLOWED: { host: string; prefix: string }[] = [
   { host: 'raw.githubusercontent.com', prefix: '/gmshelf/' },
   { host: 'rawcdn.githack.com', prefix: '/gmshelf/' },
