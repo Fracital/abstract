@@ -489,6 +489,10 @@ export function createChat(
       WHERE pr.room_id = ? AND pa.active = 1
     `),
     publicRooms: db.prepare("SELECT slug, name, locked FROM rooms WHERE kind = 'room' ORDER BY position"),
+    createRoom: db.prepare(
+      "INSERT INTO rooms (kind, slug, name, topic, category, position, locked, created) VALUES ('room', ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM rooms), ?, ?)",
+    ),
+    deleteRoom: db.prepare("DELETE FROM rooms WHERE id = ? AND kind = 'room'"),
     roomSlug: db.prepare('SELECT slug FROM rooms WHERE id = ?'),
     links: db.prepare('SELECT id, name, url, token, created, active FROM links ORDER BY created DESC'),
     linkById: db.prepare('SELECT id, name, url, token, created, active FROM links WHERE id = ?'),
@@ -2075,6 +2079,30 @@ export function createChat(
     if (path[0] === 'sites') return manageSites(request, user, path)
 
     if (method === 'GET' && path[0] === 'rooms' && path.length === 1) return { rooms: roomsFor(user) }
+
+    if (method === 'POST' && path[0] === 'rooms' && path.length === 1) {
+      if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can make channels')
+      const body = await readJson(request)
+      const slug = cleanText(body.name, 40, false).toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').slice(0, 32)
+      if (!slug) throw new ChatError(400, 'give the channel a name')
+      if (sql.roomBySlug.get(slug)) throw new ChatError(409, 'a channel with that name already exists')
+      const topic = cleanText(body.topic, 120, false)
+      const category = (cleanText(body.category, 24, false).toLowerCase().replace(/[^a-z0-9 -]/g, '') || 'channels').slice(0, 24)
+      const locked = body.locked === true ? 1 : 0
+      const result = sql.createRoom.run(slug, slug, topic, category, locked)
+      emit('everyone', 'rooms', {})
+      return { id: Number(result.lastInsertRowid), slug }
+    }
+
+    if (method === 'DELETE' && path[0] === 'rooms' && path[1] && path.length === 2) {
+      if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can delete channels')
+      const id = Number(path[1])
+      sql.clearRoomReactions.run(id)
+      sql.clearRoomMessages.run(id)
+      sql.deleteRoom.run(id)
+      emit('everyone', 'rooms', {})
+      return { ok: true }
+    }
 
     if (path[0] === 'users' && path[1]) {
       if (method === 'GET' && path.length === 2) return { profile: profileOf(Number(path[1])).profile }

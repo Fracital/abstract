@@ -785,6 +785,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     on('room', (data) => roomPatched(data.id as number, Boolean(data.locked)))
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
+    on('rooms', () => void loadRooms())
     on('sites', (data) => setSiteRequests(data.pending as number))
     on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
     on('user', (data) => updateUser(data.user as ChatProfile))
@@ -916,6 +917,28 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
       input?.focus()
       input?.setSelectionRange(start + emoji.length, start + emoji.length)
     })
+  }
+
+  const createChannel = async () => {
+    const name = window.prompt('new channel name (letters, numbers and dashes)')?.trim()
+    if (!name) return
+    try {
+      await chatApi.createRoom(name)
+      await loadRooms()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const deleteChannel = async (room: ChatRoom) => {
+    if (!window.confirm(`delete #${room.name}? this removes every message in it.`)) return
+    try {
+      await chatApi.deleteRoom(room.id)
+      if (activeId === room.id) setActiveId(null)
+      await loadRooms()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
   }
 
   const react = async (message: ChatMessage, emoji: string) => {
@@ -1219,6 +1242,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
               </section>
             )
           })}
+          {staff && (
+            <button type="button" className="chat-side_create" onClick={() => void createChannel()}>
+              + new channel
+            </button>
+          )}
           <section className="chat-category">
             <h2 className="chat-category_title">direct messages</h2>
             {dms.length === 0 && <p className="chat-side_empty">search a username above to start one</p>}
@@ -1274,6 +1302,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             </div>
           )}
           {!connected && <span className="chat-main_status">reconnecting…</span>}
+          {staff && active?.kind === 'room' && (
+            <button
+              type="button"
+              className="chat-icon-button chat-main_delete"
+              onClick={() => void deleteChannel(active)}
+              aria-label="delete channel"
+              title="delete channel"
+            >
+              <TrashIcon className="chat-icon-button_icon" />
+            </button>
+          )}
         </header>
 
         <div ref={listRef} className="chat-list" onScroll={onScroll}>

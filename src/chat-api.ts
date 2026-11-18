@@ -170,6 +170,9 @@ export const chatApi = {
   recoveryCode: () => call<{ code: string }>('me/recovery', {}),
   profile: (id: number) => call<{ profile: ChatProfile }>(`users/${id}`),
   rooms: () => call<{ rooms: ChatRoom[] }>('rooms'),
+  createRoom: (name: string, topic = '', locked = false) =>
+    call<{ id: number; slug: string }>('rooms', { name, topic, locked }),
+  deleteRoom: (id: number) => call<{ ok: true }>(`rooms/${id}`, undefined, 'DELETE'),
   messages: (room: number, before?: number) =>
     call<ChatPage>(`rooms/${room}/messages${before ? `?before=${before}` : ''}`),
   linked: (room: number) => call<{ messages: ChatMessage[] }>(`rooms/${room}/linked`),
