@@ -192,6 +192,7 @@ export const chatApi = {
   send: (room: number, body: string, reply?: number, visible?: 'me' | 'everyone') =>
     call<{ message?: ChatMessage; command?: string; ok?: boolean }>(`rooms/${room}/messages`, { body, reply, visible }),
   members: () => call<{ members: ChatUser[] }>('members'),
+  presence: (activity: string, detail = '') => call<{ ok: boolean }>('presence', { activity, detail }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
   react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),
   setRole: (id: number, role: ChatRole) => call<ChatSession>(`users/${id}/role`, { role }),

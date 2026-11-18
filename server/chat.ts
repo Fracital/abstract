@@ -757,12 +757,50 @@ export function createChat(
     partnerStreams.delete(partnerId)
   }
 
-  const online = () => [...streams.keys()]
+  // Rich presence: what each user is doing across the site (games/music/ai/…),
+  // refreshed by a heartbeat from the app. Online = has an SSE stream OR a
+  // recent presence heartbeat (so people count as online even outside chat).
+  const activity = new Map<number, { activity: string; detail: string; at: number }>()
+  const PRESENCE_TTL = 50_000
+  const activeIds = () => {
+    const now = Date.now()
+    return [...activity].filter(([, entry]) => now - entry.at < PRESENCE_TTL).map(([id]) => id)
+  }
+  const online = () => [...new Set([...streams.keys(), ...activeIds()])]
+  const activities = () => {
+    const now = Date.now()
+    return [...activity]
+      .filter(([, entry]) => now - entry.at < PRESENCE_TTL && entry.activity && entry.activity !== 'online')
+      .map(([id, entry]) => ({ id, activity: entry.activity, detail: entry.detail }))
+  }
+  const setPresence = (userId: number, act: string, detail: string) => {
+    const now = Date.now()
+    const prev = activity.get(userId)
+    const wasFresh = prev && now - prev.at < PRESENCE_TTL
+    activity.set(userId, { activity: act, detail, at: now })
+    if (!prev || prev.activity !== act || prev.detail !== detail) {
+      emit('everyone', 'activity', { id: userId, activity: act, detail })
+    }
+    if (!wasFresh && !streams.has(userId)) emit('everyone', 'presence', { online: online() })
+  }
 
   const heartbeat = setInterval(() => {
     for (const set of [...streams.values(), ...partnerStreams.values()]) for (const stream of set) stream.write(': ping\n\n')
   }, 25_000)
   heartbeat.unref()
+
+  const presenceSweep = setInterval(() => {
+    const now = Date.now()
+    let changed = false
+    for (const [id, entry] of activity) {
+      if (now - entry.at >= PRESENCE_TTL) {
+        activity.delete(id)
+        if (!streams.has(id)) changed = true
+      }
+    }
+    if (changed) emit('everyone', 'presence', { online: online() })
+  }, 20_000)
+  presenceSweep.unref()
 
   const hits = new Map<string, number[]>()
   const limit = (key: string, max: number, windowMs: number, message = 'slow down a little') => {
@@ -820,7 +858,7 @@ export function createChat(
     const arrived = set.size === 0
     set.add(response)
     streams.set(user.id, set)
-    write(response, 'ready', { online: online() })
+    write(response, 'ready', { online: online(), activities: activities() })
     if (arrived) emit('everyone', 'presence', { online: online() })
 
     request.on('close', () => {
@@ -2048,6 +2086,14 @@ export function createChat(
 
     if (method === 'GET' && path[0] === 'members') {
       return { members: sql.members.all().map(toUser) }
+    }
+
+    if (method === 'POST' && path[0] === 'presence') {
+      const body = await readJson(request)
+      const act = typeof body.activity === 'string' ? body.activity.toLowerCase().replace(/[^a-z]/g, '').slice(0, 16) : ''
+      const detail = typeof body.detail === 'string' ? cleanText(body.detail, 80, false) : ''
+      setPresence(user.id, act || 'online', detail)
+      return { ok: true }
     }
 
     if (method === 'GET' && path[0] === 'users') {

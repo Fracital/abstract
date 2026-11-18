@@ -1668,3 +1668,17 @@
     display: none;
   }
 }
+
+.chat-members_text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.chat-members_activity {
+  font-size: 11px;
+  color: #8d9297;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

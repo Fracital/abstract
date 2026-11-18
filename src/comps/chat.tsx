@@ -85,6 +85,20 @@ const MEMBER_GROUPS: { role: ChatRole; label: string }[] = [
   { role: 'member', label: 'Members' },
 ]
 
+const ACTIVITY_LABEL: Record<string, string> = {
+  games: 'Playing games',
+  ai: 'Using the AI',
+  chat: 'In chat',
+  browsing: 'Browsing the web',
+}
+const activityText = (entry?: { activity: string; detail: string }) => {
+  if (!entry) return ''
+  if (entry.activity === 'listening' || entry.activity === 'music') {
+    return entry.detail ? `Listening to ${entry.detail}` : 'Listening to music'
+  }
+  return ACTIVITY_LABEL[entry.activity] ?? ''
+}
+
 const order = (index: number) => ({ '--order': index }) as CSSProperties
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const dayKey = (at: number) => new Date(at).toDateString()
@@ -505,6 +519,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [threads, setThreads] = useState<Record<number, ChatPage>>({})
   const [online, setOnline] = useState<number[]>([])
   const [members, setMembers] = useState<ChatUser[]>([])
+  const [activities, setActivities] = useState<Record<number, { activity: string; detail: string }>>({})
   const [typing, setTyping] = useState<Typing>({})
   const [pings, setPings] = useState<Record<number, number>>({})
   const [connected, setConnected] = useState(true)
@@ -752,9 +767,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     source.onerror = () => setConnected(false)
     on('ready', (data) => {
       setOnline(data.online as number[])
+      const list = (data.activities as { id: number; activity: string; detail: string }[]) ?? []
+      setActivities(Object.fromEntries(list.map((entry) => [entry.id, { activity: entry.activity, detail: entry.detail }])))
       void reconnected()
     })
     on('presence', (data) => setOnline(data.online as number[]))
+    on('activity', (data) =>
+      setActivities((current) => ({
+        ...current,
+        [data.id as number]: { activity: data.activity as string, detail: (data.detail as string) ?? '' },
+      })),
+    )
     on('message', (data) => receive(data.message as ChatMessage))
     on('edit', (data) => edited(data.message as ChatMessage))
     on('delete', (data) => forget(data.room as number, data.id as number | string))
@@ -1466,6 +1489,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
                   </div>
                   {list.map((member) => {
                     const isOnline = online.includes(member.id)
+                    const status = isOnline ? activityText(activities[member.id]) : ''
                     return (
                       <button
                         type="button"
@@ -1477,7 +1501,10 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
                           <Avatar user={member} size="sm" />
                           <span className={`chat-members_dot ${isOnline ? 'chat-members_dot--online' : ''}`} />
                         </span>
-                        <span className="chat-members_name">{displayName(member)}</span>
+                        <span className="chat-members_text">
+                          <span className="chat-members_name">{displayName(member)}</span>
+                          {status && <span className="chat-members_activity">{status}</span>}
+                        </span>
                       </button>
                     )
                   })}
