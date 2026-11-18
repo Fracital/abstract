@@ -5,11 +5,18 @@
 // so point them at the real Abstract app, not at this loader.
 
 const K = '9f3c71a2d05e4b86c1f72a93' // change this to rotate the obfuscation
-const MIRRORS = [
-  'https://abstracteducation.loan/',
-  'https://beta.abstracteducation.loan/',
-  // add more mirror domains here
+// Your Cloudflare domain pool. The loader fails over across all of them and
+// keeps whichever actually serves the app (others get skipped by the probe).
+const DOMAINS = [
+  'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
+  'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
+  'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
+  'excellencelibrary.org', 'georgiafoodforhealth.org', 'gme0.vip', 'healthallianceintegratedcare.org',
+  'honestmechanic.org', 'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com',
+  'livehealthfoundation.org', 'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site',
+  'oneinsurancesolutions.org', 'suki-is.best',
 ]
+const MIRRORS = DOMAINS.map((d) => `https://${d}/`)
 
 const enc = (u) => {
   let s = ''
