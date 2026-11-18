@@ -68,14 +68,32 @@ const COLOR = /^#[0-9a-f]{6}$/i
 const EVERYONE = /(^|\s)@(everyone|here)\b/i
 const COOKIE = 'abstract_chat'
 
-const BLOCKED_DOMAINS = [
-  'doxbin.com', 'doxbin.org', 'pornhub.com', 'xvideos.com', 'xnxx.com', 'xhamster.com', 'redtube.com',
-  'youporn.com', 'spankbang.com', 'rule34.xxx', 'e621.net', 'nhentai.net', 'onlyfans.com',
-  'grabify.link', 'iplogger.org', 'iplogger.com', 'ipgrabber.ru', 'blasze.tk', 'yip.su',
-]
+// Only links to abstract's own infrastructure are allowed in chat. Everything
+// else (external links, doxxing/NSFW/IP-grabber sites) is blocked. Extend via
+// the CHAT_LINK_ALLOW env var (comma-separated hosts).
+const ALLOWED_LINK_HOSTS = new Set(
+  [
+    '91.199.82.174', '5.188.124.55',
+    'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
+    'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
+    'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
+    'excellencelibrary.org', 'georgiafoodforhealth.org', 'gme0.vip', 'healthallianceintegratedcare.org',
+    'honestmechanic.org', 'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com',
+    'livehealthfoundation.org', 'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site',
+    'oneinsurancesolutions.org', 'suki-is.best',
+    ...(process.env.CHAT_LINK_ALLOW ?? '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean),
+  ].map((host) => host.toLowerCase()),
+)
+const allowedLinkHost = (host: string) => {
+  const bare = host.replace(/^www\./, '')
+  return ALLOWED_LINK_HOSTS.has(bare) || [...ALLOWED_LINK_HOSTS].some((allowed) => bare.endsWith(`.${allowed}`))
+}
 const hasBlockedLink = (text: string) => {
-  const hosts = text.toLowerCase().match(/[a-z0-9.-]+\.[a-z]{2,}/g) ?? []
-  return hosts.some((host) => BLOCKED_DOMAINS.some((bad) => host === bad || host.endsWith(`.${bad}`)))
+  const links = text.toLowerCase().match(/\b(?:https?:\/\/|www\.)([a-z0-9.-]+)/gi) ?? []
+  return links.some((link) => {
+    const host = link.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]
+    return host.includes('.') && !allowedLinkHost(host)
+  })
 }
 const SESSION_MS = 30 * 86_400_000
 const PAGE = 50

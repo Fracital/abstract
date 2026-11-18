@@ -30,12 +30,19 @@ const clean = (raw: unknown): Updates | null => {
   return { version: value.version.trim().slice(0, 64) || DEFAULT.version, items }
 }
 
+// In-memory cache so the public endpoint never reads the file per request
+// (and can't be used as a cheap flood target against the disk).
+let cache: { at: number; data: Updates } | null = null
+
 export function readUpdates(): Updates {
+  if (cache && Date.now() - cache.at < 30_000) return cache.data
+  let data = DEFAULT
   try {
     const parsed = clean(JSON.parse(readFileSync(FILE, 'utf8')))
-    if (parsed) return parsed
+    if (parsed) data = parsed
   } catch {}
-  return DEFAULT
+  cache = { at: Date.now(), data }
+  return data
 }
 
 function writeUpdates(data: Updates) {
@@ -43,6 +50,7 @@ function writeUpdates(data: Updates) {
   const temp = `${FILE}.${process.pid}.tmp`
   writeFileSync(temp, JSON.stringify(data))
   renameSync(temp, FILE)
+  cache = { at: Date.now(), data }
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -59,7 +67,8 @@ function readBody(request: IncomingMessage): Promise<string> {
 
 export function handleUpdates(_request: IncomingMessage, response: ServerResponse) {
   response.setHeader('content-type', 'application/json')
-  response.setHeader('cache-control', 'no-store')
+  // Edge-cacheable so Cloudflare absorbs the load instead of the origin.
+  response.setHeader('cache-control', 'public, max-age=120, s-maxage=300')
   response.setHeader('access-control-allow-origin', '*')
   response.end(JSON.stringify(readUpdates()))
 }
