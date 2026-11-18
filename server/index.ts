@@ -9,6 +9,7 @@ import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
 import { handleWispUpgrade } from './proxy.ts'
+import { handleUpdates, handleUpdatesAdmin } from './updates.ts'
 
 try {
   process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
@@ -48,6 +49,8 @@ const handleAdminAi = (request: IncomingMessage, response: ServerResponse) =>
     userId: (incoming) => handleChat.getUserId(incoming),
     userName: (id) => handleChat.nameOf(id),
   })
+const handleAdminUpdates = (request: IncomingMessage, response: ServerResponse) =>
+  handleUpdatesAdmin(request, response, { isAdmin: (incoming) => handleChat.isAdmin(incoming) })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080
@@ -87,6 +90,8 @@ createServer((request, response) => {
       })
     })
   }
+  if (pathname === '/api/updates') return void handleUpdates(request, response)
+  if (pathname === '/api/admin/updates') return void handleAdminUpdates(request, response)
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
   if (pathname === '/api/ai/models') return void handleAiModels(request, response, ai)
   if (pathname === '/api/admin/ops' || pathname.startsWith('/api/admin/ops/')) return void handleOps(request, response)

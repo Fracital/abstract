@@ -473,6 +473,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ChatUser[]>([])
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
@@ -874,14 +875,21 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setMentionQuery(null)
     stickRef.current = true
     try {
-      const { message } = await chatApi.send(activeId, body, localId(reply))
-      addMessage(message)
+      const result = await chatApi.send(activeId, body, localId(reply))
+      if (result.command !== undefined) setNotice(result.command || 'done')
+      else if (result.message) addMessage(result.message)
     } catch (reason) {
       setDraft(body)
       setReplyTo(reply)
       setError(messageOf(reason))
     }
   }
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   const remove = async (message: ChatMessage) => {
     if (typeof message.id !== 'number') return
@@ -1217,6 +1225,8 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
                   ok
                 </button>
               </span>
+            ) : notice ? (
+              <span className="chat-composer_notice">{notice}</span>
             ) : (
               typingText
             )}

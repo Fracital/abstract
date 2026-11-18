@@ -39,3 +39,25 @@ export const adminAi = {
   setLimit: (limit: number) => call<AiAdminOverview>('limit', { limit }),
   setUserBudget: (id: number, spent: number) => call<AiAdminOverview>(`users/${id}/budget`, { spent }),
 }
+
+export type UpdateItem = { title: string; body: string }
+export type UpdatesDoc = { version: string; items: UpdateItem[] }
+
+export const adminUpdates = {
+  get: async (): Promise<UpdatesDoc> => {
+    const response = await fetch('/api/admin/updates')
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(data?.error ?? `the admin server answered ${response.status}`)
+    return data as UpdatesDoc
+  },
+  save: async (doc: UpdatesDoc): Promise<UpdatesDoc> => {
+    const response = await fetch('/api/admin/updates', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(doc),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(data?.error ?? `the admin server answered ${response.status}`)
+    return data as UpdatesDoc
+  },
+}

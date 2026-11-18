@@ -10,6 +10,7 @@ import {
   type ChatRole,
 } from '../chat-api'
 import { AdminAi } from './admin-ai'
+import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
 import './admin.css'
 
@@ -19,9 +20,10 @@ const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'admin', label: 'Admin' },
 ]
 
-const ADMIN_TABS: { id: 'overview' | 'ai' | AdminOpsTab; label: string }[] = [
+const ADMIN_TABS: { id: 'overview' | 'ai' | 'updates' | AdminOpsTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'ai', label: 'AI' },
+  { id: 'updates', label: 'Updates' },
   { id: 'system', label: 'System' },
   { id: 'cloudflare', label: 'Cloudflare' },
   { id: 'spaceship', label: 'Spaceship' },
@@ -344,7 +346,7 @@ function Admin() {
           </div>
         </section>
 
-        </> : tab === 'ai' ? <AdminAi /> : <AdminOperations tab={tab} />}
+        </> : tab === 'ai' ? <AdminAi /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
       </div>

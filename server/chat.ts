@@ -552,6 +552,9 @@ export function createChat(
     editMessage: db.prepare('UPDATE messages SET body = ?, edited = ? WHERE id = ?'),
     unlinkReplies: db.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to = ?'),
     deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
+    recentMessages: db.prepare('SELECT id, user_id FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?'),
+    userByName: db.prepare('SELECT id, name, role, banned, muted_until FROM users WHERE name = ? COLLATE NOCASE'),
+    setRoomLocked: db.prepare('UPDATE rooms SET locked = ? WHERE id = ?'),
     reactions: db.prepare(`
       SELECT message_id, emoji, user_id FROM reactions
       WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created
@@ -893,6 +896,147 @@ export function createChat(
     sql.unlinkReplies.run(message.id)
     sql.deleteMessage.run(message.id)
     publish(room, 'delete', { room: room.id, id: message.id }, (channel) => ({ channel, id: message.id }))
+  }
+
+  const parseDuration = (value: string | undefined): number | null => {
+    const match = /^(\d+)\s*(s|sec|m|min|h|hr|hour|d|day)?$/i.exec((value ?? '').trim())
+    if (!match) return null
+    const amount = Number(match[1])
+    const unit = (match[2] ?? 'm')[0].toLowerCase()
+    const mins = unit === 's' ? amount / 60 : unit === 'h' ? amount * 60 : unit === 'd' ? amount * 1440 : amount
+    return mins > 0 ? Math.min(mins, 40320) : null
+  }
+
+  const findUserArg = (raw: string | undefined) => {
+    const name = (raw ?? '').replace(/^@/, '').trim()
+    if (!name) return null
+    const row = sql.userByName.get(name) as { id: number; name: string; role: string } | undefined
+    return row ? { id: Number(row.id), name: String(row.name), role: roleOf(row.role) } : null
+  }
+
+  const COMMAND_HELP = [
+    '/ban @user [reason]', '/unban @user', '/mute @user [10m]', '/unmute @user', '/purge <count>',
+    '/clear <count>', '/warn @user [reason]', '/kick @user', '/role @user <member|mod|admin>', '/lock',
+    '/unlock', '/announce <text>', '/whois @user', '/ping',
+  ].join(', ')
+
+  const runCommand = (room: Place & { locked?: boolean }, actor: Account, raw: string): string => {
+    const parts = raw.slice(1).trim().split(/\s+/)
+    const name = (parts.shift() ?? '').toLowerCase()
+    const rest = parts
+    const needRank = (rank: number, message: string) => {
+      if (RANK[actor.role] < rank) throw new ChatError(403, message)
+    }
+    const target = () => {
+      const found = findUserArg(rest[0])
+      if (!found) throw new ChatError(404, 'couldn\'t find that user — use @username')
+      if (found.id === actor.id) throw new ChatError(400, "you can't do that to yourself")
+      if (RANK[actor.role] <= RANK[found.role]) throw new ChatError(403, `you can't moderate ${found.name}`)
+      return found
+    }
+    const reason = (from: number) => rest.slice(from).join(' ').trim()
+
+    switch (name) {
+      case 'help':
+        return `commands: ${COMMAND_HELP}`
+      case 'ping':
+        return 'pong'
+      case 'ban': {
+        needRank(RANK.admin, 'only admins can ban')
+        const t = target()
+        sql.setBanned.run(1, t.id)
+        sql.deleteAllSessions.run(t.id)
+        disconnect(t.id)
+        announce(t.id)
+        return `🔨 banned @${t.name}${reason(1) ? ` — ${reason(1)}` : ''}`
+      }
+      case 'unban': {
+        needRank(RANK.admin, 'only admins can unban')
+        const found = findUserArg(rest[0])
+        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        sql.setBanned.run(0, found.id)
+        announce(found.id)
+        return `unbanned @${found.name}`
+      }
+      case 'mute':
+      case 'timeout': {
+        needRank(RANK.mod, 'only mods can mute')
+        const t = target()
+        const mins = parseDuration(rest[1]) ?? 60
+        sql.setMuted.run(Date.now() + mins * 60_000, t.id)
+        announce(t.id)
+        return `🔇 muted @${t.name} for ${mins >= 60 ? `${Math.round(mins / 60)}h` : `${Math.round(mins)}m`}`
+      }
+      case 'unmute': {
+        needRank(RANK.mod, 'only mods can unmute')
+        const found = findUserArg(rest[0])
+        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        sql.setMuted.run(0, found.id)
+        announce(found.id)
+        return `unmuted @${found.name}`
+      }
+      case 'kick': {
+        needRank(RANK.mod, 'only mods can kick')
+        const t = target()
+        disconnect(t.id)
+        return `👢 kicked @${t.name}`
+      }
+      case 'warn': {
+        needRank(RANK.mod, 'only mods can warn')
+        const t = target()
+        return `⚠️ warned @${t.name}${reason(1) ? ` — ${reason(1)}` : ''}`
+      }
+      case 'role': {
+        needRank(RANK.admin, 'only admins can set roles')
+        const t = target()
+        const role = roleOf(rest[1])
+        if (role === 'owner' || RANK[actor.role] <= RANK[role]) throw new ChatError(403, "you can't give that role")
+        sql.setRole.run(role, t.id)
+        announce(t.id)
+        return `set @${t.name} to ${role}`
+      }
+      case 'purge':
+      case 'clear': {
+        needRank(RANK.mod, 'only mods can purge')
+        const count = Math.min(100, Math.max(0, Math.floor(Number(rest[0]) || 0)))
+        if (!count) throw new ChatError(400, 'how many? e.g. /purge 10')
+        const rows = sql.recentMessages.all(room.id, count) as { id: number }[]
+        let removed = 0
+        for (const row of rows) {
+          const message = messageById(Number(row.id))
+          if (message) {
+            removeMessage(room, message)
+            removed++
+          }
+        }
+        return `🧹 purged ${removed} message${removed === 1 ? '' : 's'}`
+      }
+      case 'lock': {
+        needRank(RANK.mod, 'only mods can lock channels')
+        sql.setRoomLocked.run(1, room.id)
+        return '🔒 locked this channel'
+      }
+      case 'unlock': {
+        needRank(RANK.mod, 'only mods can unlock channels')
+        sql.setRoomLocked.run(0, room.id)
+        return '🔓 unlocked this channel'
+      }
+      case 'announce': {
+        needRank(RANK.admin, 'only admins can announce')
+        const text = reason(0)
+        if (!text) throw new ChatError(400, 'what should I announce?')
+        postMessage(room, actor, `📢 ${text}`, null, true)
+        return 'announced'
+      }
+      case 'whois':
+      case 'userinfo': {
+        const found = findUserArg(rest[0])
+        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        return `@${found.name} — ${found.role}`
+      }
+      default:
+        throw new ChatError(400, `unknown command /${name} — try /help`)
+    }
   }
 
   const toggleReaction = (room: Place, message: Message, userId: number, emoji: unknown) => {
@@ -1872,9 +2016,13 @@ export function createChat(
       if (method === 'POST' && path[2] === 'messages') {
         limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
         limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
+        const body = await readJson(request)
+        const raw = typeof body.body === 'string' ? body.body.trim() : ''
+        if (raw.startsWith('/') && !raw.startsWith('//')) {
+          return { command: runCommand(room, user, raw) }
+        }
         checkNotMuted(user)
         if (room.locked && RANK[user.role] < RANK.mod) throw new ChatError(403, 'only staff can post here')
-        const body = await readJson(request)
         const text = messageBody(body.body)
         const everyone = room.kind === 'room' && RANK[user.role] >= RANK.mod && EVERYONE.test(text)
         const message = postMessage(room, user, text, body.reply, everyone)

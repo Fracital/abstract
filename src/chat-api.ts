@@ -189,7 +189,7 @@ export const chatApi = {
   resendSite: (id: number) => call<SiteData>(`sites/${id}/retry`, {}),
   removeSite: (id: number) => call<SiteData>(`sites/${id}`, undefined, 'DELETE'),
   send: (room: number, body: string, reply?: number) =>
-    call<{ message: ChatMessage }>(`rooms/${room}/messages`, { body, reply }),
+    call<{ message?: ChatMessage; command?: string }>(`rooms/${room}/messages`, { body, reply }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
   react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),
   setRole: (id: number, role: ChatRole) => call<ChatSession>(`users/${id}/role`, { role }),

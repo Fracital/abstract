@@ -1158,6 +1158,11 @@
   color: #fca5a5;
 }
 
+.chat-composer_notice {
+  color: #86efac;
+  font-weight: 500;
+}
+
 .chat-composer_dismiss {
   padding: 1px 10px;
   border: none;

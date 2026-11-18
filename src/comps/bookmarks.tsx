@@ -32,7 +32,7 @@ type Bookmark = {
 }
 
 const DEFAULT_BOOKMARKS: Bookmark[] = [
-  { id: 'discord', label: 'discord', url: 'https://discord.com/' },
+  { id: 'discord', label: 'discord', url: 'https://discord.gg/goguardian' },
   { id: 'reddit', label: 'reddit', url: 'https://www.reddit.com/' },
   { id: 'instagram', label: 'instagram', url: 'https://www.instagram.com/' },
   { id: 'tiktok', label: 'tiktok', url: 'https://www.tiktok.com/' },
@@ -46,6 +46,7 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
 
 const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   'discord.com': { icon: <DiscordIcon className="bookmark__icon" />, color: '#5865f2' },
+  'discord.gg': { icon: <DiscordIcon className="bookmark__icon" />, color: '#5865f2' },
   'reddit.com': { icon: <RedditIcon className="bookmark__icon" />, color: '#ff4500' },
   'instagram.com': { icon: <InstagramIcon className="bookmark__icon" />, color: '#ff0069' },
   'tiktok.com': { icon: <TikTokIcon className="bookmark__icon" /> },

@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react'
 import './updates.css'
 
-const VERSION = '2026-11-18'
 const STORAGE_KEY = 'abstract:updates-seen'
 
-const UPDATES: { title: string; body: string }[] = [
-  { title: 'AI with no account needed', body: 'Jump straight into the AI assistant. No sign-up, no login, just ask.' },
-  { title: 'More models to choose from', body: 'Switch between several AI models right from the chat.' },
-  { title: 'Bigger daily limits', body: 'A generous daily token allowance that resets every day.' },
-  { title: 'Bring your own domain', body: 'Point your own domain at Abstract and serve it as your own.' },
-]
+type Update = { title: string; body: string }
 
 const read = (): string => {
   try {
@@ -21,17 +15,33 @@ const read = (): string => {
 
 export default function Updates() {
   const [open, setOpen] = useState(false)
+  const [version, setVersion] = useState('')
+  const [items, setItems] = useState<Update[]>([])
 
   useEffect(() => {
-    if (read() !== VERSION) {
-      const timer = window.setTimeout(() => setOpen(true), 700)
-      return () => window.clearTimeout(timer)
+    let alive = true
+    let timer = 0
+    fetch('/api/updates')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { version?: string; items?: Update[] } | null) => {
+        if (!alive || !data || typeof data.version !== 'string' || !Array.isArray(data.items) || !data.items.length) return
+        if (read() === data.version) return
+        setVersion(data.version)
+        setItems(data.items)
+        timer = window.setTimeout(() => {
+          if (alive) setOpen(true)
+        }, 700)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
     }
   }, [])
 
   const dismiss = () => {
     try {
-      localStorage.setItem(STORAGE_KEY, VERSION)
+      localStorage.setItem(STORAGE_KEY, version)
     } catch {}
     setOpen(false)
   }
@@ -50,7 +60,7 @@ export default function Updates() {
         </header>
         <h2 className="updates_title">Fresh updates on Abstract</h2>
         <ul className="updates_list">
-          {UPDATES.map((update) => (
+          {items.map((update) => (
             <li className="updates_item" key={update.title}>
               <div className="updates_dot" aria-hidden="true" />
               <div>

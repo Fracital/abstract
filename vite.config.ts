@@ -7,6 +7,7 @@ import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
 import { createChat } from './server/chat.ts'
 import { handleGameProxy } from './server/games.ts'
 import { handleOperations } from './server/operations.ts'
+import { handleUpdates, handleUpdatesAdmin } from './server/updates.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
@@ -86,6 +87,10 @@ function adminServer(getChat: () => ReturnType<typeof createChat>, ai: AiConfig)
       })
     } else if (path === '/api/admin/ai' || path.startsWith('/api/admin/ai/')) {
       void handleAiAdmin(request, response, { ai, ...admin, userName: (id) => getChat().nameOf(id) })
+    } else if (path === '/api/updates') {
+      handleUpdates(request, response)
+    } else if (path === '/api/admin/updates') {
+      void handleUpdatesAdmin(request, response, { isAdmin: admin.isAdmin })
     } else next()
   }
   return {
