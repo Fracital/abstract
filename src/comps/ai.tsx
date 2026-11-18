@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react'
 import Markdown from './markdown'
-import AuthCard from './auth'
 import { chatApi, type ChatSession } from '../chat-api'
 import { useHCaptcha } from './hcaptcha'
 import {
@@ -968,7 +967,9 @@ function Ai({ onNavigate }: AiProps) {
       </main>
     )
   }
-  if (!session) return <AuthCard onSignedIn={setSession} />
+  // No account required: guests use the AI directly (local history keyed to a
+  // guest id); signed-in users keep their own history and budget.
+  if (!session) return <AiChat key="guest" onNavigate={onNavigate} accountId={0} />
   return <AiChat key={session.profile.id} onNavigate={onNavigate} accountId={session.profile.id} />
 }
 

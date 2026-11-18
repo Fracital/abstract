@@ -10,6 +10,7 @@ import Pet from './comps/pet'
 import Profile from './comps/profile'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
+import Updates from './comps/updates'
 import { useForwardPointer } from './forward-pointer'
 import { THEMES, useSettings } from './settings-store'
 import './App.css'
@@ -60,6 +61,7 @@ function App() {
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
       {section !== 'music' && <MiniPlayer onOpen={() => select('music')} />}
+      <Updates />
       <Pet />
     </div>
   )

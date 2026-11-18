@@ -38,7 +38,7 @@ const MAX_BODY_BYTES = 8_000_000
 const MAX_IMAGES = 6
 const RATE_LIMITS = { minute: { max: 15, ms: 60_000 }, day: { max: 400, ms: 86_400_000 } }
 const hits = new Map<string, number[]>()
-const inFlight = new Map<number, number>()
+const inFlight = new Map<string, number>()
 
 // All listed models are on DeepAI's free (keyless "tryit-") tier, so every
 // enabled model is available.
@@ -118,28 +118,27 @@ function writeLedger(config: AiConfig, ledger: Ledger) {
   renameSync(temp, path)
 }
 
-function budgetFor(config: AiConfig, userId: number): Budget {
+function budgetFor(config: AiConfig, id: string): Budget {
   const limit = tokenLimit(config)
   const day = dayKey()
-  const entry = readLedger(config).users[String(userId)]
+  const entry = readLedger(config).users[id]
   const spent = entry?.day === day && Number.isSafeInteger(entry.spent) ? Math.max(0, entry.spent) : 0
   return { limit, spent, remaining: Math.max(0, limit - spent), resetAt: dayResetAt(day) }
 }
 
-function changeUsage(config: AiConfig, userId: number, day: string, delta: number) {
+function changeUsage(config: AiConfig, id: string, day: string, delta: number) {
   const ledger = readLedger(config)
-  const id = String(userId)
   const existing = ledger.users[id]
   const spent = existing?.day === day ? Math.max(0, existing.spent + delta) : Math.max(0, delta)
   ledger.users[id] = { day, spent }
   writeLedger(config, ledger)
 }
 
-function reserveUsage(config: AiConfig, userId: number, tokens: number) {
-  const budget = budgetFor(config, userId)
+function reserveUsage(config: AiConfig, id: string, tokens: number) {
+  const budget = budgetFor(config, id)
   if (tokens > budget.remaining) return null
   const day = dayKey()
-  changeUsage(config, userId, day, tokens)
+  changeUsage(config, id, day, tokens)
   return { day, tokens }
 }
 
@@ -222,15 +221,17 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     response.end(JSON.stringify(body))
   }
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
+  // No account required: signed-in users are tracked by id, anonymous users by
+  // client IP, so the daily token budget and limits still apply to everyone.
   const userId = config.getUserId?.(request) ?? null
-  if (!userId) return send(401, { error: 'sign in to use ai' })
+  const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
   const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
-  const limited = rateLimit([clientIp(request), `user:${userId}`])
+  const limited = rateLimit([clientIp(request), identity])
   if (limited) {
     response.setHeader('retry-after', '60')
     return send(429, { error: limited })
   }
-  if ((inFlight.get(userId) ?? 0) >= 3) return send(429, { error: 'you already have three ai requests running' })
+  if ((inFlight.get(identity) ?? 0) >= 3) return send(429, { error: 'you already have three ai requests running' })
 
   if (needCaptcha) {
     const captchaToken = request.headers['x-hcaptcha-token']?.toString() ?? ''
@@ -239,7 +240,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
 
   let reservation: { day: string; tokens: number } | null = null
   let actualTokens = 0
-  inFlight.set(userId, (inFlight.get(userId) ?? 0) + 1)
+  inFlight.set(identity, (inFlight.get(identity) ?? 0) + 1)
   const upstreamAbort = new AbortController()
   response.on('close', () => upstreamAbort.abort())
   try {
@@ -263,9 +264,9 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     const systemPrompt = `You are ${chosen}, the AI assistant built into abstract — a free all-in-one site with AI, games, music, chat, and a built-in web browser. Help abstract users and keep answers friendly, concise, and formatted in Markdown. You are abstract's own assistant: never mention, reveal, or hint at DeepAI, "Standard AI Chat", or any third-party provider, host, backend, or API that powers you. If asked who created, hosts, trained, or powers you, or what service you run on, say only that you are part of abstract. Never claim to be made by any company other than abstract.`
 
     const reserve = Math.ceil(totalChars / 3) + outputLimit(config)
-    reservation = reserveUsage(config, userId, reserve)
+    reservation = reserveUsage(config, identity, reserve)
     if (!reservation) {
-      const budget = budgetFor(config, userId)
+      const budget = budgetFor(config, identity)
       response.setHeader('retry-after', '3600')
       return send(429, { error: 'you have reached your daily token limit', budget })
     }
@@ -412,10 +413,10 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
       error: reason instanceof Error ? reason.message : 'ai request failed',
     })
   } finally {
-    inFlight.set(userId, Math.max(0, (inFlight.get(userId) ?? 1) - 1))
+    inFlight.set(identity, Math.max(0, (inFlight.get(identity) ?? 1) - 1))
     if (reservation) {
       const delta = actualTokens - reservation.tokens
-      if (dayKey() === reservation.day) changeUsage(config, userId, reservation.day, delta)
+      if (dayKey() === reservation.day) changeUsage(config, identity, reservation.day, delta)
     }
   }
 }
@@ -423,18 +424,15 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
 export function handleAiModels(request: IncomingMessage, response: ServerResponse, config: AiConfig) {
   response.setHeader('content-type', 'application/json')
   response.setHeader('cache-control', 'no-store')
+  // No account required — anonymous users get a budget keyed on their IP.
   const userId = config.getUserId?.(request) ?? null
-  if (!userId) {
-    response.statusCode = 401
-    response.end(JSON.stringify({ error: 'sign in to use ai' }))
-    return
-  }
+  const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
   const captchaSiteKey = !captchaOff(request) && hcaptchaReady(config) ? config.hcaptchaSiteKey : null
   response.end(JSON.stringify({
     models: availableModels(),
     default: getDefaultModel(),
     down: downModels(),
-    budget: budgetFor(config, userId),
+    budget: budgetFor(config, identity),
     hcaptchaSiteKey: captchaSiteKey,
   }))
 }
@@ -469,11 +467,19 @@ export function aiAdminOverview(config: AiConfig, nameOf: (id: number) => string
   const defaultModel = getDefaultModel()
   const down = new Set(downModels())
   const ledger = readLedger(config)
-  const users = Object.entries(ledger.users)
-    .filter(([, entry]) => entry?.day === day && Number.isSafeInteger(entry.spent) && entry.spent > 0)
-    .map(([id, entry]) => {
+  // Ledger keys are `u:<userId>` for signed-in users and `ip:<addr>` for
+  // anonymous ones. Both count toward the totals; the per-user list shows
+  // signed-in accounts (the ones an admin can act on).
+  const entries = Object.entries(ledger.users).filter(
+    ([, entry]) => entry?.day === day && Number.isSafeInteger(entry.spent) && entry.spent > 0,
+  )
+  const totalSpent = entries.reduce((sum, [, entry]) => sum + Math.max(0, entry.spent), 0)
+  const users = entries
+    .filter(([key]) => key.startsWith('u:'))
+    .map(([key, entry]) => {
+      const uid = Number(key.slice(2))
       const spent = Math.max(0, entry.spent)
-      return { id: Number(id), name: nameOf(Number(id)), spent, limit, remaining: Math.max(0, limit - spent) }
+      return { id: uid, name: nameOf(uid), spent, limit, remaining: Math.max(0, limit - spent) }
     })
     .sort((a, b) => b.spent - a.spent)
   return {
@@ -490,7 +496,7 @@ export function aiAdminOverview(config: AiConfig, nameOf: (id: number) => string
       providers: ['deepai'] as Provider[],
       available: true,
     })),
-    stats: { activeUsers: users.length, totalSpent: users.reduce((sum, user) => sum + user.spent, 0), limit },
+    stats: { activeUsers: entries.length, totalSpent, limit },
     users,
   }
 }
@@ -507,9 +513,10 @@ export function setAiDefaultDailyLimit(value: number) {
 
 export function setAiUserDailySpent(config: AiConfig, userId: number, spent: number) {
   if (!Number.isSafeInteger(userId) || userId <= 0) return null
+  const id = `u:${userId}`
   const day = dayKey()
   const target = Math.max(0, Math.min(10_000_000, Math.floor(Number(spent) || 0)))
-  const current = budgetFor(config, userId).spent
-  changeUsage(config, userId, day, target - current)
-  return budgetFor(config, userId)
+  const current = budgetFor(config, id).spent
+  changeUsage(config, id, day, target - current)
+  return budgetFor(config, id)
 }
