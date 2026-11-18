@@ -14,6 +14,38 @@ import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
 import './admin.css'
 
+type LoginLog = { ip: string; device: string; country: string; agent: string; at: number; count: number }
+
+const flag = (code: string) =>
+  code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map((char) => 0x1f1a5 + char.charCodeAt(0))) : ''
+
+const browserOf = (ua: string) => {
+  if (!ua) return 'unknown device'
+  const os = /Windows/.test(ua)
+    ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua)
+      ? 'macOS'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /iPhone|iPad/.test(ua)
+          ? 'iOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : ''
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(ua)
+      ? 'Opera'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : 'browser'
+  return [browser, os].filter(Boolean).join(' ')
+}
+
 const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'member', label: 'Member' },
   { value: 'mod', label: 'Mod' },
@@ -68,10 +100,22 @@ function UserRow({
   onAction: (run: () => Promise<unknown>) => void
 }) {
   const [muteOpen, setMuteOpen] = useState(false)
+  const [logins, setLogins] = useState<LoginLog[] | null>(null)
   const canModerate = myRank > RANK[user.role] && user.role !== 'owner'
   const canChangeRole = myRank >= RANK.admin && canModerate
   const canBan = myRank >= RANK.admin && canModerate
   const status = statusOf(user)
+
+  const toggleLogins = () => {
+    if (logins) {
+      setLogins(null)
+      return
+    }
+    chatApi
+      .adminLogins(user.id)
+      .then(({ logins: rows }) => setLogins(rows))
+      .catch(() => setLogins([]))
+  }
 
   return (
     <div className="admin__user">
@@ -87,7 +131,26 @@ function UserRow({
           </div>
           <div className="admin__user-meta">
             @{user.name} · joined {fmtDate(user.created)}
+            <button type="button" className="admin__link" onClick={toggleLogins}>
+              {logins ? 'hide IPs & devices' : 'IPs & devices'}
+            </button>
           </div>
+          {logins && (
+            <div className="admin__logins">
+              {logins.length === 0 ? (
+                <span className="admin__hint">No sign-ins logged yet.</span>
+              ) : (
+                logins.map((entry, index) => (
+                  <div className="admin__login" key={index}>
+                    <span className="admin__login-ip">{entry.country ? `${flag(entry.country)} ` : ''}{entry.ip || 'unknown IP'}</span>
+                    <span className="admin__login-meta">
+                      {entry.device ? `device ${entry.device.slice(0, 10)}` : 'no device id'} · {browserOf(entry.agent)} · {entry.count}× · {fmtDate(entry.at)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
 

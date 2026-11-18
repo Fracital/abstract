@@ -157,10 +157,14 @@ async function sessionCall<T>(path: string, body?: unknown): Promise<T> {
 export const chatApi = {
   me: () => call<{ profile: ChatProfile | null; recovery: boolean }>('me'),
   authConfig: () => call<{ hcaptchaSiteKey: string | null; hcaptchaRequired: boolean }>('auth-config'),
-  register: (name: string, password: string, hcaptchaToken: string) =>
-    sessionCall<ChatSession>('register', { name, password, hcaptchaToken }),
-  login: (name: string, password: string, hcaptchaToken: string) =>
-    sessionCall<ChatSession>('login', { name, password, hcaptchaToken }),
+  register: (name: string, password: string, hcaptchaToken: string, device = '') =>
+    sessionCall<ChatSession>('register', { name, password, hcaptchaToken, device }),
+  login: (name: string, password: string, hcaptchaToken: string, device = '') =>
+    sessionCall<ChatSession>('login', { name, password, hcaptchaToken, device }),
+  adminLogins: (id: number) =>
+    call<{ logins: { ip: string; device: string; country: string; agent: string; at: number; count: number }[] }>(
+      `admin/logins/${id}`,
+    ),
   recover: (name: string, code: string, password: string) => sessionCall<ChatSession>('recover', { name, code, password }),
   logout: () => sessionCall<{ ok: true }>('logout', {}),
   updateProfile: (changes: ProfileChanges) => call<ChatSession>('me', changes),

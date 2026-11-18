@@ -210,6 +210,17 @@ const SCHEMA = `
     error TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS logins (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ip TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_logins_device ON logins(device);
+  CREATE INDEX IF NOT EXISTS idx_logins_user ON logins(user_id);
 `
 
 const COLUMNS = {
@@ -321,6 +332,33 @@ function clientAddress(request: IncomingMessage) {
   const forwarded = request.headers['x-forwarded-for']
   const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
   return local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote
+}
+
+// A client-sent device fingerprint (hashed in the browser) for anti-abuse.
+function deviceId(request: IncomingMessage, body: Record<string, unknown>) {
+  const raw = (typeof body.device === 'string' ? body.device : request.headers['x-device-id']?.toString() ?? '').trim()
+  return /^[a-z0-9]{8,64}$/i.test(raw) ? raw : ''
+}
+
+// Best-effort country lookup (ip-api.com, no key). Cached per IP for a day.
+const geoCache = new Map<string, { at: number; country: string }>()
+async function geolocate(ip: string): Promise<string> {
+  if (process.env.CHAT_GEO === 'off') return ''
+  const clean = ip.replace(/^::ffff:/, '')
+  if (!clean || privateAddress(clean)) return ''
+  const hit = geoCache.get(clean)
+  if (hit && Date.now() - hit.at < 86_400_000) return hit.country
+  try {
+    const response = await fetch(`http://ip-api.com/json/${encodeURIComponent(clean)}?fields=countryCode`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    const data = (await response.json()) as { countryCode?: unknown }
+    const country = typeof data.countryCode === 'string' ? data.countryCode : ''
+    geoCache.set(clean, { at: Date.now(), country })
+    return country
+  } catch {
+    return ''
+  }
 }
 
 function privateAddress(ip: string) {
@@ -527,6 +565,9 @@ export function createChat(
     accountById: db.prepare('SELECT id, password FROM users WHERE id = ?'),
     nameTaken: db.prepare('SELECT id FROM users WHERE name = ? AND id != ?'),
     createUser: db.prepare('INSERT INTO users (name, password, created, role) VALUES (?, ?, ?, ?)'),
+    logLogin: db.prepare('INSERT INTO logins (user_id, ip, device, country, agent, at) VALUES (?, ?, ?, ?, ?, ?)'),
+    deviceAccounts: db.prepare('SELECT DISTINCT u.id AS id, u.banned AS banned FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ?'),
+    userLogins: db.prepare('SELECT ip, device, country, agent, MAX(at) AS at, COUNT(*) AS count FROM logins WHERE user_id = ? GROUP BY ip, device ORDER BY at DESC LIMIT 25'),
     profile: db.prepare(`
       SELECT ${USER}, u.bio, u.banner, u.created, u.muted_until, u.banned, u.recovery IS NOT NULL AS has_recovery
       FROM users u ${AVATAR} WHERE u.id = ?
@@ -832,6 +873,16 @@ export function createChat(
     const token = randomBytes(32).toString('base64url')
     sql.createSession.run(sha256(token), userId, Date.now() + SESSION_MS)
     response.setHeader('set-cookie', sessionCookie(request, token, SESSION_MS / 1000))
+  }
+
+  const logLogin = async (userId: number, request: IncomingMessage, body: Record<string, unknown>) => {
+    try {
+      const ip = clientAddress(request)
+      const device = deviceId(request, body)
+      const agent = (request.headers['user-agent'] ?? '').toString().slice(0, 200)
+      const country = await geolocate(ip)
+      sql.logLogin.run(userId, ip, device, country, agent, Date.now())
+    } catch {}
   }
 
   const checkNewPassword = (password: unknown) => {
@@ -1934,10 +1985,19 @@ export function createChat(
       const password = checkNewPassword(body.password)
       if (sql.account.get(name)) throw new ChatError(409, 'that username is taken')
       limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
+      // One account per device: block if this device already has a live account.
+      const device = deviceId(request, body)
+      if (device) {
+        const existing = sql.deviceAccounts.all(device) as { id: number; banned: number }[]
+        if (existing.some((row) => Number(row.banned) === 0)) {
+          throw new ChatError(409, 'this device already has an account')
+        }
+      }
       const owner = ownerNames.has(name.toLowerCase()) || (ownerNames.size === 0 && !hasOwner())
       const result = sql.createUser.run(name, await hashSecret(password), Date.now(), owner ? 'owner' : 'member')
       const id = Number(result.lastInsertRowid)
       sql.readAllRooms.run(id)
+      await logLogin(id, request, body)
       startSession(request, response, id)
       return profileOf(id)
     }
@@ -1957,6 +2017,7 @@ export function createChat(
       const stored = row ? String(row.password) : await hashSecret('placeholder password')
       if (!(await checkSecret(password, stored)) || !row) throw new ChatError(401, 'wrong username or password')
       if (Number(row.banned) === 1) throw new ChatError(403, 'this account is banned')
+      await logLogin(Number(row.id), request, body)
       startSession(request, response, Number(row.id))
       return profileOf(Number(row.id))
     }
@@ -2133,6 +2194,26 @@ export function createChat(
 
     if (path[0] === 'admin') {
       if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'you need to be an admin')
+      if (method === 'GET' && path[1] === 'logins' && path[2]) {
+        const rows = sql.userLogins.all(Number(path[2])) as {
+          ip: string
+          device: string
+          country: string
+          agent: string
+          at: number
+          count: number
+        }[]
+        return {
+          logins: rows.map((row) => ({
+            ip: String(row.ip),
+            device: String(row.device),
+            country: String(row.country),
+            agent: String(row.agent),
+            at: Number(row.at),
+            count: Number(row.count),
+          })),
+        }
+      }
       if (method === 'GET' && path[1] === 'overview') {
         limit(`admin:${user.id}`, 120, 60_000)
         const connected = new Set(online())
