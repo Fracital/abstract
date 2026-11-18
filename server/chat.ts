@@ -2254,6 +2254,7 @@ export function createChat(
     if (path[0] === 'admin') {
       if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'you need to be an admin')
       if (method === 'GET' && path[1] === 'logins' && path[2]) {
+        if (user.role !== 'owner') throw new ChatError(403, 'only the owner can see IPs and devices')
         const rows = sql.userLogins.all(Number(path[2])) as {
           ip: string
           device: string

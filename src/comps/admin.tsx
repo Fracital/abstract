@@ -93,10 +93,12 @@ function csvValue(value: string) {
 function UserRow({
   user,
   myRank,
+  isOwner,
   onAction,
 }: {
   user: AdminUser
   myRank: number
+  isOwner: boolean
   onAction: (run: () => Promise<unknown>) => void
 }) {
   const [muteOpen, setMuteOpen] = useState(false)
@@ -131,9 +133,11 @@ function UserRow({
           </div>
           <div className="admin__user-meta">
             @{user.name} · joined {fmtDate(user.created)}
-            <button type="button" className="admin__link" onClick={toggleLogins}>
-              {logins ? 'hide IPs & devices' : 'IPs & devices'}
-            </button>
+            {isOwner && (
+              <button type="button" className="admin__link" onClick={toggleLogins}>
+                {logins ? 'hide IPs & devices' : 'IPs & devices'}
+              </button>
+            )}
           </div>
           {logins && (
             <div className="admin__logins">
@@ -402,7 +406,7 @@ function Admin() {
           </div>
           <div className="admin__users">
             {filtered.map((user) => (
-              <UserRow key={user.id} user={user} myRank={myRank} onAction={act} />
+              <UserRow key={user.id} user={user} myRank={myRank} isOwner={data?.me.role === 'owner'} onAction={act} />
             ))}
             {data && filtered.length === 0 && <p className="admin__empty">No members match those filters.</p>}
             {!data && !error && <p className="admin__empty">Loading…</p>}
