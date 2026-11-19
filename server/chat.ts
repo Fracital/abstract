@@ -940,6 +940,7 @@ export function createChat(
   }
 
   const checkNotMuted = (user: Account) => {
+    if (user.role === 'owner') return
     const left = user.mutedUntil - Date.now()
     if (left > 0) {
       const minutes = Math.ceil(left / 60_000)
@@ -1031,6 +1032,7 @@ export function createChat(
   const strikes = new Map<number, number[]>()
 
   const checkWords = (author: Pick<User, 'id' | 'role'>, text: string) => {
+    if (author.role === 'owner') return
     if (!hasBlockedWord(text)) return
     const now = Date.now()
     const recent = (strikes.get(author.id) ?? []).filter((at) => now - at < 15 * 60_000)
@@ -1051,7 +1053,7 @@ export function createChat(
 
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
     checkWords(author, text)
-    if (hasBlockedLink(text)) {
+    if (author.role !== 'owner' && hasBlockedLink(text)) {
       dmFromBot(author.id, 'That link broke **Rule 4 (links stay on-site)** — only abstract links are allowed in chat. Doxxing / IP-grabber links break **Rule 3** too. Please read #rules.')
       reportBreak(author.id, 'broke **Rule 4 (links)** — posted a disallowed link.', text)
       throw new ChatError(400, "that link isn't allowed here")
@@ -2069,19 +2071,21 @@ export function createChat(
       }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!NAME.test(name)) throw new ChatError(400, 'usernames are 3-20 letters, numbers, dots, dashes or underscores')
-      if (hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
+      const owner = ownerNames.has(name.toLowerCase()) || (ownerNames.size === 0 && !hasOwner())
+      if (!owner && hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
       const password = checkNewPassword(body.password)
       if (sql.account.get(name)) throw new ChatError(409, 'that username is taken')
-      limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
-      // One account per device: block if this device already has a live account.
-      const device = deviceId(request, body)
-      if (device) {
-        const existing = sql.deviceAccounts.all(device) as { id: number; banned: number }[]
-        if (existing.some((row) => Number(row.banned) === 0)) {
-          throw new ChatError(409, 'this device already has an account')
+      if (!owner) {
+        limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
+        // One account per device: block if this device already has a live account.
+        const device = deviceId(request, body)
+        if (device) {
+          const existing = sql.deviceAccounts.all(device) as { id: number; banned: number }[]
+          if (existing.some((row) => Number(row.banned) === 0)) {
+            throw new ChatError(409, 'this device already has an account')
+          }
         }
       }
-      const owner = ownerNames.has(name.toLowerCase()) || (ownerNames.size === 0 && !hasOwner())
       const result = sql.createUser.run(name, await hashSecret(password), Date.now(), owner ? 'owner' : 'member')
       const id = Number(result.lastInsertRowid)
       sql.readAllRooms.run(id)
@@ -2407,8 +2411,10 @@ export function createChat(
       }
 
       if (method === 'POST' && path[2] === 'messages') {
-        limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
-        limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
+        if (user.role !== 'owner') {
+          limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
+          limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
+        }
         const body = await readJson(request)
         const raw = typeof body.body === 'string' ? body.body.trim() : ''
         if (raw.startsWith('/') && !raw.startsWith('//')) {
