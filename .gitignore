@@ -19,6 +19,7 @@ errors.txt
 server/music
 
 public/scram
+public/controller
 public/baremux
 public/libcurl
 public/stomp

@@ -1,4 +1,4 @@
-import { cpSync } from 'node:fs'
+import { cpSync, rmSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -54,10 +54,13 @@ export function setWispEnabled(enabled: boolean) {
   return wispStatus()
 }
 
-const epoxyPath = dirname(createRequire(import.meta.url).resolve('@mercuryworkshop/epoxy-transport'))
+const require = createRequire(import.meta.url)
+const epoxyPath = dirname(require.resolve('@mercuryworkshop/epoxy-transport'))
+const controllerPath = dirname(require.resolve('@mercuryworkshop/scramjet-controller'))
 
 const ASSETS = {
   scram: scramjetPath,
+  controller: controllerPath,
   baremux: baremuxPath,
   libcurl: libcurlPath,
   stomp: stompPath,
@@ -66,9 +69,10 @@ const ASSETS = {
 
 export function copyProxyAssets(publicDir: string) {
   for (const [name, source] of Object.entries(ASSETS)) {
+    rmSync(join(publicDir, name), { recursive: true, force: true })
     cpSync(source, join(publicDir, name), {
       recursive: true,
-      filter: (file) => !/(\.map|\.d\.ts|[\\/]types)$/.test(file),
+      filter: (file) => !/(\.map|\.d\.ts|[\\/]types|[\\/]temp-types-build)$/.test(file),
     })
   }
 }
