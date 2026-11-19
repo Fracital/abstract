@@ -46,6 +46,7 @@ type Room = {
 }
 
 const CHANNELS = [
+  { category: 'info', slug: 'rules', name: 'rules', topic: 'read before you chat', locked: true },
   { category: 'info', slug: 'announcements', name: 'announcements', topic: 'updates from the abstract team', locked: true },
   { category: 'info', slug: 'news', name: 'news', topic: "what's happening out there" },
   { category: 'info', slug: 'links', name: 'links', topic: 'share working links and mirrors' },
@@ -57,6 +58,17 @@ const CHANNELS = [
   { category: 'interests', slug: 'movies', name: 'movies-and-tv', topic: 'what are you watching?' },
   { category: 'support', slug: 'help', name: 'help', topic: 'questions about the site' },
   { category: 'support', slug: 'suggestions', name: 'suggestions', topic: 'ideas to make abstract better' },
+]
+
+const BOT_NAME = 'abstract'
+const RULES = [
+  '**Welcome to abstract.** A few rules keep this place good for everyone:',
+  '**1. Be respectful.** No harassment, hate speech, slurs, or targeting anyone.',
+  '**2. Keep it clean.** No NSFW, gore, or shock content.',
+  '**3. No doxxing.** Never share private info or IP-grabbing / logging links.',
+  '**4. Links stay on-site.** Only links to abstract and its domains are allowed in chat.',
+  '**5. No spam, raids, or ban evasion.** One account per person, play nice.',
+  'Break a rule and the abstract bot will DM you a warning. Keep it up and you will be muted or banned.',
 ]
 
 const EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v')
@@ -538,6 +550,7 @@ export function createChat(
       "INSERT INTO rooms (kind, slug, name, topic, category, position, locked, created) VALUES ('room', ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM rooms), ?, ?)",
     ),
     deleteRoom: db.prepare("DELETE FROM rooms WHERE id = ? AND kind = 'room'"),
+    roomMessageCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE room_id = ?'),
     roomSlug: db.prepare('SELECT slug FROM rooms WHERE id = ?'),
     links: db.prepare('SELECT id, name, url, token, created, active FROM links ORDER BY created DESC'),
     linkById: db.prepare('SELECT id, name, url, token, created, active FROM links WHERE id = ?'),
@@ -675,6 +688,19 @@ export function createChat(
       ON CONFLICT (user_id) DO UPDATE SET type = excluded.type, data = excluded.data, updated = excluded.updated
     `),
     deleteAvatar: db.prepare('DELETE FROM avatars WHERE user_id = ?'),
+  }
+
+  // The abstract bot: a reserved, unloggable account that DMs rule-breakers and
+  // seeds the rules channel.
+  const botRow = sql.account.get(BOT_NAME) as { id: number } | undefined
+  const botUserId = botRow
+    ? Number(botRow.id)
+    : Number(sql.createUser.run(BOT_NAME, 'x-not-a-login', Date.now(), 'owner').lastInsertRowid)
+  {
+    const rulesRoom = sql.roomBySlug.get('rules') as { id: number } | undefined
+    if (rulesRoom && Number((sql.roomMessageCount.get(rulesRoom.id) as { n: number }).n) === 0) {
+      for (const line of RULES) sql.createMessage.run(Number(rulesRoom.id), botUserId, line, Date.now(), null, 0)
+    }
   }
 
   const toUser = (row: Row): User => ({
@@ -1013,14 +1039,19 @@ export function createChat(
       strikes.delete(author.id)
       sql.setMuted.run(now + 10 * 60_000, author.id)
       announce(author.id)
+      dmFromBot(author.id, 'You broke **Rule 1 (be respectful)** too many times, so you are muted for 10 minutes. Please read #rules.')
       throw new ChatError(403, "that message isn't allowed here, and you're timed out for 10 minutes")
     }
+    dmFromBot(author.id, `Heads up: that message broke **Rule 1 (be respectful)** — no slurs or hate. You have used ${recent.length}/3 warnings before a mute. Please read #rules.`)
     throw new ChatError(400, "that message has a word that isn't allowed here")
   }
 
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
     checkWords(author, text)
-    if (hasBlockedLink(text)) throw new ChatError(400, "that link isn't allowed here")
+    if (hasBlockedLink(text)) {
+      dmFromBot(author.id, 'That link broke **Rule 4 (links stay on-site)** — only abstract links are allowed in chat. Doxxing / IP-grabber links break **Rule 3** too. Please read #rules.')
+      throw new ChatError(400, "that link isn't allowed here")
+    }
     const target = Number(replyTo)
     const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
     const result = sql.createMessage.run(room.id, author.id, text, Date.now(), reply, everyone ? 1 : 0)
@@ -1068,6 +1099,26 @@ export function createChat(
         bot: true,
       },
     })
+  }
+
+  // DM a user as the abstract bot (used for rule-break warnings).
+  const dmFromBot = (targetUserId: number, text: string) => {
+    try {
+      if (!botUserId || targetUserId === botUserId) return
+      const [low, high] = [botUserId, targetUserId].sort((a, b) => a - b)
+      const slug = `dm:${low}:${high}`
+      sql.createDm.run(slug, Date.now())
+      const roomId = Number((sql.roomBySlug.get(slug) as { id: number } | undefined)?.id)
+      if (!roomId) return
+      sql.addMember.run(roomId, botUserId)
+      sql.addMember.run(roomId, targetUserId)
+      const result = sql.createMessage.run(roomId, botUserId, text, Date.now(), null, 0)
+      const message = messageById(Number(result.lastInsertRowid))
+      if (message) {
+        emit([targetUserId], 'rooms', {})
+        emit([targetUserId], 'message', { message })
+      }
+    } catch {}
   }
 
   const parseDuration = (value: string | undefined): number | null => {
@@ -2194,7 +2245,7 @@ export function createChat(
     }
 
     if (method === 'GET' && path[0] === 'members') {
-      return { members: sql.members.all().map(toUser) }
+      return { members: sql.members.all().map(toUser).filter((member) => member.id !== botUserId) }
     }
 
     if (method === 'POST' && path[0] === 'presence') {
