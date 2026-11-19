@@ -1313,3 +1313,22 @@
   color: inherit;
   font-size: 1.04em;
 }
+
+.ai-ad {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  margin: 6px 0 10px;
+  overflow: hidden;
+}
+
+.ai-ad_frame {
+  display: block;
+  width: 728px;
+  height: 90px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 8px;
+  color-scheme: light;
+}

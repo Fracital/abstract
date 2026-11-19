@@ -21,6 +21,7 @@ export type ChatReply = { id: number; author: Pick<ChatUser, 'id' | 'name' | 'di
 export type ChatMessage = {
   id: number | string
   remote?: { link: number; name: string }
+  bot?: boolean
   room: number
   author: ChatUser
   body: string
@@ -156,10 +157,14 @@ async function sessionCall<T>(path: string, body?: unknown): Promise<T> {
 export const chatApi = {
   me: () => call<{ profile: ChatProfile | null; recovery: boolean }>('me'),
   authConfig: () => call<{ hcaptchaSiteKey: string | null; hcaptchaRequired: boolean }>('auth-config'),
-  register: (name: string, password: string, hcaptchaToken: string) =>
-    sessionCall<ChatSession>('register', { name, password, hcaptchaToken }),
-  login: (name: string, password: string, hcaptchaToken: string) =>
-    sessionCall<ChatSession>('login', { name, password, hcaptchaToken }),
+  register: (name: string, password: string, hcaptchaToken: string, device = '') =>
+    sessionCall<ChatSession>('register', { name, password, hcaptchaToken, device }),
+  login: (name: string, password: string, hcaptchaToken: string, device = '') =>
+    sessionCall<ChatSession>('login', { name, password, hcaptchaToken, device }),
+  adminLogins: (id: number) =>
+    call<{ logins: { ip: string; device: string; country: string; agent: string; at: number; count: number }[] }>(
+      `admin/logins/${id}`,
+    ),
   recover: (name: string, code: string, password: string) => sessionCall<ChatSession>('recover', { name, code, password }),
   logout: () => sessionCall<{ ok: true }>('logout', {}),
   updateProfile: (changes: ProfileChanges) => call<ChatSession>('me', changes),
@@ -169,6 +174,9 @@ export const chatApi = {
   recoveryCode: () => call<{ code: string }>('me/recovery', {}),
   profile: (id: number) => call<{ profile: ChatProfile }>(`users/${id}`),
   rooms: () => call<{ rooms: ChatRoom[] }>('rooms'),
+  createRoom: (name: string, topic = '', locked = false) =>
+    call<{ id: number; slug: string }>('rooms', { name, topic, locked }),
+  deleteRoom: (id: number) => call<{ ok: true }>(`rooms/${id}`, undefined, 'DELETE'),
   messages: (room: number, before?: number) =>
     call<ChatPage>(`rooms/${room}/messages${before ? `?before=${before}` : ''}`),
   linked: (room: number) => call<{ messages: ChatMessage[] }>(`rooms/${room}/linked`),
@@ -188,8 +196,14 @@ export const chatApi = {
   acceptSite: (id: number, channels: string[]) => call<SiteData>(`sites/${id}/approve`, { channels }),
   resendSite: (id: number) => call<SiteData>(`sites/${id}/retry`, {}),
   removeSite: (id: number) => call<SiteData>(`sites/${id}`, undefined, 'DELETE'),
-  send: (room: number, body: string, reply?: number) =>
-    call<{ message: ChatMessage }>(`rooms/${room}/messages`, { body, reply }),
+  send: (room: number, body: string, reply?: number, visible?: 'me' | 'everyone') =>
+    call<{ message?: ChatMessage; command?: string; ok?: boolean }>(`rooms/${room}/messages`, { body, reply, visible }),
+  members: () => call<{ members: ChatUser[] }>('members'),
+  friends: () => call<{ friends: ChatUser[]; incoming: ChatUser[]; outgoing: ChatUser[] }>('friends'),
+  addFriend: (name: string) => call<{ ok: boolean; accepted?: boolean }>('friends', { name }),
+  acceptFriend: (id: number) => call<{ ok: boolean }>(`friends/${id}/accept`, {}),
+  removeFriend: (id: number) => call<{ ok: boolean }>(`friends/${id}`, undefined, 'DELETE'),
+  presence: (activity: string, detail = '') => call<{ ok: boolean }>('presence', { activity, detail }),
   edit: (id: number, body: string) => call<{ message: ChatMessage }>(`messages/${id}`, { body }),
   react: (id: number, emoji: string) => call<{ reactions: ChatReaction[] }>(`messages/${id}/reactions`, { emoji }),
   setRole: (id: number, role: ChatRole) => call<ChatSession>(`users/${id}/role`, { role }),

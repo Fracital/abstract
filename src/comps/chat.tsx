@@ -53,6 +53,52 @@ const MAX_BODY = 2000
 const COLLAPSED_KEY = 'abstract:chat-collapsed'
 const MENTION_DRAFT = /(?:^|\s)@([a-z0-9_.-]{0,20})$/i
 
+type SlashCommand = { name: string; usage: string; desc: string; rank: number }
+const CHAT_COMMANDS: SlashCommand[] = [
+  { name: 'help', usage: '/help', desc: 'List every command', rank: 0 },
+  { name: 'ping', usage: '/ping', desc: 'Check the bot responds', rank: 0 },
+  { name: 'membercount', usage: '/membercount', desc: 'How many members and who is online', rank: 0 },
+  { name: 'serverinfo', usage: '/serverinfo', desc: 'About this chat', rank: 0 },
+  { name: 'whois', usage: '/whois @user', desc: "Show a member's role", rank: 0 },
+  { name: 'avatar', usage: '/avatar @user', desc: "Link a member's avatar", rank: 0 },
+  { name: 'roll', usage: '/roll [max]', desc: 'Roll a die', rank: 0 },
+  { name: 'flip', usage: '/flip', desc: 'Flip a coin', rank: 0 },
+  { name: '8ball', usage: '/8ball <question>', desc: 'Ask the magic 8-ball', rank: 0 },
+  { name: 'mute', usage: '/mute @user [10m]', desc: 'Time a member out', rank: 1 },
+  { name: 'unmute', usage: '/unmute @user', desc: 'Remove a timeout', rank: 1 },
+  { name: 'warn', usage: '/warn @user [reason]', desc: 'Warn a member', rank: 1 },
+  { name: 'kick', usage: '/kick @user', desc: 'Disconnect a member', rank: 1 },
+  { name: 'purge', usage: '/purge <count|all>', desc: 'Delete recent messages, or the whole channel', rank: 1 },
+  { name: 'lock', usage: '/lock', desc: 'Lock this channel', rank: 1 },
+  { name: 'lockdown', usage: '/lockdown', desc: 'Lock down this channel', rank: 1 },
+  { name: 'unlock', usage: '/unlock', desc: 'Unlock this channel', rank: 1 },
+  { name: 'ban', usage: '/ban @user [reason]', desc: 'Ban a member', rank: 2 },
+  { name: 'unban', usage: '/unban @user', desc: 'Lift a ban', rank: 2 },
+  { name: 'role', usage: '/role @user <member|mod|admin>', desc: "Change a member's role", rank: 2 },
+  { name: 'announce', usage: '/announce <text>', desc: 'Announce to the channel', rank: 2 },
+]
+
+const MEMBER_GROUPS: { role: ChatRole; label: string }[] = [
+  { role: 'owner', label: 'Owner' },
+  { role: 'admin', label: 'Admins' },
+  { role: 'mod', label: 'Mods' },
+  { role: 'member', label: 'Members' },
+]
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  games: 'Playing games',
+  ai: 'Using the AI',
+  chat: 'In chat',
+  browsing: 'Browsing the web',
+}
+const activityText = (entry?: { activity: string; detail: string }) => {
+  if (!entry) return ''
+  if (entry.activity === 'listening' || entry.activity === 'music') {
+    return entry.detail ? `Listening to ${entry.detail}` : 'Listening to music'
+  }
+  return ACTIVITY_LABEL[entry.activity] ?? ''
+}
+
 const order = (index: number) => ({ '--order': index }) as CSSProperties
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const dayKey = (at: number) => new Date(at).toDateString()
@@ -325,11 +371,11 @@ function MessageRow(props: RowProps) {
   return (
     <div
       id={`message-${message.id}`}
-      className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''} ${remote ? 'chat-msg--remote' : ''}`}
+      className={`chat-msg ${grouped ? 'chat-msg--grouped' : ''} ${pinged ? 'chat-msg--ping' : ''} ${remote ? 'chat-msg--remote' : ''} ${message.bot ? 'chat-msg--bot' : ''}`}
     >
       {grouped ? (
         <span className="chat-msg_side-time">{time(message.created)}</span>
-      ) : remote ? (
+      ) : remote || message.bot ? (
         <span className="chat-msg_avatar chat-msg_avatar--static">
           <Avatar user={message.author} />
         </span>
@@ -358,26 +404,32 @@ function MessageRow(props: RowProps) {
         )}
         {!grouped && (
           <div className="chat-msg_head">
-            {remote ? (
-              <span className="chat-msg_author chat-msg_author--member" title={`@${message.author.name} on ${remote.name}`}>
-                {displayName(message.author)}
-              </span>
+            {message.bot ? (
+              <>
+                <span className="chat-msg_author chat-msg_author--member">abstract</span>
+                <span className="chat-msg_app">APP</span>
+              </>
+            ) : remote ? (
+              <>
+                <span className="chat-msg_author chat-msg_author--member" title={`@${message.author.name} on ${remote.name}`}>
+                  {displayName(message.author)}
+                </span>
+                <span className="chat-msg_via" title={`this message lives on ${remote.name}'s server`}>
+                  via {remote.name}
+                </span>
+              </>
             ) : (
-              <button
-                type="button"
-                className={`chat-msg_author chat-msg_author--${message.author.role}`}
-                onClick={(event) => props.onCard(message.author, event)}
-                title={`@${message.author.name}`}
-              >
-                {displayName(message.author)}
-              </button>
-            )}
-            {remote ? (
-              <span className="chat-msg_via" title={`this message lives on ${remote.name}'s server`}>
-                via {remote.name}
-              </span>
-            ) : (
-              <RoleBadge role={message.author.role} />
+              <>
+                <button
+                  type="button"
+                  className={`chat-msg_author chat-msg_author--${message.author.role}`}
+                  onClick={(event) => props.onCard(message.author, event)}
+                  title={`@${message.author.name}`}
+                >
+                  {displayName(message.author)}
+                </button>
+                <RoleBadge role={message.author.role} />
+              </>
             )}
             <span className="chat-msg_time">{time(message.created)}</span>
           </div>
@@ -466,6 +518,15 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [activeId, setActiveId] = useState<number | null>(null)
   const [threads, setThreads] = useState<Record<number, ChatPage>>({})
   const [online, setOnline] = useState<number[]>([])
+  const [members, setMembers] = useState<ChatUser[]>([])
+  const [activities, setActivities] = useState<Record<number, { activity: string; detail: string }>>({})
+  const [friendsOpen, setFriendsOpen] = useState(false)
+  const [friendName, setFriendName] = useState('')
+  const [friendData, setFriendData] = useState<{ friends: ChatUser[]; incoming: ChatUser[]; outgoing: ChatUser[] }>({
+    friends: [],
+    incoming: [],
+    outgoing: [],
+  })
   const [typing, setTyping] = useState<Typing>({})
   const [pings, setPings] = useState<Record<number, number>>({})
   const [connected, setConnected] = useState(true)
@@ -473,11 +534,15 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ChatUser[]>([])
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionUsers, setMentionUsers] = useState<ChatUser[]>([])
   const [mentionIndex, setMentionIndex] = useState(0)
+  const [commandQuery, setCommandQuery] = useState<string | null>(null)
+  const [commandIndex, setCommandIndex] = useState(0)
+  const [commandVisible, setCommandVisible] = useState<'me' | 'everyone'>('me')
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [card, setCard] = useState<Card | null>(null)
   const [picker, setPicker] = useState<Popover | null>(null)
@@ -519,6 +584,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             .map((group) => ({ key: group, insert: group, label: `@${group}`, user: null })),
           ...mentionUsers.map((user) => ({ key: String(user.id), insert: user.name, label: displayName(user), user })),
         ].slice(0, 8)
+
+  const commandMatches =
+    commandQuery === null
+      ? []
+      : CHAT_COMMANDS.filter((command) => RANK[me.role] >= command.rank && command.name.startsWith(commandQuery)).slice(0, 8)
 
   const loadRooms = async () => {
     try {
@@ -625,8 +695,18 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     )
   }
 
+  const clearRoom = (room: number) => {
+    setThreads((current) => (current[room] ? { ...current, [room]: { messages: [], more: false } } : current))
+  }
+
+  const patchRoom = (id: number, locked: boolean) => {
+    setRooms((list) => list.map((room) => (room.id === id ? { ...room, locked } : room)))
+  }
+
   const receive = useEffectEvent(addMessage)
   const forget = useEffectEvent(dropMessage)
+  const cleared = useEffectEvent(clearRoom)
+  const roomPatched = useEffectEvent(patchRoom)
   const edited = useEffectEvent(replaceMessage)
   const reacted = useEffectEvent(setReactions)
 
@@ -694,14 +774,25 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     source.onerror = () => setConnected(false)
     on('ready', (data) => {
       setOnline(data.online as number[])
+      const list = (data.activities as { id: number; activity: string; detail: string }[]) ?? []
+      setActivities(Object.fromEntries(list.map((entry) => [entry.id, { activity: entry.activity, detail: entry.detail }])))
       void reconnected()
     })
     on('presence', (data) => setOnline(data.online as number[]))
+    on('activity', (data) =>
+      setActivities((current) => ({
+        ...current,
+        [data.id as number]: { activity: data.activity as string, detail: (data.detail as string) ?? '' },
+      })),
+    )
     on('message', (data) => receive(data.message as ChatMessage))
     on('edit', (data) => edited(data.message as ChatMessage))
     on('delete', (data) => forget(data.room as number, data.id as number | string))
+    on('clear', (data) => cleared(data.room as number))
+    on('room', (data) => roomPatched(data.id as number, Boolean(data.locked)))
     on('react', (data) => reacted(data.room as number, data.id as number | string, data.reactions as ChatReaction[]))
     on('links', () => void reconnected())
+    on('rooms', () => void loadRooms())
     on('sites', (data) => setSiteRequests(data.pending as number))
     on('typing', (data) => showTyping(data.room as number, data.user as ChatUser))
     on('user', (data) => updateUser(data.user as ChatProfile))
@@ -806,6 +897,38 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     }
   }
 
+  const loadFriends = () => chatApi.friends().then(setFriendData).catch(() => {})
+  useEffect(() => {
+    void loadFriends()
+  }, [])
+  const addFriend = async () => {
+    const name = friendName.trim()
+    if (!name) return
+    try {
+      await chatApi.addFriend(name)
+      setFriendName('')
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+  const acceptFriend = async (id: number) => {
+    try {
+      await chatApi.acceptFriend(id)
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+  const removeFriend = async (id: number) => {
+    try {
+      await chatApi.removeFriend(id)
+      await loadFriends()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
   const showCard = (user: ChatUser, event: MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     setPicker(null)
@@ -833,6 +956,28 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
       input?.focus()
       input?.setSelectionRange(start + emoji.length, start + emoji.length)
     })
+  }
+
+  const createChannel = async () => {
+    const name = window.prompt('new channel name (letters, numbers and dashes)')?.trim()
+    if (!name) return
+    try {
+      await chatApi.createRoom(name)
+      await loadRooms()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
+  }
+
+  const deleteChannel = async (room: ChatRoom) => {
+    if (!window.confirm(`delete #${room.name}? this removes every message in it.`)) return
+    try {
+      await chatApi.deleteRoom(room.id)
+      if (activeId === room.id) setActiveId(null)
+      await loadRooms()
+    } catch (reason) {
+      setError(messageOf(reason))
+    }
   }
 
   const react = async (message: ChatMessage, emoji: string) => {
@@ -872,16 +1017,31 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     setDraft('')
     setReplyTo(null)
     setMentionQuery(null)
+    setCommandQuery(null)
     stickRef.current = true
+    const isCommand = body.startsWith('/') && !body.startsWith('//')
     try {
-      const { message } = await chatApi.send(activeId, body, localId(reply))
-      addMessage(message)
+      const result = await chatApi.send(activeId, body, localId(reply), isCommand ? commandVisible : undefined)
+      if (result.message) addMessage(result.message)
     } catch (reason) {
       setDraft(body)
       setReplyTo(reply)
       setError(messageOf(reason))
     }
   }
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
+    const load = () => chatApi.members().then(({ members: list }) => setMembers(list)).catch(() => {})
+    void load()
+    const timer = window.setInterval(load, 120_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const remove = async (message: ChatMessage) => {
     if (typeof message.id !== 'number') return
@@ -911,9 +1071,24 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     })
   }
 
+  const pickCommand = (command: SlashCommand) => {
+    const needsArg = /[<@[]/.test(command.usage.slice(command.name.length + 1))
+    const next = `/${command.name}${needsArg ? ' ' : ''}`
+    setDraft(next)
+    setCommandQuery(null)
+    window.requestAnimationFrame(() => {
+      const input = inputRef.current
+      input?.focus()
+      input?.setSelectionRange(next.length, next.length)
+    })
+  }
+
   const onInput = (value: string, caret: number) => {
     setDraft(value)
-    const match = MENTION_DRAFT.exec(value.slice(0, caret))
+    const command = /^\/(\w{0,20})$/.exec(value)
+    setCommandQuery(command ? command[1].toLowerCase() : null)
+    setCommandIndex(0)
+    const match = command ? null : MENTION_DRAFT.exec(value.slice(0, caret))
     setMentionQuery(match ? match[1] : null)
     setMentionIndex(0)
     if (activeId !== null && value && Date.now() - typingSentRef.current > 2500) {
@@ -923,6 +1098,23 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (commandMatches.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setCommandIndex((index) => (index + step + commandMatches.length) % commandMatches.length)
+        return
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault()
+        pickCommand(commandMatches[Math.min(commandIndex, commandMatches.length - 1)])
+        return
+      }
+      if (event.key === 'Escape') {
+        setCommandQuery(null)
+        return
+      }
+    }
     if (suggestions.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -1068,6 +1260,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           )}
         </div>
 
+        <button
+          type="button"
+          className="chat-side_friends"
+          onClick={() => {
+            setFriendsOpen(true)
+            void loadFriends()
+          }}
+        >
+          <span>Friends</span>
+          {friendData.incoming.length > 0 && <span className="chat-side_friends-badge">{friendData.incoming.length}</span>}
+        </button>
         <nav className="chat-side_list">
           {categories.map((category) => {
             const closed = collapsed.includes(category.name)
@@ -1089,6 +1292,11 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
               </section>
             )
           })}
+          {staff && (
+            <button type="button" className="chat-side_create" onClick={() => void createChannel()}>
+              + new channel
+            </button>
+          )}
           <section className="chat-category">
             <h2 className="chat-category_title">direct messages</h2>
             {dms.length === 0 && <p className="chat-side_empty">search a username above to start one</p>}
@@ -1144,6 +1352,17 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
             </div>
           )}
           {!connected && <span className="chat-main_status">reconnecting…</span>}
+          {staff && active?.kind === 'room' && (
+            <button
+              type="button"
+              className="chat-icon-button chat-main_delete"
+              onClick={() => void deleteChannel(active)}
+              aria-label="delete channel"
+              title="delete channel"
+            >
+              <TrashIcon className="chat-icon-button_icon" />
+            </button>
+          )}
         </header>
 
         <div ref={listRef} className="chat-list" onScroll={onScroll}>
@@ -1217,10 +1436,54 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
                   ok
                 </button>
               </span>
+            ) : notice ? (
+              <span className="chat-composer_notice">{notice}</span>
             ) : (
               typingText
             )}
           </p>
+
+          {draft.startsWith('/') && !draft.startsWith('//') && (
+            <div className="chat-cmdvis">
+              <span className="chat-cmdvis_label">reply shows to</span>
+              <button
+                type="button"
+                className={`chat-cmdvis_opt ${commandVisible === 'me' ? 'chat-cmdvis_opt--on' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setCommandVisible('me')}
+              >
+                only me
+              </button>
+              <button
+                type="button"
+                className={`chat-cmdvis_opt ${commandVisible === 'everyone' ? 'chat-cmdvis_opt--on' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setCommandVisible('everyone')}
+              >
+                everyone
+              </button>
+            </div>
+          )}
+
+          {commandMatches.length > 0 && (
+            <div className="chat-commands" role="listbox" aria-label="commands">
+              <div className="chat-commands_title">Commands</div>
+              {commandMatches.map((command, index) => (
+                <button
+                  key={command.name}
+                  type="button"
+                  role="option"
+                  aria-selected={index === commandIndex}
+                  className={`chat-commands_item ${index === commandIndex ? 'chat-commands_item--active' : ''}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickCommand(command)}
+                >
+                  <span className="chat-commands_usage">{command.usage}</span>
+                  <span className="chat-commands_desc">{command.desc}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {suggestions.length > 0 && (
             <div className="chat-suggest" role="listbox" aria-label="mention someone">
@@ -1267,7 +1530,10 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
               maxLength={MAX_BODY}
               onChange={(event) => onInput(event.target.value, event.target.selectionStart)}
               onKeyDown={onKeyDown}
-              onBlur={() => setMentionQuery(null)}
+              onBlur={() => {
+                setMentionQuery(null)
+                setCommandQuery(null)
+              }}
               placeholder={
                 blockedText ||
                 (active ? `message ${active.kind === 'room' ? '#' : ''}${roomName(active)}` : 'message')
@@ -1291,6 +1557,152 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           </div>
         </form>
       </section>
+
+      {active && active.kind === 'room' && (
+        <aside className="chat-members" aria-label="members">
+          <div className="chat-members_head">Members — {members.length.toLocaleString()}</div>
+          <div className="chat-members_scroll">
+            {MEMBER_GROUPS.map((group) => {
+              const list = members
+                .filter((member) => member.role === group.role)
+                .sort(
+                  (a, b) =>
+                    Number(online.includes(b.id)) - Number(online.includes(a.id)) ||
+                    displayName(a).localeCompare(displayName(b)),
+                )
+              if (!list.length) return null
+              return (
+                <div className="chat-members_group" key={group.role}>
+                  <div className="chat-members_label">
+                    {group.label} — {list.length.toLocaleString()}
+                  </div>
+                  {list.map((member) => {
+                    const isOnline = online.includes(member.id)
+                    const status = isOnline ? activityText(activities[member.id]) : ''
+                    return (
+                      <button
+                        type="button"
+                        key={member.id}
+                        className={`chat-members_item ${isOnline ? '' : 'chat-members_item--offline'}`}
+                        onClick={(event) => showCard(member, event)}
+                      >
+                        <span className="chat-members_avatar">
+                          <Avatar user={member} size="sm" />
+                          <span className={`chat-members_dot ${isOnline ? 'chat-members_dot--online' : ''}`} />
+                        </span>
+                        <span className="chat-members_text">
+                          <span className="chat-members_name">{displayName(member)}</span>
+                          {status && <span className="chat-members_activity">{status}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </aside>
+      )}
+
+      {friendsOpen && (
+        <div className="friends" role="dialog" aria-modal="true" aria-label="friends">
+          <div className="friends_backdrop" onClick={() => setFriendsOpen(false)} />
+          <div className="friends_card">
+            <header className="friends_head">
+              <h2 className="friends_title">Friends</h2>
+              <button type="button" className="friends_x" onClick={() => setFriendsOpen(false)} aria-label="close">
+                ✕
+              </button>
+            </header>
+            <form
+              className="friends_add"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void addFriend()
+              }}
+            >
+              <input
+                className="friends_input"
+                value={friendName}
+                onChange={(event) => setFriendName(event.target.value)}
+                placeholder="add a friend by username"
+                aria-label="add a friend"
+              />
+              <button type="submit" className="friends_addbtn" disabled={!friendName.trim()}>
+                Add
+              </button>
+            </form>
+            {friendData.incoming.length > 0 && (
+              <section className="friends_section">
+                <div className="friends_label">Requests — {friendData.incoming.length}</div>
+                {friendData.incoming.map((person) => (
+                  <div className="friends_row" key={person.id}>
+                    <Avatar user={person} size="sm" />
+                    <span className="friends_name">{displayName(person)}</span>
+                    <button type="button" className="friends_accept" onClick={() => void acceptFriend(person.id)}>
+                      Accept
+                    </button>
+                    <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                      Decline
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+            <section className="friends_section">
+              <div className="friends_label">Your friends — {friendData.friends.length}</div>
+              {friendData.friends.length === 0 ? (
+                <p className="friends_empty">no friends yet — add someone above</p>
+              ) : (
+                friendData.friends.map((person) => {
+                  const isOnline = online.includes(person.id)
+                  const status = isOnline ? activityText(activities[person.id]) : ''
+                  return (
+                    <div className="friends_row" key={person.id}>
+                      <span className="chat-members_avatar">
+                        <Avatar user={person} size="sm" />
+                        <span className={`chat-members_dot ${isOnline ? 'chat-members_dot--online' : ''}`} />
+                      </span>
+                      <span className="friends_text">
+                        <span className="friends_name">{displayName(person)}</span>
+                        {status && <span className="chat-members_activity">{status}</span>}
+                      </span>
+                      <button
+                        type="button"
+                        className="friends_msg"
+                        onClick={() => {
+                          setFriendsOpen(false)
+                          void openDm(person.name)
+                        }}
+                      >
+                        Message
+                      </button>
+                      <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                        Remove
+                      </button>
+                    </div>
+                  )
+                })
+              )}
+            </section>
+            {friendData.outgoing.length > 0 && (
+              <section className="friends_section">
+                <div className="friends_label">Pending — {friendData.outgoing.length}</div>
+                {friendData.outgoing.map((person) => (
+                  <div className="friends_row" key={person.id}>
+                    <Avatar user={person} size="sm" />
+                    <span className="friends_name">{displayName(person)}</span>
+                    <span className="friends_pending">sent</span>
+                    <button type="button" className="friends_decline" onClick={() => void removeFriend(person.id)}>
+                      Cancel
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        </div>
+      )}
 
       {picker && (
         <EmojiPicker

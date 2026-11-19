@@ -2,15 +2,21 @@ import type { IncomingMessage } from 'node:http'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
+import { handleAiAdmin } from './server/ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
 import { createChat } from './server/chat.ts'
+import { handleGameProxy } from './server/games.ts'
+import { handleOperations } from './server/operations.ts'
+import { handleUpdates, handleUpdatesAdmin } from './server/updates.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
-    if (request.url?.split('?')[0] === '/api/mullvad/locations') void handleMullvadLocations(request, response)
+    const path = request.url?.split('?')[0] ?? ''
+    if (path === '/api/mullvad/locations') void handleMullvadLocations(request, response)
+    else if (path.startsWith('/api/gm/')) void handleGameProxy(request, response)
     else next()
   }
   return {
@@ -65,6 +71,39 @@ function chatServer(getChat: () => ReturnType<typeof createChat>): Plugin {
   }
 }
 
+function adminServer(getChat: () => ReturnType<typeof createChat>, ai: AiConfig): Plugin {
+  const admin = {
+    isAdmin: (request: IncomingMessage) => getChat().isAdmin(request),
+    userId: (request: IncomingMessage) => getChat().getUserId(request),
+  }
+  const route: Connect.NextHandleFunction = (request, response, next) => {
+    const path = request.url?.split('?')[0] ?? ''
+    if (path === '/api/admin/ops' || path.startsWith('/api/admin/ops/')) {
+      void handleOperations(request, response, {
+        cloudflareToken: process.env.CLOUDFLARE_API_TOKEN,
+        spaceshipApiKey: process.env.SPACESHIP_API_KEY,
+        spaceshipApiSecret: process.env.SPACESHIP_API_SECRET,
+        ...admin,
+      })
+    } else if (path === '/api/admin/ai' || path.startsWith('/api/admin/ai/')) {
+      void handleAiAdmin(request, response, { ai, ...admin, userName: (id) => getChat().nameOf(id) })
+    } else if (path === '/api/updates') {
+      handleUpdates(request, response)
+    } else if (path === '/api/admin/updates') {
+      void handleUpdatesAdmin(request, response, { isAdmin: admin.isAdmin })
+    } else next()
+  }
+  return {
+    name: 'admin-server',
+    configureServer(server) {
+      server.middlewares.use(route)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(route)
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['ai_', 'CHAT_', 'MUSIC_'])
   const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
@@ -84,10 +123,7 @@ export default defineConfig(({ mode }) => {
   }
   const ai = {
     apiKey: env.ai_key,
-    baseUrl: env.ai_base,
-    fallbackKey: env.ai_fallback_key,
-    fallbackBase: env.ai_fallback_base,
-    userWeeklyTokenLimit: Number(env.ai_user_weekly_token_limit) || 100_000,
+    userDailyTokenLimit: Number(env.ai_user_daily_token_limit) || 250_000,
     maxOutputTokens: Number(env.ai_max_output_tokens) || 1024,
     usageFile: env.ai_usage_file || 'data/ai-user-token-usage.json',
     hcaptchaSiteKey: env.ai_hcaptcha_site_key,
@@ -103,6 +139,7 @@ export default defineConfig(({ mode }) => {
       proxies(),
       aiRelay(ai),
       chatServer(getChat),
+      adminServer(getChat, ai),
     ],
     build: {
       rolldownOptions: {

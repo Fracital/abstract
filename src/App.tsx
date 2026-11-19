@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { chatApi } from './chat-api'
+import { usePlayer } from './music-player'
 import Ai from './comps/ai'
 import Admin from './comps/admin'
 import Browser from './comps/browser'
@@ -10,6 +12,7 @@ import Pet from './comps/pet'
 import Profile from './comps/profile'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
+import Updates from './comps/updates'
 import { useForwardPointer } from './forward-pointer'
 import { THEMES, useSettings } from './settings-store'
 import './App.css'
@@ -23,6 +26,32 @@ function App() {
   const backgroundRef = useRef<HTMLIFrameElement>(null)
   const [section, setSection] = useState('home')
   const [site, setSite] = useState<string | null>(null)
+
+  const player = usePlayer()
+  const track = player.queue[player.index] ?? null
+  let activity = 'online'
+  let detail = ''
+  if (site) activity = 'browsing'
+  else if (section === 'games') activity = 'games'
+  else if (section === 'ai') activity = 'ai'
+  else if (section === 'chat') activity = 'chat'
+  else if (section === 'music') activity = 'music'
+  if (player.playing && track) {
+    activity = section === 'music' ? 'music' : 'listening'
+    detail = track.artist ? `${track.title} — ${track.artist}` : track.title
+  }
+
+  const [canReport, setCanReport] = useState(false)
+  useEffect(() => {
+    chatApi.me().then(({ profile }) => setCanReport(Boolean(profile))).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (!canReport) return
+    const report = () => chatApi.presence(activity, detail).catch(() => {})
+    report()
+    const timer = window.setInterval(report, 30_000)
+    return () => window.clearInterval(timer)
+  }, [canReport, activity, detail])
 
   useForwardPointer(backgroundRef, interactiveBackground && site === null, backgroundSrc)
 
@@ -60,6 +89,7 @@ function App() {
 
       {site && <Browser key={site} url={site} onClose={() => setSite(null)} />}
       {section !== 'music' && <MiniPlayer onOpen={() => select('music')} />}
+      <Updates />
       <Pet />
     </div>
   )

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 const ANYWHERE = [
   'nigger',
   'nigga',
@@ -70,7 +73,40 @@ const normalize = (text: string) =>
 
 const joinSpacedLetters = (text: string) => text.replace(/(?<![a-z])([a-z])[^a-z]{1,2}(?=[a-z](?![a-z]))/g, '$1')
 
+const ALLOW = new Set(
+  [
+    'sex', 'sexy', 'sexed', 'sexes', 'sexual', 'sexuals', 'sexo', 'sexier', 'sexist',
+    'abuse', 'abused', 'abuser', 'abusers', 'abuses', 'abusing', 'abusive',
+    'damn', 'damned', 'damns', 'damnit', 'dammit',
+    'hell', 'hells', 'crap', 'crappy', 'craps',
+    'suck', 'sucks', 'sucked', 'sucker', 'suckers', 'sucking',
+    'screw', 'screwed', 'screwing', 'screws',
+    'butt', 'butts', 'lust', 'lusts', 'lusting', 'lusty',
+    'balls', 'boob', 'boobs', 'booby', 'booty', 'horny',
+    'naked', 'nude', 'nudes', 'nudity', 'erotic', 'erotica', 'kinky',
+    'poo', 'poop', 'fart', 'farts', 'jerk', 'jerks', 'bum', 'bums',
+    'bloody', 'bugger', 'piss', 'pissed',
+    'gay', 'gae', 'lez', 'homo', 'queer',
+    'tit', 'tits', 'nad', 'nads', 'gob', 'ho', 'hoe',
+    'aeolus', 'moron', 'morons', 'dang', 'darn',
+  ].map((word) => normalize(word)),
+)
+
+const PROFANITY = new Set(
+  readFileSync(resolve(import.meta.dirname, 'profanity-en.txt'), 'utf8')
+    .split('\n')
+    .map((line) => normalize(line.trim()))
+    .filter((word) => word.length >= 4 && !ALLOW.has(word)),
+)
+
+const hasProfanityWord = (clean: string) => (clean.match(/[a-z']+/g) ?? []).some((word) => PROFANITY.has(word))
+
 export function hasBlockedWord(text: string) {
   const clean = normalize(text)
-  return ANYWHERE_PATTERN.test(clean) || WHOLE_WORD_PATTERN.test(clean) || WHOLE_WORD_PATTERN.test(joinSpacedLetters(clean))
+  return (
+    ANYWHERE_PATTERN.test(clean) ||
+    WHOLE_WORD_PATTERN.test(clean) ||
+    WHOLE_WORD_PATTERN.test(joinSpacedLetters(clean)) ||
+    hasProfanityWord(clean)
+  )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { chatApi, messageOf, type ChatSession } from '../chat-api'
+import { deviceId } from '../device'
 import { useHCaptcha } from './hcaptcha'
 import './auth.css'
 
@@ -37,11 +38,12 @@ function AuthCard({ onSignedIn, note }: AuthCardProps) {
     setBusy(true)
     setError('')
     try {
+      const device = await deviceId().catch(() => '')
       const session =
         mode === 'login'
-          ? await chatApi.login(name, password, captchaSiteKey ? await getHCaptchaToken() : '')
+          ? await chatApi.login(name, password, captchaSiteKey ? await getHCaptchaToken() : '', device)
           : mode === 'register'
-            ? await chatApi.register(name, password, captchaSiteKey ? await getHCaptchaToken() : '')
+            ? await chatApi.register(name, password, captchaSiteKey ? await getHCaptchaToken() : '', device)
             : await chatApi.recover(name, code, password)
       onSignedIn(session)
     } catch (reason) {
