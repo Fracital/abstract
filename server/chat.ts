@@ -60,7 +60,7 @@ const CHANNELS = [
   { category: 'support', slug: 'suggestions', name: 'suggestions', topic: 'ideas to make abstract better' },
 ]
 
-const BOT_NAME = 'abstract'
+const BOT_NAME = 'abstract-bot'
 const RULES = [
   '**Welcome to abstract.** A few rules keep this place good for everyone:',
   '**1. Be respectful.** No harassment, hate speech, slurs, or targeting anyone.',
