@@ -570,6 +570,7 @@ export function createChat(
     siteOurApi: db.prepare('UPDATE sites SET our_api = ? WHERE id = ?'),
     deleteSite: db.prepare('DELETE FROM sites WHERE id = ?'),
     admins: db.prepare("SELECT id FROM users WHERE role IN ('owner', 'admin')"),
+    owners: db.prepare("SELECT id FROM users WHERE role = 'owner'"),
     allUsers: db.prepare('SELECT id, name, display_name, role, banned, muted_until, created FROM users ORDER BY name COLLATE NOCASE'),
     countUsers: db.prepare('SELECT COUNT(*) AS count FROM users'),
     countMessages: db.prepare('SELECT COUNT(*) AS count FROM messages'),
@@ -1040,9 +1041,11 @@ export function createChat(
       sql.setMuted.run(now + 10 * 60_000, author.id)
       announce(author.id)
       dmFromBot(author.id, 'You broke **Rule 1 (be respectful)** too many times, so you are muted for 10 minutes. Please read #rules.')
+      reportBreak(author.id, 'broke **Rule 1 (be respectful)** 3 times and was auto-muted for 10m.', text)
       throw new ChatError(403, "that message isn't allowed here, and you're timed out for 10 minutes")
     }
     dmFromBot(author.id, `Heads up: that message broke **Rule 1 (be respectful)** — no slurs or hate. You have used ${recent.length}/3 warnings before a mute. Please read #rules.`)
+    reportBreak(author.id, `broke **Rule 1 (be respectful)** — warning ${recent.length}/3.`, text)
     throw new ChatError(400, "that message has a word that isn't allowed here")
   }
 
@@ -1050,6 +1053,7 @@ export function createChat(
     checkWords(author, text)
     if (hasBlockedLink(text)) {
       dmFromBot(author.id, 'That link broke **Rule 4 (links stay on-site)** — only abstract links are allowed in chat. Doxxing / IP-grabber links break **Rule 3** too. Please read #rules.')
+      reportBreak(author.id, 'broke **Rule 4 (links)** — posted a disallowed link.', text)
       throw new ChatError(400, "that link isn't allowed here")
     }
     const target = Number(replyTo)
@@ -1119,6 +1123,19 @@ export function createChat(
         emit([targetUserId], 'message', { message })
       }
     } catch {}
+  }
+
+  // Report a rule break to every owner so they can decide to ban/kick/timeout.
+  const reportBreak = (authorId: number, violation: string, text: string) => {
+    const row = sql.userName.get(authorId) as { name?: string } | undefined
+    const name = row?.name ? String(row.name) : `user ${authorId}`
+    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+    const report = `🚨 **@${name}** ${violation}\n> ${snippet}\nDecide: \`/ban @${name}\` · \`/kick @${name}\` · \`/mute @${name} 1h\``
+    for (const owner of sql.owners.all() as { id: number }[]) {
+      const ownerId = Number(owner.id)
+      if (ownerId === botUserId || ownerId === authorId) continue
+      dmFromBot(ownerId, report)
+    }
   }
 
   const parseDuration = (value: string | undefined): number | null => {
