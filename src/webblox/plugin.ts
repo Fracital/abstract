@@ -50,7 +50,7 @@ type FetchContext = {
   request: { initialHeaders: { constructor: { fromRawHeaders(raw: [string, string][]): unknown } } };
 };
 type FetchResult = { response?: { body: string; headers: unknown; status: number; statusText: string } };
-type PluginHost = { hooks: { init: { post: unknown }; fetch: { intercept: unknown } } };
+type PluginHost = { hooks: { init: { post: unknown }; fetch?: { intercept?: unknown } } };
 type PluginBase = { install(host: PluginHost): void; tap(hook: unknown, handler: (...args: never[]) => void): void };
 export type ManagedPluginClass = new (name: string, dependencies: string[]) => PluginBase;
 
@@ -194,23 +194,34 @@ export function createBloxLaunchPlugin(ManagedPlugin: ManagedPluginClass, option
   }
 
   // Accounts on Roblox's web client are sent to /games/start instead of a protocol uri.
+  // This runs on EVERY fetch, including the roblox.com document itself, so it must
+  // never throw or touch `result` except for a real /games/start navigation —
+  // otherwise it would corrupt an ordinary page load. The context shape differs
+  // between Scramjet builds, so every field access is guarded.
   function interceptNavigation(context: FetchContext, result: FetchResult): void {
-    const { parsed } = context;
-    if (parsed.isIframe) return;
-    if (parsed.destination !== "document" && parsed.destination !== "iframe") return;
-    const launch = parseGamesStart(parsed.url.href);
-    if (!launch) return;
-    const Headers = context.request.initialHeaders.constructor;
-    result.response = {
-      body: LAUNCHING_PAGE,
-      headers: Headers.fromRawHeaders([
-        ["content-type", "text/html; charset=utf-8"],
-        ["cache-control", "no-store"],
-      ]),
-      status: 200,
-      statusText: "OK",
-    };
-    openBlox(launch);
+    try {
+      const parsed = context?.parsed;
+      const href = parsed?.url?.href;
+      if (!href || parsed.isIframe) return;
+      if (parsed.destination !== "document" && parsed.destination !== "iframe") return;
+      const launch = parseGamesStart(href);
+      if (!launch) return;
+      const Headers = context.request?.initialHeaders?.constructor;
+      if (Headers?.fromRawHeaders && result) {
+        result.response = {
+          body: LAUNCHING_PAGE,
+          headers: Headers.fromRawHeaders([
+            ["content-type", "text/html; charset=utf-8"],
+            ["cache-control", "no-store"],
+          ]),
+          status: 200,
+          statusText: "OK",
+        };
+      }
+      openBlox(launch);
+    } catch (error) {
+      console.error("[webblox] navigation intercept failed", error);
+    }
   }
 
   class BloxLaunchPlugin extends ManagedPlugin {
@@ -220,8 +231,21 @@ export function createBloxLaunchPlugin(ManagedPlugin: ManagedPluginClass, option
 
     install(host: PluginHost): void {
       super.install(host);
-      this.tap(host.hooks.init.post, hookWindow);
-      this.tap(host.hooks.fetch.intercept, interceptNavigation);
+      // Isolate the hooks: a failure wiring launch interception must never
+      // break the frame itself.
+      this.tap(host.hooks.init.post, (context: InitContext) => {
+        try {
+          hookWindow(context);
+        } catch (error) {
+          console.error("[webblox] launch hook failed", error);
+        }
+      });
+      // Not every Scramjet build exposes a fetch-intercept hook. Tapping an
+      // undefined hook throws and would break the whole frame (it then falls
+      // back to serving the host app), so only wire it when it exists — the
+      // window.open / click / iframe-src traps still catch launches without it.
+      const intercept = host.hooks.fetch?.intercept;
+      if (intercept) this.tap(intercept, interceptNavigation);
     }
   }
   return new BloxLaunchPlugin();
