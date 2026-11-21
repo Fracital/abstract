@@ -1,9 +1,6 @@
-import { usePrivacyChoices } from '../privacy'
 import './rev-rail.css'
 
 function RevRail() {
-  const { ads } = usePrivacyChoices()
-  if (!ads) return null
   return (
     <aside className="rev-rail" aria-label="advertisement">
       <div className="rev-rail__slot" data-ad="right-rail-1" />

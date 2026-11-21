@@ -42,11 +42,7 @@
           'suki-is.best',
         ])
         const host = location.hostname.toLowerCase()
-        if (!publishers.has(host) || navigator.globalPrivacyControl) return
-        try {
-          const choices = localStorage.getItem('abstract.privacy.v1')
-          if (choices !== null && choices !== 'ads' && choices !== 'both') return
-        } catch { return }
+        if (!publishers.has(host)) return
         const script = document.createElement('script')
         script.src = 'https://js.rev.iq/' + host
         script.defer = true
