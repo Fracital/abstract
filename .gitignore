@@ -35,3 +35,6 @@ public/epoxy
 *.njsproj
 *.sln
 *.sw?
+
+# Refract partner kit (contains secret refract-partner.env)
+refract-partner-kit-abstract/

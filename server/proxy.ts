@@ -22,7 +22,9 @@ Object.assign(wisp.options, {
 })
 
 export function handleWispUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-  if (!request.url?.startsWith('/wisp/')) return false
+  // /wisp/ is the site proxy; /fairs/ is the Refract play folder's Wisp (it
+  // tunnels to the Refract backend). Both are the same generic Wisp server.
+  if (!(request.url?.startsWith('/wisp/') || request.url?.startsWith('/fairs/'))) return false
   if (!wispEnabled) {
     socket.destroy()
     return true

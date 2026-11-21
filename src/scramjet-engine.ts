@@ -12,7 +12,7 @@ import {
   type PageChange,
   type ProxyEngine,
 } from './proxy'
-import { bloxUrl, createBloxLaunchPlugin, type ManagedPluginClass } from './webblox/plugin'
+import { createRobloxEmbed, type RobloxEmbed } from './refract/refract-roblox-embed.min.js'
 
 export const DEFAULT_EXTENSIONS = [
   { id: 'ddkjiahejlhfcafbddmgiahcphecmpfh', name: 'uBlock Origin Lite' },
@@ -200,20 +200,41 @@ export async function startScramjetEngine(serviceworker: ServiceWorker): Promise
     fetchText: async (url) => new TextDecoder().decode(await download(controller.transport, url)),
   }
 
+  // Refract embed: its launch plugin catches roblox.com's Play inside the proxy
+  // and opens the Refract play folder (/blox/blox.html) for that place, signed by
+  // our mint endpoint. One embed per controller; its plugin goes on roblox frames.
+  let robloxEmbed: RobloxEmbed | null = null
+  const getRobloxEmbed = () => {
+    robloxEmbed ??= createRobloxEmbed({
+      playPage: '/blox/blox.html',
+      ManagedPlugin,
+      unrewrite: (client, url) => (client as { unrewriteUrl(url: string): string }).unrewriteUrl(url),
+      exportCookies: async () => {
+        await controller.wait()
+        try {
+          const jar: unknown = JSON.parse(controller.cookieJar.dump())
+          return jar && typeof jar === 'object' && !Array.isArray(jar) ? (jar as Record<string, unknown>) : {}
+        } catch {
+          return {}
+        }
+      },
+      mint: async () => {
+        const response = await fetch('/api/refract-mint', { method: 'POST', credentials: 'same-origin' })
+        if (!response.ok) throw new Error('mint failed')
+        return (await response.json()).token
+      },
+      onFailure: (failure) => console.warn('refract embed:', failure),
+    })
+    return robloxEmbed
+  }
+
   return {
     extensions,
     createFrame(tabId, onChange, options) {
       const iframe = document.createElement('iframe')
       const plugins = [sapphire.createPlugin(tabId), new PageWatch(onChange)]
-      if (options?.roblox) {
-        // Catch roblox.com's Play and open the web client (/blox/) on that place
-        // in a new window. Its Wisp defaults to /wisp/ on this host.
-        plugins.push(
-          createBloxLaunchPlugin(ManagedPlugin as unknown as ManagedPluginClass, {
-            url: (launch) => bloxUrl('/blox/', launch),
-          }) as unknown as PageWatch,
-        )
-      }
+      // The embed's launch plugin must be registered LAST.
+      if (options?.roblox) plugins.push(getRobloxEmbed().plugin as unknown as PageWatch)
       const frame = controller.createFrame(iframe, { plugins })
       return {
         iframe,
