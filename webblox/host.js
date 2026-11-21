@@ -350,19 +350,31 @@ async function trySession(value, manual) {
 
 // Joining needs a signed-in account (gamejoin answers 524 "Not authorized"
 // otherwise), so this runs before the engine starts and only then.
-function askForSession(expired) {
+function askForSession({ expired = false, dismissable = false } = {}) {
   return new Promise((resolve) => {
     const shade = document.createElement("div");
     shade.className = "session";
     shade.innerHTML = `
-      <form novalidate aria-labelledby="session-title">
-        <h1 id="session-title"></h1>
-        <p>If this site has a proxy browser, sign in to roblox.com there (choose the email one-time code), then press Sign in here.</p>
-        <p>Or paste the value of your <code>.ROBLOSECURITY</code> cookie. It stays in this browser and is sent only to Roblox, encrypted end to end.</p>
-        <input name="cookie" type="password" autocomplete="off" spellcheck="false" aria-label=".ROBLOSECURITY (optional)" aria-describedby="session-error">
+      <form class="wb-login" novalidate aria-labelledby="session-title">
+        <div class="wb-login-head">
+          <img class="wb-login-logo" src="/logo.png" alt="">
+          <div>
+            <h1 id="session-title"></h1>
+            <p class="wb-login-sub">Join experiences with your own Roblox account.</p>
+          </div>
+        </div>
+        <ol class="wb-login-steps">
+          <li>Sign in to roblox.com in the proxy browser (use <b>Email me a One-Time Code</b>), then press Sign in below.</li>
+          <li>Or paste your <code>.ROBLOSECURITY</code> cookie value instead.</li>
+        </ol>
+        <label class="wb-login-field">
+          <span>.ROBLOSECURITY <em>(optional)</em></span>
+          <input name="cookie" type="password" autocomplete="off" spellcheck="false" placeholder="_|WARNING:-DO-NOT-SHARE-THIS…" aria-label=".ROBLOSECURITY (optional)" aria-describedby="session-error">
+        </label>
+        <p class="wb-login-note">Your cookie stays in this browser and is sent only to Roblox, encrypted end to end.</p>
         <p class="error" id="session-error" role="alert"></p>
         <div class="actions">
-          <button type="button" class="secondary">Back</button>
+          <button type="button" class="secondary">${dismissable ? "Cancel" : "Back"}</button>
           <button type="submit">Sign in</button>
         </div>
       </form>`;
@@ -370,7 +382,7 @@ function askForSession(expired) {
     const input = form.querySelector("input");
     const error = form.querySelector(".error");
     const [back, submit] = form.querySelectorAll("button");
-    form.querySelector("h1").textContent = expired ? "Your Roblox session expired" : "Sign in to Roblox";
+    form.querySelector("h1").textContent = expired ? "Session expired" : "Sign in to Roblox";
     const fail = (text) => {
       error.textContent = text;
       input.setAttribute("aria-invalid", "true");
@@ -380,7 +392,14 @@ function askForSession(expired) {
       error.textContent = "";
       input.removeAttribute("aria-invalid");
     });
-    back.addEventListener("click", () => location.assign(ROOT.href));
+    back.addEventListener("click", () => {
+      if (dismissable) {
+        shade.remove();
+        resolve(false);
+      } else {
+        location.assign(ROOT.href);
+      }
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const pasted = input.value.trim().replace(/^\.ROBLOSECURITY=/, "");
@@ -399,7 +418,7 @@ function askForSession(expired) {
       submit.disabled = false;
       if (!accepted) return fail(pasted ? "Roblox rejected that session." : "The sign-in in this site's proxy browser has expired. Sign in there again.");
       shade.remove();
-      resolve();
+      resolve(true);
     });
     document.body.append(shade);
     input.focus();
@@ -417,7 +436,7 @@ async function ensureSession() {
   for (const value of new Set(order.filter(Boolean))) {
     if (await trySession(value, value === saved && manual)) return;
   }
-  return askForSession(saved !== null);
+  return askForSession({ expired: saved !== null });
 }
 
 // ---- Launcher -----------------------------------------------------------------
@@ -461,7 +480,7 @@ async function searchGames(query) {
   }));
 }
 
-function play(placeId) {
+function playGame(placeId) {
   const url = new URL(location.href);
   url.search = `?placeId=${placeId}`;
   location.assign(url);
@@ -471,20 +490,68 @@ function gameItem(game) {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
+  button.setAttribute("aria-label", `Play ${game.name}`);
+
+  const thumb = document.createElement("span");
+  thumb.className = "thumb";
   const icon = document.createElement("img");
   icon.alt = "";
   icon.loading = "lazy";
   if (game.icon) icon.src = game.icon;
+  const play = document.createElement("span");
+  play.className = "play";
+  play.textContent = "▶ Play";
+  thumb.append(icon, play);
+
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = game.name;
   const meta = document.createElement("span");
   meta.className = "meta";
   meta.textContent = [game.creator, Number.isFinite(game.players) ? `${game.players.toLocaleString()} playing` : ""].filter(Boolean).join(" · ");
-  button.append(icon, name, meta);
-  button.addEventListener("click", () => play(game.placeId));
+
+  button.append(thumb, name, meta);
+  button.addEventListener("click", () => playGame(game.placeId));
   item.append(button);
   return item;
+}
+
+// A few popular experiences to fill the grid before anyone searches. The
+// universe ids are pinned so the only calls on load are the public games-info
+// and thumbnail lookups (both go over Wisp, so no CORS and no sign-in needed).
+const FEATURED = [
+  { placeId: "920587237", universeId: 383310974, name: "Adopt Me!" },
+  { placeId: "2753915549", universeId: 994732206, name: "Blox Fruits" },
+  { placeId: "4924922222", universeId: 1686885941, name: "Brookhaven RP" },
+  { placeId: "1962086868", universeId: 703124385, name: "Tower of Hell" },
+  { placeId: "606849621", universeId: 245662005, name: "Jailbreak" },
+  { placeId: "142823291", universeId: 66654135, name: "Murder Mystery 2" },
+  { placeId: "6516141723", universeId: 2440500124, name: "DOORS" },
+  { placeId: "537413528", universeId: 210851291, name: "Build A Boat for Treasure" },
+  { placeId: "286090429", universeId: 111958650, name: "Arsenal" },
+  { placeId: "189707", universeId: 65241, name: "Natural Disaster Survival" },
+  { placeId: "8737602449", universeId: 3317679266, name: "Pet Simulator 99" },
+  { placeId: "3823781113", universeId: 1312971993, name: "Welcome to Bloxburg" },
+];
+
+async function featuredGames() {
+  const ids = FEATURED.map((game) => game.universeId).join(",");
+  const [info, icons] = await Promise.all([
+    robloxJson(`https://games.roblox.com/v1/games?universeIds=${ids}`).catch(() => ({ data: [] })),
+    robloxJson(`https://thumbnails.roblox.com/v1/games/icons?universeIds=${ids}&size=150x150&format=Webp&isCircular=false`).catch(() => ({ data: [] })),
+  ]);
+  const infoOf = new Map((info.data ?? []).map((game) => [game.id, game]));
+  const iconOf = new Map((icons.data ?? []).map((icon) => [icon.targetId, icon.imageUrl]));
+  return FEATURED.map((game) => {
+    const live = infoOf.get(game.universeId);
+    return {
+      placeId: game.placeId,
+      name: live?.name || game.name,
+      creator: live?.creator?.name,
+      players: live?.playing,
+      icon: iconOf.get(game.universeId),
+    };
+  });
 }
 
 function showLauncher() {
@@ -492,24 +559,58 @@ function showLauncher() {
   const launcher = document.createElement("main");
   launcher.className = "launcher";
   launcher.innerHTML = `
-    <form role="search">
-      <input type="search" placeholder="Search games or paste a game link" aria-label="Search games or paste a game link" autocomplete="off" spellcheck="false">
+    <header class="launcher-top">
+      <div class="launcher-brand"><img src="/logo.png" alt=""><span>Roblox</span></div>
+      <button type="button" class="launcher-signin"></button>
+    </header>
+    <form class="launcher-search" role="search">
+      <input type="search" placeholder="Search games, or paste a game link" aria-label="Search games" autocomplete="off" spellcheck="false">
       <button type="submit">Search</button>
     </form>
+    <h2 class="launcher-heading">Popular</h2>
     <p class="launcher-status" role="status"></p>
     <ul class="launcher-games"></ul>`;
-  const form = launcher.querySelector("form");
-  const input = launcher.querySelector("input");
+  const form = launcher.querySelector(".launcher-search");
+  const input = form.querySelector("input");
+  const heading = launcher.querySelector(".launcher-heading");
   const status = launcher.querySelector(".launcher-status");
   const list = launcher.querySelector(".launcher-games");
+  const signin = launcher.querySelector(".launcher-signin");
   let search = 0;
+
+  const refreshSignin = () => {
+    const signed = Boolean(savedSession());
+    signin.textContent = signed ? "Signed in" : "Sign in";
+    signin.classList.toggle("is-in", signed);
+  };
+  refreshSignin();
+  signin.addEventListener("click", async () => {
+    await askForSession({ dismissable: true });
+    refreshSignin();
+  });
+
+  const loadFeatured = async (token) => {
+    heading.textContent = "Popular";
+    status.textContent = "Loading…";
+    list.replaceChildren();
+    try {
+      const games = await featuredGames();
+      if (token !== search) return;
+      status.textContent = games.length ? "" : "Couldn't load games.";
+      list.replaceChildren(...games.map(gameItem));
+    } catch (error) {
+      if (token === search) status.textContent = `Couldn't load games: ${error.message || error}`;
+    }
+  };
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const place = placeFromInput(input.value);
-    if (place) return play(place);
+    if (place) return playGame(place);
     const query = input.value.trim();
-    if (!query) return;
     const current = ++search;
+    if (!query) return loadFeatured(current);
+    heading.textContent = `Results for "${query}"`;
     status.textContent = "Searching…";
     list.replaceChildren();
     try {
@@ -521,7 +622,9 @@ function showLauncher() {
       if (current === search) status.textContent = `Search failed: ${error.message || error}`;
     }
   });
+
   document.body.append(launcher);
+  loadFeatured(++search);
   input.focus();
 }
 

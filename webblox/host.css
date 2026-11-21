@@ -1,5 +1,21 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: #18191c; color: #fff; font: 15px system-ui, sans-serif; }
+
+:root {
+  --bg: #0b0c0e;
+  --surface: #17181b;
+  --surface-2: #1f2024;
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #f4f5f6;
+  --muted: #9aa0a6;
+  --accent: #4b7bff;
+}
+
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font: 15px Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
 
 /* Off-screen: the engine focuses these to get IME and mobile keyboard input. */
 #input-container { position: absolute; top: 0; left: -1000px; z-index: -1; }
@@ -10,7 +26,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #18191c; c
 
 #loading-overlay {
   position: fixed; inset: 0; display: grid; place-items: center;
-  background: #18191c; transition: opacity 0.6s ease;
+  background: var(--bg); transition: opacity 0.6s ease;
 }
 #loading-overlay.loading-exiting { opacity: 0; pointer-events: none; }
 #loading-background-image {
@@ -19,23 +35,23 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #18191c; c
 }
 #loading-background-image[src] { opacity: 1; }
 .loading-card { position: relative; display: grid; justify-items: center; gap: 10px; max-width: min(90vw, 420px); text-align: center; }
-#loading-icon-shell { width: 128px; height: 128px; border-radius: 22px; overflow: hidden; background: #2b2d31; }
+#loading-icon-shell { width: 128px; height: 128px; border-radius: 22px; overflow: hidden; background: var(--surface-2); }
 #loading-experience-icon { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s; }
 #loading-icon-shell.loading-image-ready #loading-experience-icon { opacity: 1; }
 #loading-experience-title { font-size: 22px; font-weight: 700; }
-.loading-creator { color: #bbb; }
+.loading-creator { color: var(--muted); }
 #status { min-height: 1.3em; color: #ccc; white-space: pre-line; }
 #loading-overlay.loading-failed .loading-card { display: none; }
 
 .loading-error-panel {
   position: relative; display: grid; gap: 12px; width: min(90vw, 400px); padding: 20px;
-  border-radius: 12px; background: #232527; text-align: center;
+  border-radius: 14px; background: var(--surface); border: 1px solid var(--line); text-align: center;
 }
 .loading-error-panel[hidden] { display: none; }
 #loading-error-title { font-size: 18px; }
-#loading-error-code { color: #999; font-size: 13px; }
-#loading-error-leave, .session button {
-  padding: 9px 16px; border: 0; border-radius: 8px; background: #335fff; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+#loading-error-code { color: var(--muted); font-size: 13px; }
+#loading-error-leave {
+  padding: 10px 16px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
 }
 #loading-cancel {
   position: absolute; top: 16px; right: 16px; width: 36px; height: 36px; border: 0; border-radius: 50%;
@@ -43,38 +59,96 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #18191c; c
 }
 #loading-overlay.loading-failed #loading-cancel { display: none; }
 
+/* ---- Sign-in card ---------------------------------------------------------- */
 .session {
-  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: rgba(0, 0, 0, 0.6);
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px;
+  background: rgba(0, 0, 0, 0.66); backdrop-filter: blur(4px);
+  animation: wb-fade 0.18s ease;
 }
-.session form { display: grid; gap: 12px; width: min(92vw, 420px); padding: 22px; border-radius: 12px; background: #232527; }
-.session h1 { font-size: 19px; }
-.session p { color: #bbb; font-size: 14px; line-height: 1.45; }
-.session input {
-  width: 100%; padding: 9px 11px; border: 1px solid #444; border-radius: 8px; background: #18191c; color: #fff; font: inherit;
+.wb-login {
+  display: grid; gap: 16px; width: min(94vw, 440px); padding: 24px;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
 }
-.session input[aria-invalid="true"] { border-color: #ff6b6b; }
-.session .error { min-height: 1.2em; color: #ff8a8a; }
-.session .actions { display: flex; gap: 8px; justify-content: flex-end; }
-.session button.secondary { background: #3a3c40; }
+.wb-login-head { display: flex; align-items: center; gap: 14px; }
+.wb-login-logo { width: 44px; height: 44px; border-radius: 12px; }
+.wb-login h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }
+.wb-login-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.wb-login-steps { display: grid; gap: 8px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.wb-login-steps b { color: var(--text); font-weight: 600; }
+.wb-login-steps code, .wb-login-note code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; color: #cdd3da; }
+.wb-login-field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.wb-login-field em { font-style: normal; opacity: 0.7; }
+.wb-login input {
+  width: 100%; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+.wb-login input:focus { outline: none; border-color: var(--accent); }
+.wb-login input[aria-invalid="true"] { border-color: #ff6b6b; }
+.wb-login-note { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.session .error { min-height: 1em; color: #ff8a8a; font-size: 13px; }
+.session .actions { display: flex; gap: 10px; justify-content: flex-end; }
+.session button {
+  padding: 10px 18px; border: 0; border-radius: 11px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.session button.secondary { background: var(--surface-2); color: var(--text); }
 .session button:disabled { opacity: 0.6; cursor: default; }
 
-/* No place to join yet: search Roblox or paste a game link. */
+/* ---- Launcher (games hub) -------------------------------------------------- */
 #loading-overlay[hidden], body:has(.launcher) #canvas { display: none; }
 body:has(.launcher) { overflow: auto; }
-.launcher { width: min(94vw, 760px); margin: 0 auto; padding: 32px 0; }
-.launcher form { display: flex; gap: 8px; }
-.launcher input {
-  flex: 1; padding: 9px 11px; border: 1px solid #444; border-radius: 8px; background: #232527; color: #fff; font: inherit;
+.launcher { width: min(94vw, 980px); margin: 0 auto; padding: 28px 0 56px; animation: wb-rise 0.3s ease; }
+
+.launcher-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+.launcher-brand { display: flex; align-items: center; gap: 10px; }
+.launcher-brand img { width: 30px; height: 30px; border-radius: 8px; }
+.launcher-brand span { font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }
+.launcher-signin {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 600; font-size: 13.5px; cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
-.launcher form button {
-  padding: 9px 16px; border: 0; border-radius: 8px; background: #335fff; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+.launcher-signin::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.launcher-signin:hover { background: var(--surface-2); }
+.launcher-signin.is-in { color: #7ee2a8; border-color: rgba(126, 226, 168, 0.3); }
+.launcher-signin.is-in::before { background: #52d98a; box-shadow: 0 0 8px rgba(82, 217, 138, 0.7); }
+
+.launcher-search { display: flex; gap: 10px; }
+.launcher-search input {
+  flex: 1; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px;
+  background: var(--surface); color: var(--text); font: inherit;
 }
-.launcher-status { min-height: 1.3em; margin: 14px 0 6px; color: #bbb; }
-.launcher-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; list-style: none; }
+.launcher-search input:focus { outline: none; border-color: var(--accent); }
+.launcher-search button {
+  padding: 12px 20px; border: 0; border-radius: 13px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+
+.launcher-heading { margin: 26px 0 2px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.launcher-status { min-height: 1.1em; margin: 10px 0 4px; color: var(--muted); font-size: 13.5px; }
+
+.launcher-games {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 16px; list-style: none; margin-top: 12px;
+}
 .launcher-games button {
-  display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  display: grid; gap: 7px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.launcher-games img { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #2b2d31; object-fit: cover; }
-.launcher-games .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.launcher-games .meta { overflow: hidden; color: #999; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.launcher-games button:hover img, .launcher-games button:focus-visible img { outline: 2px solid #335fff; }
+.launcher-games .thumb {
+  position: relative; display: block; aspect-ratio: 1; border-radius: 14px; overflow: hidden;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.launcher-games img { width: 100%; height: 100%; object-fit: cover; }
+.launcher-games .play {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(8, 9, 11, 0.55); color: #fff; font-weight: 600; font-size: 14px;
+  opacity: 0; transition: opacity 0.16s ease;
+}
+.launcher-games button:hover .play,
+.launcher-games button:focus-visible .play { opacity: 1; }
+.launcher-games button:hover .thumb,
+.launcher-games button:focus-visible .thumb { border-color: var(--accent); }
+.launcher-games .name { overflow: hidden; font-weight: 600; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.launcher-games .meta { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+@keyframes wb-fade { from { opacity: 0; } }
+@keyframes wb-rise { from { opacity: 0; transform: translateY(8px); } }
