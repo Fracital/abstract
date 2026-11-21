@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { searchUrl } from '../proxy'
 import { useSettings } from '../settings-store'
 import AdBanner from './ad-banner'
-import RevRail from './rev-rail'
 import { usePrivacyChoices } from '../privacy'
 import Bookmarks from './bookmarks'
 import { SearchIcon } from './icons'
@@ -104,8 +103,6 @@ function Home({ onOpen, onNavigate }: HomeProps) {
       {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
 
       {ads && <AdBanner />}
-      <RevRail />
-      <div className="home__billboard" data-ad="billboard-1" />
       <footer className="home__policies">
         <a href="/terms.html">Terms of Service</a>
         <a href="/privacy.html">Privacy &amp; cookie choices</a>
