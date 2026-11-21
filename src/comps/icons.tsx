@@ -42,6 +42,18 @@ export const GamesIcon = ({ className }: IconProps) => (
   </Icon>
 )
 
+export const RobloxIcon = ({ className }: IconProps) => (
+  // Roblox mark: a square tilted ~12°, with a square hole a third of its width.
+  // evenodd cuts the inner square out of the outer one.
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M6.17 1.86 1.86 17.83a1.4 1.4 0 0 0 .99 1.71l15.98 4.28a1.4 1.4 0 0 0 1.71-.99l4.28-15.97a1.4 1.4 0 0 0-.99-1.71L7.88.87a1.4 1.4 0 0 0-1.71.99Zm4.08 7.36 4.53 1.21-1.21 4.53-4.53-1.22 1.21-4.52Z"
+    />
+  </svg>
+)
+
 export const SettingsIcon = ({ className }: IconProps) => (
   <Icon className={className}>
     <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />

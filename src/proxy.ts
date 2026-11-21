@@ -56,8 +56,10 @@ export type Extensions = {
   fetchText: (url: string) => Promise<string>
 }
 
+export type FrameOptions = { roblox?: boolean }
+
 export type ProxyEngine = {
-  createFrame: (tabId: number, onChange: (change: PageChange) => void) => ProxyFrame
+  createFrame: (tabId: number, onChange: (change: PageChange) => void, options?: FrameOptions) => ProxyFrame
   extensions: Extensions | null
 }
 
@@ -182,8 +184,7 @@ const STARTERS: Record<Settings['proxy'], () => Promise<ProxyEngine>> = {
 
 const engines: Partial<Record<Settings['proxy'], Promise<ProxyEngine>>> = {}
 
-export function startProxy() {
-  const name = getSettings().proxy
+export function startProxy(name: Settings['proxy'] = getSettings().proxy) {
   engines[name] ??= STARTERS[name]().catch((error: unknown) => {
     delete engines[name]
     throw error

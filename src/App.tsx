@@ -11,6 +11,7 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
+import Roblox from './comps/roblox'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import Updates from './comps/updates'
@@ -50,7 +51,7 @@ function App() {
   let activity = 'online'
   let detail = ''
   if (browserShown) activity = 'browsing'
-  else if (section === 'games') activity = 'games'
+  else if (section === 'games' || section === 'roblox') activity = 'games'
   else if (section === 'ai') activity = 'ai'
   else if (section === 'chat') activity = 'chat'
   else if (section === 'music') activity = 'music'
@@ -92,12 +93,13 @@ function App() {
       {section === 'settings' && <Settings />}
       {section === 'admin' && <Admin />}
       {section === 'games' && <Games />}
+      {section === 'roblox' && <Roblox />}
       {section === 'ai' && <Ai onNavigate={openBrowser} />}
       {section === 'chat' && <Chat onNavigate={openBrowser} onOpenProfile={() => setSection('profile')} />}
       {section === 'profile' && <Profile />}
       {section === 'music' && <Music />}
       {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
-      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions'].includes(section) && (
+      {!['settings', 'admin', 'games', 'roblox', 'ai', 'chat', 'profile', 'music', 'extensions'].includes(section) && (
         <Home onOpen={openSection} onNavigate={openBrowser} />
       )}
 

@@ -12,6 +12,7 @@ import {
   type PageChange,
   type ProxyEngine,
 } from './proxy'
+import { bloxUrl, createBloxLaunchPlugin, type ManagedPluginClass } from './webblox/plugin'
 
 export const DEFAULT_EXTENSIONS = [
   { id: 'ddkjiahejlhfcafbddmgiahcphecmpfh', name: 'uBlock Origin Lite' },
@@ -201,11 +202,19 @@ export async function startScramjetEngine(serviceworker: ServiceWorker): Promise
 
   return {
     extensions,
-    createFrame(tabId, onChange) {
+    createFrame(tabId, onChange, options) {
       const iframe = document.createElement('iframe')
-      const frame = controller.createFrame(iframe, {
-        plugins: [sapphire.createPlugin(tabId), new PageWatch(onChange)],
-      })
+      const plugins = [sapphire.createPlugin(tabId), new PageWatch(onChange)]
+      if (options?.roblox) {
+        // Catch roblox.com's Play and open the web client (/blox/) on that place
+        // in a new window. Its Wisp defaults to /wisp/ on this host.
+        plugins.push(
+          createBloxLaunchPlugin(ManagedPlugin as unknown as ManagedPluginClass, {
+            url: (launch) => bloxUrl('/blox/', launch),
+          }) as unknown as PageWatch,
+        )
+      }
+      const frame = controller.createFrame(iframe, { plugins })
       return {
         iframe,
         go: (url) => frame.go(sapphire.resolveUrl(url)),

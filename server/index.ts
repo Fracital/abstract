@@ -1,8 +1,10 @@
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
+import { BLOX_PREFIX, createBloxHandler } from './blox.ts'
 import { createChat } from './chat.ts'
 import { handleGameProxy } from './games.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
@@ -59,6 +61,15 @@ const handleAdminUpdates = (request: IncomingMessage, response: ServerResponse) 
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
 const port = Number(process.env.PORT) || 8080
+
+// Roblox web client at /blox/ (cross-origin isolated). Host files live in
+// webblox/, the engine in vendor/webblox/engine/ (fetched on the server by
+// scripts/fetch-webblox.mjs; anything missing streams from Roblox's CDN).
+const handleBlox = createBloxHandler({
+  host: resolve(import.meta.dirname, '../webblox'),
+  engine: process.env.WEBBLOX_ENGINE || resolve(import.meta.dirname, '../vendor/webblox/engine'),
+  epoxy: fileURLToPath(import.meta.resolve('@mercuryworkshop/epoxy-transport')),
+})
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -125,6 +136,8 @@ createServer((request, response) => {
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
   if (pathname.startsWith('/api/gm/')) return void handleGameProxy(request, response)
+  if (pathname === '/blox' ) return void response.writeHead(308, { location: '/blox/' }).end()
+  if (pathname.startsWith(BLOX_PREFIX)) return void handleBlox(request, response, pathname)
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
   response.setHeader('Access-Control-Allow-Origin', '*')
