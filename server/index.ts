@@ -110,6 +110,8 @@ createServer((request, response) => {
   response.setHeader('Access-Control-Allow-Origin', '*')
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+  } else if (extname(file) === '.html') {
+    response.setHeader('Cache-Control', 'no-cache')
   }
   createReadStream(file)
     .on('error', () => response.destroy())
