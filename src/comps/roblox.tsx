@@ -69,7 +69,7 @@ function Roblox() {
     <main className="roblox">
       <header className="roblox__bar">
         <h1 className="roblox__title">roblox</h1>
-        <p className="roblox__hint">sign in, then press play — the game opens in its own window</p>
+        <p className="roblox__hint">sign in, then press play. the game opens in its own window</p>
         <button type="button" className="roblox__button" onClick={reload} aria-label="reload roblox">
           <ReloadIcon className="roblox__icon" />
         </button>
