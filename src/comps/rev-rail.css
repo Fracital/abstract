@@ -14,6 +14,20 @@
   pointer-events: auto;
 }
 
+/* sized to the rev.iq catalog so the unit has somewhere to render */
+.rev-rail__slot--video {
+  width: 400px;
+  height: 225px;
+  max-width: 100%;
+}
+
+.home__billboard {
+  width: 970px;
+  max-width: 100%;
+  min-height: 250px;
+  margin: 24px auto 0;
+}
+
 @media (max-width: 1200px) {
   .rev-rail {
     display: none;

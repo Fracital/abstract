@@ -105,6 +105,7 @@ function Home({ onOpen, onNavigate }: HomeProps) {
 
       {ads && <AdBanner />}
       <RevRail />
+      <div className="home__billboard" data-ad="billboard-1" />
       <footer className="home__policies">
         <a href="/terms.html">Terms of Service</a>
         <a href="/privacy.html">Privacy &amp; cookie choices</a>
