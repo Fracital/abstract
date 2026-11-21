@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { handleAiAdmin } from './ai-admin.ts'
@@ -73,6 +73,26 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
+const PUBLISHERS = new Set([
+  'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
+  'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
+  'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
+  'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org', 'honestmechanic.org',
+  'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com', 'livehealthfoundation.org',
+  'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site', 'oneinsurancesolutions.org',
+  'suki-is.best',
+])
+
+function hostOf(request: IncomingMessage) {
+  const raw = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '')
+  return raw.split(',')[0].split(':')[0].trim().toLowerCase().replace(/^www\./, '')
+}
+
+function revTag(request: IncomingMessage) {
+  const host = hostOf(request)
+  return PUBLISHERS.has(host) ? `<script src="//js.rev.iq/${host}" defer></script>` : ''
+}
+
 function findFile(pathname: string) {
   try {
     const file = resolve(root, `.${decodeURIComponent(pathname)}`)
@@ -108,10 +128,17 @@ createServer((request, response) => {
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
   response.setHeader('Access-Control-Allow-Origin', '*')
+  if (extname(file) === '.html') {
+    response.setHeader('Cache-Control', 'no-cache')
+    try {
+      response.end(readFileSync(file, 'utf8').replace('<!--reviq-->', revTag(request)))
+    } catch {
+      response.destroy()
+    }
+    return
+  }
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-  } else if (extname(file) === '.html') {
-    response.setHeader('Cache-Control', 'no-cache')
   }
   createReadStream(file)
     .on('error', () => response.destroy())

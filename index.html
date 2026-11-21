@@ -11,44 +11,7 @@
       rel="stylesheet"
     />
     <title>abstract</title>
-
-    <script>
-      (() => {
-        const publishers = new Set([
-          'abstracteducation.loan',
-          'amoreeducation.cc',
-          'antizionistleague.org',
-          'arizonahealthcarecoverage.org',
-          'arizonahealthcarehelp.org',
-          'artemata.it',
-          'cchealthdev.org',
-          'commonsensehealthcare.org',
-          'communityfunduganda.org',
-          'dnscheleos.nl',
-          'edmundcheneyfoundation.org',
-          'estheticsbyabby.com',
-          'excellencelibrary.org',
-          'georgiafoodforhealth.org',
-          'healthallianceintegratedcare.org',
-          'honestmechanic.org',
-          'joininghandsfoundation.org',
-          'legacyhealthfoundation.org',
-          'levylovefoundation.com',
-          'livehealthfoundation.org',
-          'magicbridgecommunity.org',
-          'mailfriends.org',
-          'mathewteachesalgebra.site',
-          'oneinsurancesolutions.org',
-          'suki-is.best',
-        ])
-        const host = location.hostname.toLowerCase()
-        if (!publishers.has(host)) return
-        const script = document.createElement('script')
-        script.src = 'https://js.rev.iq/' + host
-        script.defer = true
-        document.head.appendChild(script)
-      })()
-    </script>
+    <!--reviq-->
   </head>
   <body>
     <div id="root"></div>
