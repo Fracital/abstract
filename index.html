@@ -2,16 +2,6 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-W120N8M8JD"></script>
-    <script>
-      window.dataLayer = window.dataLayer || []
-      function gtag() {
-        dataLayer.push(arguments)
-      }
-      gtag('js', new Date())
-      gtag('config', 'G-W120N8M8JD')
-    </script>
     <link rel="icon" type="image/png" href="/logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -22,22 +12,51 @@
     />
     <title>abstract</title>
 
-    <!-- Google Analytics (GA4) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-W120N8M8JD"></script>
     <script>
-      window.dataLayer = window.dataLayer || []
-      function gtag() {
-        dataLayer.push(arguments)
-      }
-      gtag('js', new Date())
-      gtag('config', 'G-W120N8M8JD')
+      (() => {
+        const publishers = new Set([
+          'abstracteducation.loan',
+          'amoreeducation.cc',
+          'antizionistleague.org',
+          'arizonahealthcarecoverage.org',
+          'arizonahealthcarehelp.org',
+          'artemata.it',
+          'cchealthdev.org',
+          'commonsensehealthcare.org',
+          'communityfunduganda.org',
+          'dnscheleos.nl',
+          'edmundcheneyfoundation.org',
+          'estheticsbyabby.com',
+          'excellencelibrary.org',
+          'georgiafoodforhealth.org',
+          'healthallianceintegratedcare.org',
+          'honestmechanic.org',
+          'joininghandsfoundation.org',
+          'legacyhealthfoundation.org',
+          'levylovefoundation.com',
+          'livehealthfoundation.org',
+          'magicbridgecommunity.org',
+          'mailfriends.org',
+          'mathewteachesalgebra.site',
+          'oneinsurancesolutions.org',
+          'suki-is.best',
+        ])
+        const host = location.hostname.toLowerCase()
+        if (!publishers.has(host) || navigator.globalPrivacyControl) return
+        try {
+          const choices = localStorage.getItem('abstract.privacy.v1')
+          if (choices !== null && choices !== 'ads' && choices !== 'both') return
+        } catch { return }
+        const script = document.createElement('script')
+        script.src = 'https://js.rev.iq/' + host
+        script.defer = true
+        document.head.appendChild(script)
+      })()
     </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
 
-    <!-- Adsterra pop-under -->
-    <script data-cfasync="false" src="https://afders.org/1/d9f5aca9bf8b2bccf76b58b923c368de"></script>
   </body>
 </html>

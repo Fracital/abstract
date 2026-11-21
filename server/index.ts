@@ -27,6 +27,7 @@ const ai: AiConfig = {
 }
 const musicUpstream = process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM
 const handleChat = createChat(resolve(process.env.CHAT_DB_PATH || resolve(import.meta.dirname, '../data/chat.db')), {
+  moderationKey: process.env.ai_key,
   owners: (process.env.CHAT_OWNERS ?? '').split(','),
   sdkDir: resolve(import.meta.dirname, '../sdk'),
   siteName: process.env.CHAT_SITE_NAME,
@@ -41,12 +42,14 @@ const handleOps = (request: IncomingMessage, response: ServerResponse) =>
     cloudflareToken: process.env.CLOUDFLARE_API_TOKEN,
     spaceshipApiKey: process.env.SPACESHIP_API_KEY,
     spaceshipApiSecret: process.env.SPACESHIP_API_SECRET,
+    isOwner: (incoming) => handleChat.isOwner(incoming),
     isAdmin: (incoming) => handleChat.isAdmin(incoming),
     userId: (incoming) => handleChat.getUserId(incoming),
   })
 const handleAdminAi = (request: IncomingMessage, response: ServerResponse) =>
   handleAiAdmin(request, response, {
     ai,
+    isOwner: (incoming) => handleChat.isOwner(incoming),
     isAdmin: (incoming) => handleChat.isAdmin(incoming),
     userId: (incoming) => handleChat.getUserId(incoming),
     userName: (id) => handleChat.nameOf(id),

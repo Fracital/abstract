@@ -18,6 +18,12 @@ Chat signups, sign-ins, and AI requests require hCaptcha. The server rejects the
 
 The site key is public and is served to the browser. The secret stays in `.env.local`; the server verifies each one-use response with hCaptcha.
 
+## Chat moderation and advertising
+
+Chat checks new local room posts, direct messages, edits and announcements before saving or broadcasting them. The server can send anonymous requests or use the optional `ai_key` credential. The moderator requests `gpt-6-luna` using the existing DeepAI chat transport. Only an explicit ALLOW releases the message. Provider errors, timeouts and unrecognized responses return a retryable error. Verify both an allowed message and a policy violation against your DeepAI account before rollout. The same message policy covers linked-channel text before display. Admins and owners can page through stored channel, direct and group messages. System information, Wisp details and AI budget changes require an owner session.
+
+The public policies are at `/terms.html` and `/privacy.html`. Visitors can enable the existing home banner and Google Analytics independently. RevIQ onboarding still requires the approved domain, publisher-specific tag, consent integration and any seller records supplied for that account.
+
 ## Admin operations integrations
 
 The Admin dashboard's Operations tabs use optional server-side credentials. Set them in the root `.env.local` and restart the server. The browser only receives whether each provider is configured; credentials are never returned by the admin API.

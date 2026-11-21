@@ -18,7 +18,7 @@ function AdBanner() {
   return (
     <aside className="ad-banner" aria-label="advertisement">
       <span className="ad-banner_label">advertisement</span>
-      <iframe className="ad-banner_frame" title="advertisement" width={728} height={90} scrolling="no" srcDoc={AD_DOC} />
+      <iframe className="ad-banner_frame" title="advertisement" width={728} height={90} sandbox="allow-scripts allow-popups" scrolling="no" srcDoc={AD_DOC} />
     </aside>
   )
 }
