@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { chatApi, RANK } from '../chat-api'
-import { ChatIcon, GamesIcon, GlobeIcon, Icon, MusicIcon, PuzzleIcon, RobloxIcon, SparklesIcon, UserIcon } from './icons'
+import { ChatIcon, GamesIcon, GlobeIcon, Icon, MusicIcon, PuzzleIcon, SparklesIcon, UserIcon } from './icons'
 import './sidebar.css'
 
 type NavItem = {
@@ -29,11 +29,6 @@ const NAV_ITEMS: NavItem[] = [
     id: 'games',
     label: 'Games',
     icon: <GamesIcon className="nav__icon" />,
-  },
-  {
-    id: 'roblox',
-    label: 'Roblox',
-    icon: <RobloxIcon className="nav__icon" />,
   },
   {
     id: 'profile',
