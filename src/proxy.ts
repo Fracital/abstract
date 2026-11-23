@@ -4,14 +4,22 @@ import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './
 const sameOrigin = (path: string) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
 
-export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOrigin('/wisp/')
+// The edge only lets the relay through on the keyed path /wisp/<key>/ (and
+// /mwisp/<key>/<location>/); plain /wisp/ is 403'd. The key is build-time public
+// (it ends up in every client's URL — it's the relay's only access gate).
+const WISP_KEY = import.meta.env.VITE_WISP_KEY || ''
+const wispPath = WISP_KEY ? `/wisp/${WISP_KEY}/` : '/wisp/'
+const mwispPath = (location: string) =>
+  WISP_KEY ? `/mwisp/${WISP_KEY}/${location}/` : `/mwisp/${location}/`
+
+export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOrigin(wispPath)
 
 export const wispUrl = () => {
   const settings = getSettings()
   if (settings.wispServer) return settings.wispServer
-  if (!settings.mullvad) return sameOrigin('/wisp/')
+  if (!settings.mullvad) return sameOrigin(wispPath)
   if (settings.mullvadLocation && settings.mullvadLocation !== 'auto') {
-    return sameOrigin(`/mwisp/${encodeURIComponent(settings.mullvadLocation)}/`)
+    return sameOrigin(mwispPath(encodeURIComponent(settings.mullvadLocation)))
   }
   return DEFAULT_WISP_URL
 }
