@@ -11,8 +11,8 @@ const DOMAINS = [
   'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
   'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
   'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
-  'excellencelibrary.org', 'georgiafoodforhealth.org', 'gme0.vip', 'healthallianceintegratedcare.org',
-  'honestmechanic.org', 'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com',
+  'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org',
+  'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com',
   'livehealthfoundation.org', 'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site',
   'oneinsurancesolutions.org', 'suki-is.best',
 ]
