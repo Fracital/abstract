@@ -104,7 +104,7 @@ const MESSAGE = `
 `
 
 const SCHEMA = `
-  PRAGMA journal_mode = WAL;
+
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
@@ -397,7 +397,10 @@ function cookieToken(request: IncomingMessage) {
 
 function sessionCookie(request: IncomingMessage, token: string, maxAge: number, path = '/') {
   const secure = request.headers['x-forwarded-proto'] === 'https' || 'encrypted' in request.socket
-  return `${COOKIE}=${token}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
+  // Partition HTTPS sessions by top-level site so embedded chat works even
+  // when Chrome blocks unpartitioned third-party cookies.
+  const policy = secure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'
+  return `${COOKIE}=${token}; Path=${path}; HttpOnly; ${policy}; Max-Age=${maxAge}`
 }
 
 const printable = (char: string) => {
@@ -460,6 +463,9 @@ export function createChat(
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
+  // Azure /home uses shared storage; WAL requires local shared-memory files.
+  const journalMode = process.env.CHAT_SQLITE_JOURNAL_MODE === 'DELETE' ? 'DELETE' : 'WAL'
+  db.exec(`PRAGMA journal_mode = ${journalMode};`)
   db.exec(SCHEMA)
   for (const [table, columns] of Object.entries(COLUMNS)) {
     const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => String(row.name)))
