@@ -11,6 +11,7 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
+import RevAds from './comps/rev-ads'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import Updates from './comps/updates'
@@ -111,6 +112,7 @@ function App() {
         />
       )}
       {section !== 'music' && <MiniPlayer onOpen={() => openSection('music')} />}
+      <RevAds />
       <Updates />
       <Pet />
     </div>
