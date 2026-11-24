@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote Desktop</title>
+<style>
+  :root { color-scheme: dark; }
+  html,body { margin:0; height:100%; background:#0b0c0e; color:#e6e8ea; font:14px Inter,system-ui,sans-serif; }
+  #bar { position:fixed; top:0; left:0; right:0; height:40px; display:flex; align-items:center; gap:12px; padding:0 14px; background:#15161a; border-bottom:1px solid #26272c; z-index:2; }
+  #bar input { background:#0b0c0e; border:1px solid #30323a; color:#e6e8ea; border-radius:8px; padding:6px 9px; font:inherit; }
+  #bar button { background:#4b7bff; border:0; color:#fff; border-radius:8px; padding:7px 14px; font:inherit; font-weight:600; cursor:pointer; }
+  #stat { margin-left:auto; color:#9aa0a6; }
+  #stage { position:absolute; inset:40px 0 0 0; display:grid; place-items:center; overflow:hidden; }
+  canvas { max-width:100%; max-height:100%; background:#000; cursor:none; outline:none; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <input id="room" placeholder="room" value="default" size="12">
+    <input id="token" placeholder="token" type="password" size="16">
+    <button id="connect">Connect</button>
+    <span id="stat">idle</span>
+  </div>
+  <div id="stage"><canvas id="screen" width="1280" height="720" tabindex="0"></canvas></div>
+<script>
+// Keep in sync with internal/host/keymap.go CanonicalKeys.
+const CANON = ["KeyA","KeyB","KeyC","KeyD","KeyE","KeyF","KeyG","KeyH","KeyI","KeyJ","KeyK","KeyL","KeyM","KeyN","KeyO","KeyP","KeyQ","KeyR","KeyS","KeyT","KeyU","KeyV","KeyW","KeyX","KeyY","KeyZ","Digit0","Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Enter","Space","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown","ShiftLeft","ShiftRight","ControlLeft","ControlRight","AltLeft","AltRight","MetaLeft","MetaRight","CapsLock","Minus","Equal","BracketLeft","BracketRight","Backslash","Semicolon","Quote","Backquote","Comma","Period","Slash","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"];
+const keyIndex = Object.fromEntries(CANON.map((k,i)=>[k,i]));
+
+const stat = document.getElementById("stat");
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d", { alpha:false, desynchronized:true }); // desynchronized = lowest paint latency
+let input = null;
+
+document.getElementById("connect").onclick = connect;
+
+function connect(){
+  const room = document.getElementById("room").value || "default";
+  const token = document.getElementById("token").value;
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/rd-signal`);
+  const pc = new RTCPeerConnection({ iceServers:[{urls:"stun:stun.l.google.com:19302"}] });
+  stat.textContent = "connecting…";
+
+  ws.onopen = () => ws.send(JSON.stringify({type:"join", room, role:"viewer", token}));
+  pc.onicecandidate = e => { if(e.candidate) ws.send(JSON.stringify({type:"candidate", data:e.candidate})); };
+  pc.onconnectionstatechange = () => stat.textContent = pc.connectionState;
+  pc.ondatachannel = e => {
+    if(e.channel.label === "video"){ e.channel.binaryType = "arraybuffer"; e.channel.onmessage = onVideo; }
+    if(e.channel.label === "input"){ input = e.channel; wireInput(); }
+  };
+  ws.onmessage = async ev => {
+    const m = JSON.parse(ev.data);
+    if(m.type === "offer"){
+      await pc.setRemoteDescription(m.data);
+      const ans = await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      ws.send(JSON.stringify({type:"answer", data:ans}));
+    } else if(m.type === "candidate"){
+      try { await pc.addIceCandidate(m.data); } catch {}
+    } else if(m.type === "peer-left"){ stat.textContent = "host left"; }
+  };
+}
+
+// --- frame reassembly (drop stale) ---
+let cur = { id:0, chunks:[], got:0, total:0 };
+function onVideo(ev){
+  const b = new DataView(ev.data);
+  const id = b.getUint32(0), total = b.getUint16(4), index = b.getUint16(6);
+  const payload = new Uint8Array(ev.data, 8);
+  if(id !== cur.id){
+    if(id < cur.id) return;           // stale chunk from an old frame
+    cur = { id, chunks:new Array(total), got:0, total };
+  }
+  if(!cur.chunks[index]){ cur.chunks[index] = payload; cur.got++; }
+  if(cur.got === cur.total) draw(cur.chunks);
+}
+async function draw(chunks){
+  const blob = new Blob(chunks, {type:"image/jpeg"});
+  let bmp; try { bmp = await createImageBitmap(blob); } catch { return; }
+  if(canvas.width !== bmp.width || canvas.height !== bmp.height){ canvas.width = bmp.width; canvas.height = bmp.height; }
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+}
+
+// --- input ---
+function norm(e){
+  const r = canvas.getBoundingClientRect();
+  const x = Math.max(0, Math.min(65535, Math.round((e.clientX - r.left) / r.width * 65535)));
+  const y = Math.max(0, Math.min(65535, Math.round((e.clientY - r.top) / r.height * 65535)));
+  return [x,y];
+}
+function send(buf){ if(input && input.readyState === "open") input.send(buf); }
+function wireInput(){
+  canvas.addEventListener("mousemove", e => { const [x,y]=norm(e); const d=new DataView(new ArrayBuffer(5)); d.setUint8(0,1); d.setUint16(1,x); d.setUint16(3,y); send(d.buffer); });
+  const btn = e => { const [x,y]=norm(e); const d=new DataView(new ArrayBuffer(7)); d.setUint8(0,2); d.setUint8(1,e.button); d.setUint8(2,e.type==="mousedown"?1:0); d.setUint16(3,x); d.setUint16(5,y); send(d.buffer); e.preventDefault(); };
+  canvas.addEventListener("mousedown", btn);
+  canvas.addEventListener("mouseup", btn);
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.addEventListener("wheel", e => { const d=new DataView(new ArrayBuffer(5)); d.setUint8(0,3); d.setInt16(1,-Math.sign(e.deltaX)); d.setInt16(3,-Math.sign(e.deltaY)); send(d.buffer); e.preventDefault(); }, {passive:false});
+  const key = e => { const i = keyIndex[e.code]; if(i===undefined) return; const d=new DataView(new ArrayBuffer(6)); d.setUint8(0,4); d.setUint8(1,e.type==="keydown"?1:0); d.setUint32(2,i); send(d.buffer); e.preventDefault(); };
+  canvas.addEventListener("keydown", key);
+  canvas.addEventListener("keyup", key);
+  canvas.focus();
+}
+</script>
+</body>
+</html>
