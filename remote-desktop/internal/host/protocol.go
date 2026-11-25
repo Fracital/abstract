@@ -30,16 +30,32 @@ func encodeChunk(dst []byte, frameID uint32, chunks, index uint16, payload []byt
 
 // Input events (from the viewer). Compact fixed layouts, big-endian.
 //
-//	type 1 move:   [1][x u16][y u16]              x,y normalized 0..65535
-//	type 2 button: [2][button u8][down u8][x u16][y u16]
-//	type 3 scroll: [3][dx i16][dy i16]
-//	type 4 key:    [4][down u8][keycode u32]      keycode = browser KeyboardEvent.code hash
+//	type 1 move:    [1][x u16][y u16]              x,y normalized 0..65535
+//	type 2 button:  [2][button u8][down u8][x u16][y u16]
+//	type 3 scroll:  [3][dx i16][dy i16]
+//	type 4 key:     [4][down u8][keycode u32]      keycode = browser KeyboardEvent.code hash
+//	type 5 control: [5][sub u8][value u32]         sub 1=quality(1..100) 2=fps(1..120)
 const (
-	evMove   = 1
-	evButton = 2
-	evScroll = 3
-	evKey    = 4
+	evMove    = 1
+	evButton  = 2
+	evScroll  = 3
+	evKey     = 4
+	evControl = 5
 )
+
+// Control sub-types (viewer tunes the stream live).
+const (
+	ctrlQuality = 1
+	ctrlFPS     = 2
+)
+
+// decodeControl parses a type-5 control message from the input channel.
+func decodeControl(b []byte) (sub byte, value uint32, ok bool) {
+	if len(b) < 6 || b[0] != evControl {
+		return 0, 0, false
+	}
+	return b[1], binary.BigEndian.Uint32(b[2:6]), true
+}
 
 type inputEvent struct {
 	kind    byte

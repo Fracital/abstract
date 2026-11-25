@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -21,6 +23,17 @@ type Config struct {
 	Display   int    // which monitor (0 = primary)
 	Quality   int    // JPEG quality 1..100
 	FPS       int    // frame cap; the loop also drops frames under backpressure
+
+	// OnEvent, if set, receives lifecycle updates so a GUI can show status.
+	// phase ∈ {"connecting","waiting","connected","viewer-left","reconnecting","error"}.
+	// It may be called from any goroutine; the handler must be thread-safe.
+	OnEvent func(phase, detail string)
+}
+
+func (c Config) emit(phase, detail string) {
+	if c.OnEvent != nil {
+		c.OnEvent(phase, detail)
+	}
 }
 
 // chunkSize stays well under the SCTP max-message size so a frame never blocks
@@ -47,6 +60,9 @@ func Run(ctx context.Context, cfg Config, inj Injector) error {
 	for ctx.Err() == nil {
 		if err := serve(ctx, cfg, inj); err != nil {
 			log.Printf("session ended: %v (reconnecting)", err)
+			if ctx.Err() == nil {
+				cfg.emit("reconnecting", err.Error())
+			}
 			select {
 			case <-ctx.Done():
 			case <-time.After(2 * time.Second):
@@ -57,12 +73,25 @@ func Run(ctx context.Context, cfg Config, inj Injector) error {
 }
 
 func serve(ctx context.Context, cfg Config, inj Injector) error {
+	cfg.emit("connecting", cfg.SignalURL)
 	ws, _, err := websocket.DefaultDialer.DialContext(ctx, cfg.SignalURL, nil)
 	if err != nil {
+		cfg.emit("error", err.Error())
 		return err
 	}
 	defer ws.Close()
-	if err := ws.WriteJSON(sigMsg{Type: "join", Room: cfg.Room, Role: "host", Token: cfg.Token}); err != nil {
+
+	// gorilla/websocket forbids concurrent writes. The ICE-candidate callback
+	// fires from pion goroutines while the main flow also writes (join/offer),
+	// so every write goes through this lock.
+	var wsMu sync.Mutex
+	send := func(m sigMsg) error {
+		wsMu.Lock()
+		defer wsMu.Unlock()
+		return ws.WriteJSON(m)
+	}
+
+	if err := send(sigMsg{Type: "join", Room: cfg.Room, Role: "host", Token: cfg.Token}); err != nil {
 		return err
 	}
 
@@ -86,7 +115,33 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	if err != nil {
 		return err
 	}
+	// Live-tunable capture params, adjustable by the viewer at runtime.
+	var qual, fps atomic.Int32
+	if cfg.Quality <= 0 || cfg.Quality > 100 {
+		cfg.Quality = 70
+	}
+	if cfg.FPS <= 0 {
+		cfg.FPS = 60
+	}
+	qual.Store(int32(cfg.Quality))
+	fps.Store(int32(cfg.FPS))
+
 	input.OnMessage(func(m webrtc.DataChannelMessage) {
+		if len(m.Data) > 0 && m.Data[0] == evControl {
+			if sub, val, ok := decodeControl(m.Data); ok {
+				switch sub {
+				case ctrlQuality:
+					if val >= 1 && val <= 100 {
+						qual.Store(int32(val))
+					}
+				case ctrlFPS:
+					if val >= 1 && val <= 120 {
+						fps.Store(int32(val))
+					}
+				}
+			}
+			return
+		}
 		if e, ok := decodeInput(m.Data); ok {
 			apply(inj, e)
 		}
@@ -97,16 +152,19 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			return
 		}
 		data, _ := json.Marshal(c.ToJSON())
-		_ = ws.WriteJSON(sigMsg{Type: "candidate", Data: data})
+		_ = send(sigMsg{Type: "candidate", Data: data})
 	})
 
 	captureCtx, stopCapture := context.WithCancel(ctx)
 	defer stopCapture()
-	video.OnOpen(func() { go captureLoop(captureCtx, cfg, video) })
+	video.OnOpen(func() { go captureLoop(captureCtx, cfg, video, &qual, &fps) })
 
 	connClosed := make(chan struct{})
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		log.Printf("peer state: %s", s)
+		if s == webrtc.PeerConnectionStateConnected {
+			cfg.emit("connected", "")
+		}
 		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed || s == webrtc.PeerConnectionStateDisconnected {
 			select {
 			case <-connClosed:
@@ -125,9 +183,10 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 		return err
 	}
 	data, _ := json.Marshal(offer)
-	if err := ws.WriteJSON(sigMsg{Type: "offer", Data: data}); err != nil {
+	if err := send(sigMsg{Type: "offer", Data: data}); err != nil {
 		return err
 	}
+	cfg.emit("waiting", cfg.Room)
 
 	// Signaling read loop.
 	go func() {
@@ -151,15 +210,16 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 				_ = pc.AddICECandidate(c)
 			}
 		case "peer-left":
+			cfg.emit("viewer-left", "")
 			return nil
 		}
 	}
 }
 
-func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel) {
-	g := newGrabber(cfg.Display, cfg.Quality)
-	interval := time.Second / time.Duration(cfg.FPS)
-	ticker := time.NewTicker(interval)
+func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel, qual, fps *atomic.Int32) {
+	g := newGrabber(cfg.Display, int(qual.Load()))
+	curFPS := fps.Load()
+	ticker := time.NewTicker(time.Second / time.Duration(curFPS))
 	defer ticker.Stop()
 	var frameID uint32
 	chunk := make([]byte, 0, chunkSize+videoHeaderLen)
@@ -168,6 +228,12 @@ func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		// Apply any live quality/FPS changes from the viewer.
+		g.quality = int(qual.Load())
+		if f := fps.Load(); f != curFPS && f > 0 {
+			curFPS = f
+			ticker.Reset(time.Second / time.Duration(f))
 		}
 		// Drop-stale: never queue behind a backed-up channel.
 		if video.BufferedAmount() > maxBuffered {

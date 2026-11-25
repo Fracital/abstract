@@ -42,6 +42,19 @@ What's already done for latency:
 - **Peer-to-peer** WebRTC with host ICE candidates — no relay hop on a LAN.
 - **`desynchronized` canvas** + `createImageBitmap` decode in the browser.
 
+### Live perf HUD (viewer)
+Once connected, a HUD appears top-right of the stage with honest, measured numbers:
+- **fps** — frames actually drawn per second.
+- **rtt** — WebRTC network round-trip (`getStats` nominated candidate-pair,
+  `currentRoundTripTime`). Skew-free: it needs no clock sync between machines.
+- **decode** — average `createImageBitmap` time per frame in the browser.
+- **bitrate** — received video throughput.
+- **est e2e** — a derived end-to-end *estimate* (`rtt/2 + decode + ½ frame
+  interval`), labelled as an estimate because true glass-to-glass can't be
+  measured without NTP-synced host timestamps.
+- **path** — `LAN (direct)`, `P2P (STUN)`, or `relay (TURN)`, from the selected
+  ICE candidate types — so you can see whether you got a direct peer path.
+
 ### Lowest latency (the real win — next step)
 The MVP ships JPEG frames over a datachannel: dependency-free, works everywhere,
 ~decent. For the big jump, replace the capture path with a **hardware H.264/AV1

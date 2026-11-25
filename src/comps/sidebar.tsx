@@ -50,6 +50,16 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Chat',
     icon: <ChatIcon className="nav__icon" />,
   },
+  {
+    id: 'remote',
+    label: 'Remote',
+    icon: (
+      <Icon className="nav__icon">
+        <rect x="2" y="3" width="20" height="14" rx="2" />
+        <path d="M8 21h8M12 17v4" />
+      </Icon>
+    ),
+  },
 ]
 
 const order = (index: number) => ({ '--order': index }) as CSSProperties

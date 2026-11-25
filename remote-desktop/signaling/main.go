@@ -38,7 +38,9 @@ func (p *peer) send(m msg) {
 
 type room struct {
 	host, viewer *peer
-	buffered     []msg // messages waiting for the other side to arrive
+	buffered     []msg  // messages waiting for the other side to arrive
+	code         string // per-session code; both peers must present the same one
+	codeSet      bool
 }
 
 var (
@@ -80,7 +82,11 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		conn.WriteJSON(msg{Type: "error", Data: json.RawMessage(`"bad token"`)})
 		return
 	}
-	self, other := attach(join.Room, join.Role, &peer{conn: conn})
+	_, _, ok := attach(join.Room, join.Role, join.Token, &peer{conn: conn})
+	if !ok {
+		conn.WriteJSON(msg{Type: "error", Data: json.RawMessage(`"wrong code for this room"`)})
+		return
+	}
 	defer detach(join.Room, join.Role)
 
 	for {
@@ -102,17 +108,25 @@ func handle(w http.ResponseWriter, r *http.Request) {
 			dst.send(m)
 		}
 	}
-	_ = self
-	_ = other
 }
 
-func attach(id, role string, p *peer) (self, other *peer) {
+func attach(id, role, code string, p *peer) (self, other *peer, ok bool) {
 	roomsMu.Lock()
 	defer roomsMu.Unlock()
 	rm := rooms[id]
 	if rm == nil {
 		rm = &room{}
 		rooms[id] = rm
+	}
+	// The first peer in a room fixes its code; the second must match it. This
+	// makes the per-session code the secret, with no global shared token.
+	if !rm.codeSet {
+		rm.code, rm.codeSet = code, true
+	} else if rm.code != code {
+		if rm.host == nil && rm.viewer == nil {
+			delete(rooms, id) // empty room we just created for a rejected joiner
+		}
+		return nil, nil, false
 	}
 	if role == "viewer" {
 		rm.viewer = p
@@ -130,7 +144,7 @@ func attach(id, role string, p *peer) (self, other *peer) {
 		p.send(m)
 	}
 	rm.buffered = nil
-	return p, nil
+	return p, nil, true
 }
 
 func detach(id, role string) {

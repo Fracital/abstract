@@ -11,6 +11,7 @@ import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
 import Profile from './comps/profile'
+import Remote from './comps/remote'
 import RevAds from './comps/rev-ads'
 import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
@@ -24,7 +25,9 @@ function App() {
   const { interactiveBackground } = useSettings()
   const backgroundSrc = useBackgroundSrc()
   const backgroundRef = useRef<HTMLIFrameElement>(null)
-  const [section, setSection] = useState('home')
+  const [section, setSection] = useState(() =>
+    new URL(window.location.href).searchParams.has('room') ? 'remote' : 'home',
+  )
   const [launch, setLaunch] = useState<BrowserLaunch | null>(null)
   const [browserShown, setBrowserShown] = useState(false)
 
@@ -98,7 +101,8 @@ function App() {
       {section === 'profile' && <Profile />}
       {section === 'music' && <Music />}
       {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
-      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions'].includes(section) && (
+      {section === 'remote' && <Remote />}
+      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions', 'remote'].includes(section) && (
         <Home onOpen={openSection} onNavigate={openBrowser} />
       )}
 
