@@ -14,7 +14,7 @@ to block.
    `id="root"` (the Abstract app shell).
 3. It iframes that mirror. The last working mirror is remembered in
    `localStorage` and tried first next time.
-4. `?direct` redirects to the mirror instead of iframing it.
+4. The default keeps the SVG URL in the address bar. Cross-site cookie restrictions can affect chat in this embedded mode. `?direct` explicitly opts into top-level navigation.
 
 ## Hosting
 

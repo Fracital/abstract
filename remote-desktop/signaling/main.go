@@ -55,6 +55,12 @@ func main() {
 	}
 	http.HandleFunc("/rd-signal", handle)
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	// Optional: serve the viewer page from the same origin, so local testing is
+	// one process (page + WebSocket share an origin, which the client requires).
+	if dir := os.Getenv("RD_WEB_DIR"); dir != "" {
+		http.Handle("/", http.FileServer(http.Dir(dir)))
+		log.Printf("serving viewer from %s", dir)
+	}
 	log.Printf("rd signaling on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, nil))
 }
