@@ -25,9 +25,10 @@ function App() {
   const { interactiveBackground } = useSettings()
   const backgroundSrc = useBackgroundSrc()
   const backgroundRef = useRef<HTMLIFrameElement>(null)
-  const [section, setSection] = useState(() =>
-    new URL(window.location.href).searchParams.has('room') ? 'remote' : 'home',
-  )
+  const [section, setSection] = useState(() => {
+    const params = new URL(window.location.href).searchParams
+    return params.get('section') || (params.has('room') ? 'remote' : 'home')
+  })
   const [launch, setLaunch] = useState<BrowserLaunch | null>(null)
   const [browserShown, setBrowserShown] = useState(false)
 

@@ -312,82 +312,84 @@ export default function Remote() {
   const steps = ['Download', 'Pair', 'Start']
   return (
     <div className="remote">
-      <div className="rd-home">
-        <aside className="rd-side">
-          <div className="rd-side__head">
-            <h2>Remote</h2>
-            <button className="rd-new" onClick={() => { setStep(0); setRoom(''); setCode(''); setName('') }}>＋ New</button>
-          </div>
-          <div className="rd-side__label">PCS</div>
-          {pcs.length === 0 && <div className="rd-side__empty">No PCs yet</div>}
-          {pcs.map((p) => (
-            <div key={p.id} className="rd-pc" onClick={() => startSession(p.room, p.code, p.name)}>
-              <span className="rd-pc__mon">🖥</span>
-              <span className="rd-pc__meta"><b>{p.name}</b><em>{p.room}</em></span>
-              <button className="rd-pc__x" title="Remove" onClick={(e) => { e.stopPropagation(); removePc(p.id) }}>✕</button>
+      <div className="rd-wrap">
+        {pcs.length > 0 && (
+          <section className="rd-saved">
+            <div className="rd-saved__label">Your PCs</div>
+            <div className="rd-saved__grid">
+              {pcs.map((p) => (
+                <button key={p.id} className="rd-savedcard" onClick={() => startSession(p.room, p.code, p.name)}>
+                  <span className="rd-savedcard__mon">🖥</span>
+                  <span className="rd-savedcard__name">{p.name}</span>
+                  <span className="rd-savedcard__room">{p.room}</span>
+                  <span className="rd-savedcard__x" title="Remove" onClick={(e) => { e.stopPropagation(); removePc(p.id) }}>✕</span>
+                </button>
+              ))}
             </div>
-          ))}
-        </aside>
+          </section>
+        )}
 
-        <main className="rd-main">
+        <section className="rd-add">
           <h1>Add a PC</h1>
-          <p className="rd-sub">Once per computer. After that it's one code away, from any device you sign in on.</p>
+          <p className="rd-sub">Once per computer. After that it’s one code away, from any device you sign in on.</p>
 
           <div className="rd-steps">
             {steps.map((s, i) => (
               <div key={s} className={`rd-step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}`}>
-                <span className="rd-step__n">{i < step ? '✓' : i + 1}</span>{s}
+                <span className="rd-step__n">{i < step ? '✓' : i + 1}</span>
+                <span className="rd-step__t">{s}</span>
                 {i < steps.length - 1 && <span className="rd-step__line" />}
               </div>
             ))}
           </div>
 
-          {step === 0 && (
-            <>
-              <h3 className="rd-main__h">Get the host on the PC</h3>
-              <p className="rd-sub">Download it on the computer you want to reach, then open it — it shows a Room and Code. It only shares while it's running.</p>
-              <div className="rd-cards">
-                <DownloadCard os="macOS" note="11+ · Apple Silicon or Intel" href="/downloads/rd-macos.dmg" />
-                <DownloadCard os="Linux" note="X11 session" href="/downloads/rd-linux.tar.gz" />
-                <DownloadCard os="Windows" note="Coming soon" />
-              </div>
-              <button className="rd-link" onClick={() => setStep(1)}>I already have it →</button>
-            </>
-          )}
+          <div className="rd-panel">
+            {step === 0 && (
+              <>
+                <h3 className="rd-panel__h">Get the host on the PC</h3>
+                <p className="rd-panel__p">Download it on the computer you want to reach, then open it — it shows a Room and Code. It only shares while it’s running.</p>
+                <div className="rd-cards">
+                  <DownloadCard os="macOS" note="11+ · Apple Silicon or Intel" href="/downloads/rd-macos.dmg" />
+                  <DownloadCard os="Linux" note="X11 session" href="/downloads/rd-linux.tar.gz" />
+                  <DownloadCard os="Windows" note="Coming soon" />
+                </div>
+                <button className="rd-link" onClick={() => setStep(1)}>I already have it →</button>
+              </>
+            )}
 
-          {step === 1 && (
-            <>
-              <h3 className="rd-main__h">Pair with the host</h3>
-              <p className="rd-sub">Type the Room and Code shown in the host window (or scan its QR).</p>
-              <div className="rd-form">
-                <label>Room<input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. guitest" autoFocus /></label>
-                <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. GUICODE99" /></label>
-                <label>Name <em>(optional)</em><input value={name} onChange={(e) => setName(e.target.value)} placeholder="My desktop" /></label>
-              </div>
-              <div className="rd-actions">
-                <button className="rd-ghost" onClick={() => setStep(0)}>Back</button>
-                <button className="rd-primary" disabled={!room || !code} onClick={() => setStep(2)}>Continue</button>
-              </div>
-            </>
-          )}
+            {step === 1 && (
+              <>
+                <h3 className="rd-panel__h">Pair with the host</h3>
+                <p className="rd-panel__p">Type the Room and Code shown in the host window (or scan its QR).</p>
+                <div className="rd-form">
+                  <label>Room<input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. guitest" autoFocus /></label>
+                  <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. GUICODE99" /></label>
+                  <label>Name <em>(optional)</em><input value={name} onChange={(e) => setName(e.target.value)} placeholder="My desktop" /></label>
+                </div>
+                <div className="rd-actions">
+                  <button className="rd-ghost" onClick={() => setStep(0)}>Back</button>
+                  <button className="rd-primary" disabled={!room || !code} onClick={() => setStep(2)}>Continue</button>
+                </div>
+              </>
+            )}
 
-          {step === 2 && (
-            <>
-              <h3 className="rd-main__h">Start the session</h3>
-              <p className="rd-sub">Make sure the host window is open and showing “waiting for viewer”, then connect.</p>
-              <div className="rd-summary">
-                <div><span>PC</span><b>{name || room}</b></div>
-                <div><span>Room</span><b className="mono">{room}</b></div>
-                <div><span>Code</span><b className="mono">{code}</b></div>
-                <div><span>Status</span><b>{status}</b></div>
-              </div>
-              <div className="rd-actions">
-                <button className="rd-ghost" onClick={() => setStep(1)}>Back</button>
-                <button className="rd-primary rd-primary--go" onClick={() => startSession(room, code, name)}>Connect ⟶</button>
-              </div>
-            </>
-          )}
-        </main>
+            {step === 2 && (
+              <>
+                <h3 className="rd-panel__h">Start the session</h3>
+                <p className="rd-panel__p">Make sure the host window is open and showing “waiting for viewer”, then connect.</p>
+                <div className="rd-summary">
+                  <div><span>PC</span><b>{name || room}</b></div>
+                  <div><span>Room</span><b className="mono">{room}</b></div>
+                  <div><span>Code</span><b className="mono">{code}</b></div>
+                </div>
+                <div className="rd-actions">
+                  <button className="rd-ghost" onClick={() => setStep(1)}>Back</button>
+                  <button className="rd-primary rd-primary--go" onClick={() => startSession(room, code, name)}>Connect ⟶</button>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   )
