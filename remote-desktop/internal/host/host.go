@@ -1,33 +1,32 @@
-// Package host is the shared core of the remote-desktop servers: it captures
-// the screen, streams it to a browser over an encrypted WebRTC datachannel, and
-// injects the viewer's input through a per-OS Injector. The three *-server
-// folders are thin wrappers that supply the native Injector for their platform.
 package host
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"remote-desktop/internal/wisp"
+
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 )
 
-type Config struct {
-	SignalURL string // wss://your.site/rd-signal
-	Room      string // which session to join
-	Token     string // shared secret checked by the signaling server
-	Display   int    // which monitor (0 = primary)
-	Quality   int    // JPEG quality 1..100
-	FPS       int    // frame cap; the loop also drops frames under backpressure
+type RelaySession = wisp.Description
 
-	// OnEvent, if set, receives lifecycle updates so a GUI can show status.
-	// phase ∈ {"connecting","waiting","connected","viewer-left","reconnecting","error"}.
-	// It may be called from any goroutine; the handler must be thread-safe.
-	OnEvent func(phase, detail string)
+type Config struct {
+	SignalURL   string
+	Room        string
+	Token       string // shared secret checked by the signaling server
+	Display     int    // which monitor (0 = primary)
+	Quality     int    // JPEG quality 1..100
+	FPS         int    // frame cap; the loop also drops frames under backpressure
+	Relay       *RelaySession
+	PreferRelay bool
+	OnEvent     func(phase, detail string)
 }
 
 func (c Config) emit(phase, detail string) {
@@ -36,12 +35,7 @@ func (c Config) emit(phase, detail string) {
 	}
 }
 
-// chunkSize stays well under the SCTP max-message size so a frame never blocks
-// the channel; 16 KiB also bounds how much a single lost chunk costs us.
 const chunkSize = 16 * 1024
-
-// maxBuffered: if the unreliable video channel has this much queued, we drop the
-// next frame instead of adding latency. This is the core low-latency rule.
 const maxBuffered = 256 * 1024
 
 type sigMsg struct {
@@ -49,6 +43,7 @@ type sigMsg struct {
 	Room  string          `json:"room,omitempty"`
 	Role  string          `json:"role,omitempty"`
 	Token string          `json:"token,omitempty"`
+	Relay bool            `json:"relay,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
@@ -58,6 +53,7 @@ func Run(ctx context.Context, cfg Config, inj Injector) error {
 		cfg.FPS = 60
 	}
 	for ctx.Err() == nil {
+		cfg.Relay = nil
 		if err := serve(ctx, cfg, inj); err != nil {
 			log.Printf("session ended: %v (reconnecting)", err)
 			if ctx.Err() == nil {
@@ -80,6 +76,8 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 		return err
 	}
 	defer ws.Close()
+	stopOnCancel := context.AfterFunc(ctx, func() { ws.Close() })
+	defer stopOnCancel()
 
 	// gorilla/websocket forbids concurrent writes. The ICE-candidate callback
 	// fires from pion goroutines while the main flow also writes (join/offer),
@@ -91,7 +89,7 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 		return ws.WriteJSON(m)
 	}
 
-	if err := send(sigMsg{Type: "join", Room: cfg.Room, Role: "host", Token: cfg.Token}); err != nil {
+	if err := send(sigMsg{Type: "join", Room: cfg.Room, Role: "host", Token: cfg.Token, Relay: cfg.PreferRelay}); err != nil {
 		return err
 	}
 
@@ -127,24 +125,7 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	fps.Store(int32(cfg.FPS))
 
 	input.OnMessage(func(m webrtc.DataChannelMessage) {
-		if len(m.Data) > 0 && m.Data[0] == evControl {
-			if sub, val, ok := decodeControl(m.Data); ok {
-				switch sub {
-				case ctrlQuality:
-					if val >= 1 && val <= 100 {
-						qual.Store(int32(val))
-					}
-				case ctrlFPS:
-					if val >= 1 && val <= 120 {
-						fps.Store(int32(val))
-					}
-				}
-			}
-			return
-		}
-		if e, ok := decodeInput(m.Data); ok {
-			apply(inj, e)
-		}
+		handleInput(inj, &qual, &fps, m.Data)
 	})
 
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
@@ -156,16 +137,55 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	})
 
 	captureCtx, stopCapture := context.WithCancel(ctx)
-	defer stopCapture()
-	video.OnOpen(func() { go captureLoop(captureCtx, cfg, video, &qual, &fps) })
-
+	var relayWG sync.WaitGroup
+	defer func() { stopCapture(); relayWG.Wait() }()
+	relayStarted := false
+	startRelay := func() {
+		if cfg.Relay == nil || relayStarted {
+			return
+		}
+		relayStarted = true
+		description := *cfg.Relay
+		relayCfg := cfg
+		relayWG.Add(1)
+		go func() {
+			defer relayWG.Done()
+			relayCtx, cancelRelay := context.WithCancel(captureCtx)
+			defer cancelRelay()
+			frames := newFrameAssembler()
+			var captureDone chan struct{}
+			err := wisp.Run(relayCtx, description, frames.pending, frames.drop, func(data []byte) { handleInput(inj, &qual, &fps, data) }, func() {
+				done := make(chan struct{})
+				captureDone = done
+				go func() {
+					defer close(done)
+					captureFrames(relayCtx, relayCfg, &qual, &fps, 1000, frames.add)
+				}()
+				relayCfg.emit("connected", "Wisp WebTransport relay")
+			})
+			cancelRelay()
+			if captureDone != nil {
+				<-captureDone
+			}
+			if err != nil && captureCtx.Err() == nil {
+				log.Printf("Wisp relay ended: %v", err)
+				relayCfg.emit("relay-error", "Relay unavailable; use direct WebRTC or reconnect.")
+				ws.Close()
+			}
+		}()
+	}
+	video.OnOpen(func() {
+		if !cfg.PreferRelay {
+			go captureLoop(captureCtx, cfg, video, &qual, &fps)
+		}
+	})
 	connClosed := make(chan struct{})
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		log.Printf("peer state: %s", s)
-		if s == webrtc.PeerConnectionStateConnected {
+		if s == webrtc.PeerConnectionStateConnected && !cfg.PreferRelay {
 			cfg.emit("connected", "")
 		}
-		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed || s == webrtc.PeerConnectionStateDisconnected {
+		if !cfg.PreferRelay && (s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed || s == webrtc.PeerConnectionStateDisconnected) {
 			select {
 			case <-connClosed:
 			default:
@@ -190,8 +210,11 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 
 	// Signaling read loop.
 	go func() {
-		<-connClosed
-		ws.Close()
+		select {
+		case <-connClosed:
+			ws.Close()
+		case <-captureCtx.Done():
+		}
 	}()
 	for {
 		var msg sigMsg
@@ -199,6 +222,25 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			return err
 		}
 		switch msg.Type {
+		case "relay":
+			if !cfg.PreferRelay {
+				return fmt.Errorf("unexpected relay description in direct mode")
+			}
+			var relay RelaySession
+			if json.Unmarshal(msg.Data, &relay) == nil && relay.Host != "" && relay.Port > 0 && relay.Password != "" && relay.Ticket != "" {
+				cfg.Relay = &relay
+				if cfg.PreferRelay {
+					startRelay()
+				}
+			} else {
+				return fmt.Errorf("invalid relay description")
+			}
+		case "error":
+			var detail string
+			if err := json.Unmarshal(msg.Data, &detail); err != nil {
+				return fmt.Errorf("invalid signaling error: %w", err)
+			}
+			return fmt.Errorf("signaling: %s", detail)
 		case "answer":
 			var ans webrtc.SessionDescription
 			if json.Unmarshal(msg.Data, &ans) == nil {
@@ -216,28 +258,46 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	}
 }
 
-func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel, qual, fps *atomic.Int32) {
+func handleInput(inj Injector, qual, fps *atomic.Int32, data []byte) {
+	if len(data) > 0 && data[0] == evControl {
+		if sub, val, ok := decodeControl(data); ok {
+			switch sub {
+			case ctrlQuality:
+				if val >= 1 && val <= 100 {
+					qual.Store(int32(val))
+				}
+			case ctrlFPS:
+				if val >= 1 && val <= 120 {
+					fps.Store(int32(val))
+				}
+			}
+		}
+		return
+	}
+	if e, ok := decodeInput(data); ok {
+		apply(inj, e)
+	}
+}
+
+// captureFrames emits whole frames into a size-one queue. A slow relay always
+// receives the newest frame instead of accumulating presentation delay.
+func captureFrames(ctx context.Context, cfg Config, qual, fps *atomic.Int32, size int, send func([]byte) error) {
 	g := newGrabber(cfg.Display, int(qual.Load()))
 	curFPS := fps.Load()
 	ticker := time.NewTicker(time.Second / time.Duration(curFPS))
 	defer ticker.Stop()
 	var frameID uint32
-	chunk := make([]byte, 0, chunkSize+videoHeaderLen)
+	chunk := make([]byte, 0, size+videoHeaderLen)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		// Apply any live quality/FPS changes from the viewer.
 		g.quality = int(qual.Load())
 		if f := fps.Load(); f != curFPS && f > 0 {
 			curFPS = f
 			ticker.Reset(time.Second / time.Duration(f))
-		}
-		// Drop-stale: never queue behind a backed-up channel.
-		if video.BufferedAmount() > maxBuffered {
-			continue
 		}
 		jpg, _, err := g.frame()
 		if err != nil {
@@ -245,17 +305,23 @@ func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel, qua
 			continue
 		}
 		frameID++
-		total := uint16((len(jpg) + chunkSize - 1) / chunkSize)
+		total := uint16((len(jpg) + size - 1) / size)
 		for i := uint16(0); i < total; i++ {
-			lo := int(i) * chunkSize
-			hi := lo + chunkSize
-			if hi > len(jpg) {
-				hi = len(jpg)
-			}
+			lo := int(i) * size
+			hi := min(lo+size, len(jpg))
 			chunk = encodeChunk(chunk, frameID, total, i, jpg[lo:hi])
-			if err := video.Send(chunk); err != nil {
+			if err := send(chunk); err != nil {
 				return
 			}
 		}
 	}
+}
+
+func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel, qual, fps *atomic.Int32) {
+	captureFrames(ctx, cfg, qual, fps, chunkSize, func(data []byte) error {
+		if video.BufferedAmount() > maxBuffered {
+			return nil
+		}
+		return video.Send(data)
+	})
 }

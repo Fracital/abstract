@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Abstract Remote
+Comment=Share this computer's screen through Abstract staging
+Exec=rd-linux -gui
+Icon=abstract-remote
+Terminal=false
+Categories=Network;RemoteAccess;

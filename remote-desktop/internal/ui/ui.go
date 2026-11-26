@@ -6,7 +6,10 @@ package ui
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"image/color"
+	"log"
+	"net/url"
 	"os"
 	"strings"
 
@@ -21,10 +24,6 @@ import (
 	"remote-desktop/internal/host"
 )
 
-// ViewerBase is the https base of the site's viewer page; the window builds a
-// share link of ViewerBase?room=…&code=… and renders it as a QR.
-const defaultViewerPath = "/remote"
-
 // Run fills in any missing room/code, shows the window, and runs the host in the
 // background until the window is closed. It must be called on the main goroutine.
 func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
@@ -37,71 +36,150 @@ func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
 	share := shareURL(viewerBase, cfg)
 
 	a := app.NewWithID("loan.abstracteducation.remotedesktop")
-	w := a.NewWindow("Abstract Remote Desktop")
-
-	// --- status dot + text ---
-	dot := canvas.NewCircle(color.NRGBA{R: 0x9a, G: 0xa0, B: 0xa6, A: 0xff})
-	statusTxt := widget.NewLabel("Starting…")
-	statusTxt.TextStyle = fyne.TextStyle{Bold: true}
-	statusRow := container.NewHBox(container.NewGridWrap(fyne.NewSize(14, 14), dot), statusTxt)
-
-	// --- room + code, each with a copy button ---
-	copyRoom := widget.NewButtonWithIcon("", theme.ContentCopyIcon(), func() { w.Clipboard().SetContent(cfg.Room) })
-	copyCode := widget.NewButtonWithIcon("", theme.ContentCopyIcon(), func() { w.Clipboard().SetContent(cfg.Token) })
-	grid := container.NewVBox(
-		container.NewBorder(nil, nil, dim("Room"), copyRoom, mono(cfg.Room)),
-		container.NewBorder(nil, nil, dim("Code"), copyCode, mono(cfg.Token)),
-	)
-
-	// --- QR of the share link ---
-	qrImg := canvas.NewImageFromImage(nil)
-	qrImg.FillMode = canvas.ImageFillContain
-	qrImg.SetMinSize(fyne.NewSize(200, 200))
-	if q, err := qrcode.New(share, qrcode.Medium); err == nil {
-		qrImg.Image = q.Image(200)
-		qrImg.Refresh()
+	a.Settings().SetTheme(remoteTheme{Theme: theme.DefaultTheme()})
+	w := a.NewWindow("Abstract Remote")
+	view, err := newHostView(cfg, share, w.Clipboard().SetContent, w.Close)
+	if err != nil {
+		return err
 	}
-	linkLbl := widget.NewLabel(share)
-	linkLbl.Wrapping = fyne.TextWrapBreak
-	copyLink := widget.NewButtonWithIcon("Copy viewer link", theme.ContentCopyIcon(), func() { w.Clipboard().SetContent(share) })
-
-	quit := widget.NewButtonWithIcon("Stop sharing", theme.CancelIcon(), func() { w.Close() })
-	quit.Importance = widget.DangerImportance
-
-	content := container.NewVBox(
-		widget.NewLabelWithStyle("Share your screen", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
-		statusRow,
-		widget.NewSeparator(),
-		grid,
-		widget.NewSeparator(),
-		widget.NewLabelWithStyle("Scan to open the viewer on another device", fyne.TextAlignCenter, fyne.TextStyle{Italic: true}),
-		container.NewCenter(qrImg),
-		linkLbl,
-		copyLink,
-		widget.NewSeparator(),
-		quit,
-	)
 
 	// Lifecycle events arrive on host goroutines; marshal onto the UI thread.
 	cfg.OnEvent = func(phase, detail string) {
-		text, c := describe(phase, detail)
-		fyne.Do(func() {
-			statusTxt.SetText(text)
-			dot.FillColor = c
-			dot.Refresh()
-		})
+		fyne.Do(func() { view.setStatus(phase, detail) })
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = host.Run(ctx, cfg, inj) }()
+	go func() {
+		if err := host.Run(ctx, cfg, inj); err != nil && ctx.Err() == nil {
+			log.Printf("desktop host: %v", err)
+			cfg.OnEvent("error", err.Error())
+		}
+	}()
 	w.SetOnClosed(cancel)
 
-	w.SetContent(container.NewPadded(content))
-	w.Resize(fyne.NewSize(360, 620))
-	w.SetFixedSize(true)
+	w.SetContent(container.NewVScroll(view.content))
+	w.Resize(fyne.NewSize(500, 680))
+	w.CenterOnScreen()
 	w.ShowAndRun()
 	cancel()
 	return nil
+}
+
+type hostView struct {
+	content                            *fyne.Container
+	status, detail, feedback           *widget.Label
+	dot                                *canvas.Circle
+	copyRoom, copyCode, copyLink, stop *widget.Button
+}
+
+func newHostView(cfg host.Config, share string, copyText func(string), stop func()) (*hostView, error) {
+	qr, err := qrcode.New(share, qrcode.Medium)
+	if err != nil {
+		return nil, fmt.Errorf("create pairing QR code: %w", err)
+	}
+	v := &hostView{
+		status:   widget.NewLabelWithStyle("Starting up", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		detail:   dim("Connecting this computer to the signaling service."),
+		feedback: dim("Keep this window open while connected."),
+		dot:      canvas.NewCircle(color.NRGBA{0xb6, 0xa5, 0xfa, 0xff}),
+	}
+	copyAction := func(label, value string) func() {
+		return func() { copyText(value); v.feedback.SetText(label + " copied to clipboard.") }
+	}
+	v.copyRoom = widget.NewButtonWithIcon("Copy room", theme.ContentCopyIcon(), copyAction("Room", cfg.Room))
+	v.copyCode = widget.NewButtonWithIcon("Copy code", theme.ContentCopyIcon(), copyAction("Access code", cfg.Token))
+	v.copyLink = widget.NewButtonWithIcon("Copy connection link", theme.ContentCopyIcon(), copyAction("Connection link", share))
+	v.copyLink.Importance = widget.HighImportance
+	v.stop = widget.NewButtonWithIcon("Stop sharing", theme.CancelIcon(), stop)
+	v.stop.Importance = widget.MediumImportance
+
+	title := canvas.NewText("Abstract Remote", color.NRGBA{0xf0, 0xf0, 0xf5, 0xff})
+	title.TextSize = 26
+	title.TextStyle.Bold = true
+	header := container.NewVBox(dim("REMOTE DESKTOP  /  HOST"), title, dim("Your computer. A little closer."))
+	status := surface(container.NewBorder(nil, nil,
+		container.NewCenter(container.NewGridWrap(fyne.NewSize(9, 9), v.dot)), nil,
+		container.NewVBox(v.status, v.detail)))
+	pairing := surface(container.NewVBox(
+		widget.NewLabelWithStyle("Pair this computer", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		container.NewGridWithColumns(2,
+			container.NewVBox(dim("ROOM"), mono(cfg.Room), v.copyRoom),
+			container.NewVBox(dim("ACCESS CODE"), mono(cfg.Token), v.copyCode)),
+		dim("Enter these details in the web viewer. Keep your code private."),
+	))
+	qrImg := canvas.NewImageFromImage(qr.Image(320))
+	qrImg.FillMode = canvas.ImageFillContain
+	qrRow := container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(144, 144), qrImg), nil,
+		container.NewVBox(
+			widget.NewLabelWithStyle("Or scan to connect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+			dim("Open the camera on another device. The link fills in your room and access code."),
+			dim("Only share the link with someone you trust."),
+		))
+	v.content = container.NewPadded(container.NewVBox(
+		header, status, pairing, container.NewPadded(qrRow), v.copyLink, v.feedback,
+		widget.NewSeparator(),
+		container.NewBorder(nil, nil, nil, v.stop, dim("Closing this app ends sharing.")),
+	))
+	return v, nil
+}
+
+func (v *hostView) setStatus(phase, detail string) {
+	text, c := describe(phase, detail)
+	v.status.SetText(text)
+	v.dot.FillColor = c
+	v.dot.Refresh()
+	message := "Keep this window open while you connect from the web viewer."
+	switch phase {
+	case "connecting", "reconnecting":
+		message = "Reaching the signaling service. Your pairing details stay the same."
+	case "connected":
+		message = "A viewer can see your screen and control this computer."
+	case "error":
+		message = detail
+	}
+	v.detail.SetText(message)
+}
+
+func surface(content fyne.CanvasObject) *fyne.Container {
+	background := canvas.NewRectangle(color.NRGBA{0x1c, 0x1d, 0x24, 0xff})
+	background.CornerRadius = 12
+	background.StrokeColor = color.NRGBA{0x32, 0x33, 0x3d, 0xff}
+	background.StrokeWidth = 1
+	return container.NewStack(background, container.NewPadded(content))
+}
+
+type remoteTheme struct{ fyne.Theme }
+
+func (t remoteTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
+	switch name {
+	case theme.ColorNameBackground:
+		return color.NRGBA{0x10, 0x11, 0x15, 0xff}
+	case theme.ColorNameButton, theme.ColorNameInputBackground:
+		return color.NRGBA{0x28, 0x29, 0x33, 0xff}
+	case theme.ColorNamePrimary, theme.ColorNameHyperlink:
+		return color.NRGBA{0xb6, 0xa5, 0xfa, 0xff}
+	case theme.ColorNameForegroundOnPrimary:
+		return color.NRGBA{0x1d, 0x16, 0x2b, 0xff}
+	case theme.ColorNameForeground:
+		return color.NRGBA{0xf0, 0xf0, 0xf5, 0xff}
+	case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
+		return color.NRGBA{0xa3, 0xa4, 0xb3, 0xff}
+	case theme.ColorNameSeparator:
+		return color.NRGBA{0x2b, 0x2c, 0x35, 0xff}
+	}
+	return t.Theme.Color(name, theme.VariantDark)
+}
+
+func (t remoteTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNameText:
+		return 13
+	case theme.SizeNamePadding, theme.SizeNameInnerPadding:
+		return 6
+	case theme.SizeNameInputRadius, theme.SizeNameSelectionRadius:
+		return 8
+	}
+	return t.Theme.Size(name)
 }
 
 func describe(phase, detail string) (string, color.Color) {
@@ -111,19 +189,19 @@ func describe(phase, detail string) (string, color.Color) {
 	red := color.NRGBA{0xf8, 0x71, 0x71, 0xff}
 	switch phase {
 	case "connecting":
-		return "Connecting to relay…", amber
+		return "Connecting", amber
 	case "waiting":
-		return "Ready — waiting for viewer", amber
+		return "Ready to connect", green
 	case "connected":
 		return "Viewer connected", green
 	case "viewer-left":
-		return "Viewer left — ready again", amber
+		return "Ready for another connection", green
 	case "reconnecting":
-		return "Connection lost — retrying…", red
+		return "Reconnecting", amber
 	case "error":
-		return "Error: " + short(detail), red
+		return "Connection needs attention", red
 	default:
-		return "Starting…", grey
+		return "Starting up", grey
 	}
 }
 
@@ -160,7 +238,11 @@ func shareURL(base string, cfg host.Config) string {
 	if base == "" {
 		base = "https://staging.abstracteducation.loan"
 	}
-	return base + defaultViewerPath + "?room=" + cfg.Room + "&code=" + cfg.Token
+	query := url.Values{"section": {"remote"}, "room": {cfg.Room}, "code": {cfg.Token}}
+	if cfg.PreferRelay {
+		query.Set("transport", "wisp")
+	}
+	return base + "/?" + query.Encode()
 }
 
 const (
@@ -178,20 +260,15 @@ func randCode(n int, alphabet string) string {
 	return string(out)
 }
 
-func short(s string) string {
-	if len(s) > 48 {
-		return s[:48] + "…"
-	}
-	return s
-}
-
 func mono(s string) *widget.Label {
 	l := widget.NewLabel(s)
 	l.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	l.Wrapping = fyne.TextWrapBreak
 	return l
 }
 func dim(s string) *widget.Label {
 	l := widget.NewLabel(s)
-	l.TextStyle = fyne.TextStyle{Italic: true}
+	l.Importance = widget.LowImportance
+	l.Wrapping = fyne.TextWrapWord
 	return l
 }

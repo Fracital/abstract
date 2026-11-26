@@ -26,16 +26,19 @@ import (
 	"remote-desktop/internal/ui"
 )
 
+var defaultSignalURL = "wss://abstracteducation.loan/rd-signal"
+
 func main() {
 	cfg := host.Config{}
 	var gui, headless bool
 	var viewer string
-	flag.StringVar(&cfg.SignalURL, "signal", envOr("RD_SIGNAL", "wss://abstracteducation.loan/rd-signal"), "signaling ws(s) URL")
+	flag.StringVar(&cfg.SignalURL, "signal", envOr("RD_SIGNAL", defaultSignalURL), "signaling ws(s) URL")
 	flag.StringVar(&cfg.Room, "room", os.Getenv("RD_ROOM"), "room / session id (blank = auto in GUI)")
 	flag.StringVar(&cfg.Token, "token", os.Getenv("RD_TOKEN"), "shared code (blank = auto in GUI)")
 	flag.IntVar(&cfg.Display, "display", 0, "monitor index")
 	flag.IntVar(&cfg.Quality, "quality", 70, "JPEG quality 1..100")
 	flag.IntVar(&cfg.FPS, "fps", 60, "max frames per second")
+	flag.BoolVar(&cfg.PreferRelay, "relay", os.Getenv("RD_RELAY") != "", "prefer the dedicated Wisp WebTransport relay")
 	flag.BoolVar(&gui, "gui", false, "force the onboarding window")
 	flag.BoolVar(&headless, "headless", false, "force CLI (no window)")
 	flag.StringVar(&viewer, "viewer", envOr("RD_VIEWER", "https://staging.abstracteducation.loan"), "viewer site base URL")
