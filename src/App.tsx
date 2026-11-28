@@ -10,6 +10,7 @@ import Games from './comps/games'
 import Home from './comps/home'
 import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
+import Plans from './comps/plans'
 import Profile from './comps/profile'
 import Remote from './comps/remote'
 import RevAds from './comps/rev-ads'
@@ -94,7 +95,7 @@ function App() {
       />
       <div className="app_dim" />
 
-      {section === 'settings' && <Settings />}
+      {section === 'settings' && <Settings onOpenPlans={() => setSection('plans')} />}
       {section === 'admin' && <Admin />}
       {section === 'games' && <Games />}
       {section === 'ai' && <Ai onNavigate={openBrowser} />}
@@ -103,7 +104,8 @@ function App() {
       {section === 'music' && <Music />}
       {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
       {section === 'remote' && <Remote />}
-      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions', 'remote'].includes(section) && (
+      {section === 'plans' && <Plans />}
+      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions', 'remote', 'plans'].includes(section) && (
         <Home onOpen={openSection} onNavigate={openBrowser} />
       )}
 
@@ -119,7 +121,7 @@ function App() {
       {section !== 'music' && <MiniPlayer onOpen={() => openSection('music')} />}
       <RevAds />
       <Updates />
-      <Pet />
+      {section !== 'remote' && <Pet />}
     </div>
   )
 }

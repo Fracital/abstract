@@ -657,3 +657,28 @@
     justify-content: flex-start;
   }
 }
+
+/* Upgrade / plans entry */
+.settings__upgrade {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  padding: 16px 20px;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  border: 1px solid rgba(120, 100, 255, 0.4);
+  background: linear-gradient(100deg, rgba(96, 82, 255, 0.16), rgba(96, 82, 255, 0.04));
+  color: #e9eaec;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+.settings__upgrade:hover { border-color: rgba(140, 120, 255, 0.7); }
+.settings__upgrade:active { transform: scale(0.995); }
+.settings__upgrade-text { display: flex; flex-direction: column; gap: 3px; }
+.settings__upgrade-text strong { font-size: 15px; font-weight: 650; }
+.settings__upgrade-text em { font-style: normal; font-size: 13px; color: #9398a0; }
+.settings__upgrade-cta { flex: none; font-size: 13.5px; font-weight: 650; color: #a99fff; white-space: nowrap; }
