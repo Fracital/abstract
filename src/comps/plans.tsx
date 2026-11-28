@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Sparkles } from 'lucide-react'
+import { Check } from 'lucide-react'
 import './plans.css'
 
 type Tier = {
@@ -17,50 +17,47 @@ const TIERS: Tier[] = [
   {
     id: 'free',
     name: 'Free',
-    tagline: 'Everything you need to get unblocked.',
+    tagline: 'Control one computer from your browser.',
     monthly: 0,
     yearly: 0,
     cta: 'Current plan',
     features: [
-      'Unblocked browsing · standard proxy',
-      'All games & apps',
-      'Free AI models',
-      '1 remote desktop session',
+      '1 computer',
+      'Direct peer-to-peer connection',
+      'Up to 30 fps',
       'Community support',
     ],
   },
   {
     id: 'basic',
     name: 'Basic',
-    tagline: 'Faster, ad-free, and more of everything.',
+    tagline: 'More computers, and relay for any network.',
     monthly: 4,
     yearly: 38,
     cta: 'Upgrade to Basic',
     features: [
-      'Everything in Free',
-      'No ads, anywhere',
-      'Faster proxy servers',
-      'Tab cloaking & disguise',
-      '10× AI usage',
-      'Up to 3 remote desktops',
+      'Up to 3 computers',
+      'Relay — connect on any network',
+      'Up to 60 fps',
+      'Higher-quality streaming',
+      'Gamepad support',
     ],
   },
   {
     id: 'pro',
     name: 'Pro',
-    tagline: 'Maxed-out speed and premium AI.',
+    tagline: 'Unlimited computers at the highest quality.',
     monthly: 8,
     yearly: 76,
     cta: 'Go Pro',
     highlight: true,
     features: [
-      'Everything in Basic',
-      'Fastest dedicated servers',
-      'Premium AI — GPT, Claude & Grok',
-      'Unlimited remote desktop + Wisp relay',
-      'Works on any network (TURN/relay)',
-      'Custom & bring-your-own domains',
-      'Early access to new features',
+      'Unlimited computers',
+      'Priority relay — fastest routes',
+      '60 fps + adaptive quality',
+      'Multi-monitor',
+      'Gamepad & Xbox',
+      'Priority support',
     ],
   },
 ]
@@ -93,7 +90,6 @@ export default function Plans() {
             const p = price(t)
             return (
               <div key={t.id} className={`plan ${t.highlight ? 'plan--pro' : ''}`}>
-                {t.highlight && <div className="plan__badge"><Sparkles size={13} /> Most popular</div>}
                 <div className="plan__name">{t.name}</div>
                 <div className="plan__tagline">{t.tagline}</div>
                 <div className="plan__price">
