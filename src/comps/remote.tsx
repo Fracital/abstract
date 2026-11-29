@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, ArrowLeft, ArrowRight, Check, ChevronRight, Download, Eye, EyeOff, Keyboard, Laptop, Maximize2, Minimize2, Monitor, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, Terminal, Trash2, X } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowRight, Check, Download, Eye, EyeOff, Gamepad2, Keyboard, Laptop, Maximize2, Minimize2, Monitor, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, Terminal, Trash2, X } from 'lucide-react'
 import './remote.css'
+import { connectGamepad, type GamepadActions, type GamepadKey } from './remote/gamepad'
 import { RemoteWisp, type WispDescription } from './remote/wisp'
+import { createRoundTripProbe } from './remote/rtt'
 
 // Signaling endpoint — same-origin so the viewer reaches it with the page's own
 // session (incl. Cloudflare Access). The native host uses the open apex path;
-// both front the same signaling service. Override with ?signal= for local tests.
+// both front the same signaling service. Signaling overrides are intentionally
+// not accepted from page URLs, which must never select a credential recipient.
 const DEFAULT_SIGNAL =
   `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/rd-signal`
 
@@ -17,20 +20,31 @@ const keyIndex: Record<string, number> = Object.fromEntries(CANON.map((k, i) => 
 const CTRL_QUALITY = 1
 const CTRL_FPS = 2
 
-type Hud = { fps: number; rtt: number | null; dec: number; bps: number; e2e: number | null; path: string }
-const ZERO_HUD: Hud = { fps: 0, rtt: null, dec: 0, bps: 0, e2e: null, path: '–' }
+type Hud = { fps: number; rtt: number | null; dec: number; bps: number; path: string }
+type ConnectionState = 'pairing' | 'connected' | 'degraded'
+const ZERO_HUD: Hud = { fps: 0, rtt: null, dec: 0, bps: 0, path: '–' }
 
-type Pc = { id: string; name: string; room: string; code: string; lastUsed: number }
+type Pc = { id: string; name: string; room: string; lastUsed: number }
 type Fit = 'fit' | 'actual' | 'stretch'
-type CursorMode = 'crosshair' | 'dot' | 'hidden'
+type CursorMode = 'remote' | 'crosshair' | 'dot' | 'hidden'
 type Settings = { quality: number; fps: number; fit: Fit; cursor: CursorMode; hud: boolean }
-const DEFAULT_SETTINGS: Settings = { quality: 70, fps: 60, fit: 'fit', cursor: 'crosshair', hud: true }
+const DEFAULT_SETTINGS: Settings = { quality: 70, fps: 60, fit: 'fit', cursor: 'remote', hud: true }
 
-const qp = (name: string) => new URL(window.location.href).searchParams.get(name) ?? ''
+const INITIAL_QUERY = new URLSearchParams(window.location.search)
+const qp = (name: string) => INITIAL_QUERY.get(name) ?? ''
 const load = <T,>(k: string, fallback: T): T => {
   try { const v = localStorage.getItem(k); return v ? { ...fallback, ...JSON.parse(v) } : fallback } catch (error) { console.warn('Could not read desktop preferences:', error); return fallback }
 }
-const loadPcs = (): Pc[] => { try { return JSON.parse(localStorage.getItem('rd-pcs') || '[]') } catch (error) { console.warn('Could not read saved computers:', error); return [] } }
+const loadPcs = (): Pc[] => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('rd-pcs') || '[]')
+    if (!Array.isArray(saved)) return []
+    const pcs = saved.filter((p): p is Pc => typeof p?.id === 'string' && typeof p?.name === 'string' && typeof p?.room === 'string' && typeof p?.lastUsed === 'number')
+      .map(({ name, room, lastUsed }) => ({ id: room, name, room, lastUsed }))
+    save('rd-pcs', pcs)
+    return pcs
+  } catch (error) { console.warn('Could not read saved computers:', error); return [] }
+}
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (error) { console.warn('Could not save desktop preferences:', error) } }
 
 export default function Remote() {
@@ -40,15 +54,17 @@ export default function Remote() {
   const wispRef = useRef<RemoteWisp | null>(null)
   const routeRef = useRef<'direct' | 'wisp'>('direct')
   const cleanupRef = useRef<(() => void) | null>(null)
+  const gamepadActionsRef = useRef<GamepadActions | null>(null)
+  const connectedRef = useRef(false)
+  const [gamepadAvailable, setGamepadAvailable] = useState(false)
+  const [gamepadCursor, setGamepadCursor] = useState({ x: 50, y: 50, active: false })
   const [settings, setSettings] = useState<Settings>(() => load('rd-settings', DEFAULT_SETTINGS))
-  const settingsRef = useRef<Settings>(settings)
 
   const [pcs, setPcs] = useState<Pc[]>(loadPcs)
-  const [step, setStep] = useState(0) // 0 download · 1 pair · 2 start
+  const [step, setStep] = useState(() => qp('room') ? (qp('code') ? 2 : 1) : 0) // 0 download · 1 pair · 2 start
   const [room, setRoom] = useState(() => qp('room'))
   const [code, setCode] = useState(() => qp('code'))
   const [name, setName] = useState('')
-  const [status, setStatus] = useState('idle')
   const [connected, setConnected] = useState(false)
   const [hud, setHud] = useState<Hud>(ZERO_HUD)
   const [showSettings, setShowSettings] = useState(false)
@@ -56,16 +72,30 @@ export default function Remote() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [hasFrame, setHasFrame] = useState(false)
+  const [connectionState, setConnectionState] = useState<ConnectionState>('pairing')
   const [showCode, setShowCode] = useState(false)
+  const [useRelay, setUseRelay] = useState(() => qp('transport') !== 'direct')
+  const relayRef = useRef(useRelay)
+  relayRef.current = useRelay
 
-  useEffect(() => { settingsRef.current = settings; save('rd-settings', settings) }, [settings])
+  const updateSettings = useCallback((update: (settings: Settings) => Settings) => {
+    setSettings((current) => {
+      const next = update(current)
+      save('rd-settings', next)
+      return next
+    })
+  }, [])
+
+  const sendControlPacket = useCallback((buffer: ArrayBuffer) => {
+    const ch = inputRef.current
+    if (routeRef.current === 'wisp') wispRef.current?.sendInput(new Uint8Array(buffer))
+    else if (ch && ch.readyState === 'open') ch.send(buffer)
+  }, [])
 
   const sendControl = useCallback((sub: number, value: number) => {
     const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 5); d.setUint8(1, sub); d.setUint32(2, value)
-    const ch = inputRef.current
-    if (routeRef.current === 'wisp') wispRef.current?.sendInput(new Uint8Array(d.buffer))
-    else if (ch && ch.readyState === 'open') ch.send(d.buffer)
-  }, [])
+    sendControlPacket(d.buffer)
+  }, [sendControlPacket])
 
   const disconnect = useCallback(() => {
     const close = cleanupRef.current
@@ -77,13 +107,14 @@ export default function Remote() {
     if (document.fullscreenElement === stageRef.current) {
       void document.exitFullscreen().catch((error) => console.warn('Could not exit fullscreen:', error))
     }
-    setConnected(false); setHud(ZERO_HUD); setStatus('idle'); setError(''); setNotice(''); setHasFrame(false)
+    connectedRef.current = false
+    setConnected(false); setHud(ZERO_HUD); setError(''); setNotice(''); setHasFrame(false); setConnectionState('pairing')
   }, [])
 
-  const rememberPc = useCallback((r: string, c: string, nm: string) => {
+  const rememberPc = useCallback((r: string, nm: string) => {
     setPcs((prev) => {
-      const id = `${r}:${c}`
-      const next = [{ id, name: nm || r, room: r, code: c, lastUsed: Date.now() }, ...prev.filter((p) => p.id !== id)].slice(0, 12)
+      const id = r
+      const next = [{ id, name: nm || r, room: r, lastUsed: Date.now() }, ...prev.filter((p) => p.id !== id)].slice(0, 12)
       save('rd-pcs', next)
       return next
     })
@@ -92,8 +123,8 @@ export default function Remote() {
   const connect = useCallback((r: string, c: string) => {
     const canvas = canvasRef.current
     if (!canvas || !r.trim() || !c.trim()) { setError('Enter the room and code shown in the desktop app.'); return }
-    const preferRelay = qp('transport') === 'wisp'
-    if (preferRelay && typeof WebTransport === 'undefined') { setError('This browser does not support WebTransport. Use direct WebRTC instead.'); return }
+    const preferRelay = relayRef.current
+    if (preferRelay && typeof WebTransport === 'undefined' && typeof WebSocket === 'undefined') { setError('This browser does not support the relay transports. Use direct WebRTC instead.'); return }
     disconnect()
     const signal = qp('signal') || DEFAULT_SIGNAL
     const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true })
@@ -101,17 +132,24 @@ export default function Remote() {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     const ws = new WebSocket(signal)
     const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
-    setStatus('Connecting'); setConnected(true)
+    connectedRef.current = true
+    setConnected(true)
+    setConnectionState('pairing')
+    const roundTrip = createRoundTripProbe(performance.now.bind(performance))
     let disposed = false, decodeWarning = false, receivedFrame = false
+    let hostJoined = false
+    let waitingTimeout = window.setTimeout(() => {
+      if (!disposed && !hostJoined) fail('No computer answered. Check that the desktop app is open on this room, then retry.')
+    }, 15000)
     let relay: RemoteWisp | undefined
     let relayActive = false
     let relayRtt: number | null = null
-    let relayRttAt = 0
+    let directRtt: number | null = null
     let relayBytes = 0
     let wired = false
     const fail = (message: string) => {
       if (disposed) return
-      setError(message); setStatus('Disconnected'); setHud(ZERO_HUD)
+      setError(message); setHud(ZERO_HUD)
       closeSession()
     }
 
@@ -149,7 +187,7 @@ export default function Remote() {
           if (canvas.width !== bmp.width || canvas.height !== bmp.height) { canvas.width = bmp.width; canvas.height = bmp.height }
           ctx.drawImage(bmp, 0, 0); bmp.close()
           S.decSum += performance.now() - t0; S.decN++; S.frames++
-          if (!receivedFrame) { receivedFrame = true; setHasFrame(true) }
+          if (!receivedFrame) { receivedFrame = true; setHasFrame(true); setConnectionState('connected') }
         }
       } finally { decoding = false }
     }
@@ -166,20 +204,45 @@ export default function Remote() {
       else if (ch && ch.readyState === 'open') ch.send(buf)
     }
     const onMove = (e: MouseEvent) => { const [x, y] = norm(e); const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 1); d.setUint16(1, x); d.setUint16(3, y); send(d.buffer) }
-    const onBtn = (e: MouseEvent) => { canvas.focus(); const [x, y] = norm(e); const d = new DataView(new ArrayBuffer(7)); d.setUint8(0, 2); d.setUint8(1, e.button); d.setUint8(2, e.type === 'mousedown' ? 1 : 0); d.setUint16(3, x); d.setUint16(5, y); send(d.buffer); e.preventDefault() }
+    const onBtn = (e: MouseEvent) => { canvas.focus(); const down = e.type === 'mousedown'; if (down) pointerDown |= 1 << e.button; else pointerDown &= ~(1 << e.button); const [x, y] = norm(e); const d = new DataView(new ArrayBuffer(7)); d.setUint8(0, 2); d.setUint8(1, e.button); d.setUint8(2, down ? 1 : 0); d.setUint16(3, x); d.setUint16(5, y); send(d.buffer); e.preventDefault() }
     const onCtx = (e: Event) => e.preventDefault()
     const onWheel = (e: WheelEvent) => { const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 3); d.setInt16(1, -Math.sign(e.deltaX)); d.setInt16(3, -Math.sign(e.deltaY)); send(d.buffer); e.preventDefault() }
-    const onKey = (e: KeyboardEvent) => { const i = keyIndex[e.code]; if (i === undefined) return; const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 4); d.setUint8(1, e.type === 'keydown' ? 1 : 0); d.setUint32(2, i); send(d.buffer); e.preventDefault() }
+    const onKey = (e: KeyboardEvent) => { const i = keyIndex[e.code]; if (i === undefined) return; const down = e.type === 'keydown'; if (down) pressedKeys.add(i); else pressedKeys.delete(i); const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 4); d.setUint8(1, down ? 1 : 0); d.setUint32(2, i); send(d.buffer); e.preventDefault() }
+    let pointerDown = 0
+    const pressedKeys = new Set<number>()
+    const releaseInput = () => {
+      if (pointerDown || pressedKeys.size) {
+        const release = new DataView(new ArrayBuffer(7))
+        release.setUint8(0, 2)
+        for (let button = 0; button < 3; button++) {
+          if (pointerDown & (1 << button)) {
+            release.setUint8(1, button)
+            send(release.buffer)
+          }
+        }
+        const key = new DataView(new ArrayBuffer(6))
+        key.setUint8(0, 4)
+        for (const index of pressedKeys) {
+          key.setUint32(2, index)
+          send(key.buffer)
+        }
+      }
+      pointerDown = 0
+      pressedKeys.clear()
+    }
     const wire = () => {
       if (wired) return
       wired = true
       canvas.addEventListener('mousemove', onMove)
       canvas.addEventListener('mousedown', onBtn)
       canvas.addEventListener('mouseup', onBtn)
+      canvas.addEventListener('mouseleave', releaseInput)
       canvas.addEventListener('contextmenu', onCtx)
       canvas.addEventListener('wheel', onWheel, { passive: false })
       canvas.addEventListener('keydown', onKey)
       canvas.addEventListener('keyup', onKey)
+      window.addEventListener('blur', releaseInput)
+      document.addEventListener('visibilitychange', releaseInput)
       canvas.focus()
     }
 
@@ -188,13 +251,7 @@ export default function Remote() {
       try {
         relay = new RemoteWisp(description, {
           onVideo: (data) => {
-            if (data[0] === 255 && data.length === 4) {
-              relayRttAt = performance.now()
-              const now = Math.floor(relayRttAt) & 0xffffff
-              const stamp = (data[1] << 16) | (data[2] << 8) | data[3]
-              relayRtt = (now - stamp + 0x1000000) % 0x1000000
-              return
-            }
+            if (data[0] === 255) return
             relayBytes += data.length
             onVideoBytes(data)
           },
@@ -203,11 +260,14 @@ export default function Remote() {
             if (disposed) return
             relayActive = true
             routeRef.current = 'wisp'
-            setStatus('Connected · Wisp relay'); setNotice('Using the Wisp relay on this network.')
-            wire(); sendControl(CTRL_QUALITY, settingsRef.current.quality); sendControl(CTRL_FPS, settingsRef.current.fps)
+            hostJoined = true
+            window.clearTimeout(waitingTimeout)
+            setNotice(`Using the Wisp relay on this network (${relay?.transport ?? 'WebTransport'}).`)
+            wire(); sendControl(CTRL_QUALITY, settings.quality); sendControl(CTRL_FPS, settings.fps)
           },
           onError: fail,
         })
+        relay.onRoundTrip = (milliseconds) => { relayRtt = milliseconds }
         wispRef.current = relay
         await relay.connect()
       } catch (error) {
@@ -220,14 +280,22 @@ export default function Remote() {
       if (e.channel.label === 'video' && !relayActive) { e.channel.binaryType = 'arraybuffer'; e.channel.onmessage = onVideo }
       if (e.channel.label === 'input' && !relayActive) {
         inputRef.current = e.channel
+        e.channel.binaryType = 'arraybuffer'
+        e.channel.onmessage = (event) => {
+          if (!(event.data instanceof ArrayBuffer)) return
+          const sample = roundTrip.receive(new Uint8Array(event.data))
+          if (sample !== null) directRtt = sample
+        }
         e.channel.onopen = () => {
           if (disposed) return
+          hostJoined = true
+          window.clearTimeout(waitingTimeout)
           routeRef.current = 'direct'
           if (relayActive) {
             relayActive = false
             relay?.close(); relay = undefined; wispRef.current = null
           }
-          setStatus('Connected'); sendControl(CTRL_QUALITY, settingsRef.current.quality); sendControl(CTRL_FPS, settingsRef.current.fps)
+          sendControl(CTRL_QUALITY, settings.quality); sendControl(CTRL_FPS, settings.fps)
         }
         wire()
       }
@@ -235,12 +303,18 @@ export default function Remote() {
     pc.onicecandidate = (e) => { if (e.candidate && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'candidate', data: e.candidate })) }
     pc.onconnectionstatechange = () => {
       if (disposed || preferRelay) return
-      setStatus(pc.connectionState === 'connected' ? 'Connected' : 'Connecting')
-      if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) fail('The connection was interrupted. Check that the desktop app is still open, then try again.')
+      if (pc.connectionState === 'connected') setConnectionState('connected')
+      if (pc.connectionState === 'disconnected') setConnectionState('degraded')
+      if (pc.connectionState === 'failed') fail('The connection was interrupted. Check that the desktop app is still open, then try again.')
     }
-    ws.onopen = () => { setStatus('Waiting for host'); ws.send(JSON.stringify({ type: 'join', room: r, role: 'viewer', token: c, relay: preferRelay })) }
+    ws.onopen = () => { ws.send(JSON.stringify({ type: 'join', room: r, role: 'viewer', token: c, relay: preferRelay })) }
     ws.onerror = () => fail('Could not reach the signaling service. Check your connection and try again.')
-    ws.onclose = () => fail('The signaling connection closed. Reconnect to pair with your computer.')
+    ws.onclose = () => {
+      if (!relayActive && (!inputRef.current || inputRef.current.readyState !== 'open')) fail('The signaling connection closed. Reconnect to pair with your computer.')
+    }
+    const signalingKeepalive = window.setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'keepalive' }))
+    }, 20000)
     const candidates: RTCIceCandidateInit[] = []
     ws.onmessage = async (ev) => {
       try {
@@ -254,7 +328,11 @@ export default function Remote() {
         } else if (m.type === 'candidate' && !preferRelay) {
           if (pc.remoteDescription) await pc.addIceCandidate(m.data)
           else candidates.push(m.data)
-        } else if (m.type === 'peer-left') fail('The host went offline. Open the desktop app on your computer to reconnect.')
+        } else if (m.type === 'peer-joined') {
+          hostJoined = true
+          window.clearTimeout(waitingTimeout)
+        }
+        else if (m.type === 'peer-left') fail('The host went offline. Open the desktop app on your computer to reconnect.')
         else if (m.type === 'error') fail(typeof m.data === 'string' ? m.data : 'Pairing failed. Check your room and code.')
       } catch (error) { console.error('Desktop pairing failed:', error); fail('Pairing failed. Check your room and code, then try again.') }
     }
@@ -265,21 +343,20 @@ export default function Remote() {
       const fps = S.frames / Math.max(dt, 0.001); S.frames = 0
       const dec = S.decN ? S.decSum / S.decN : 0; S.decSum = 0; S.decN = 0
       let rttMs: number | null = null, bps = 0, path = '–'
+      roundTrip.expire(5000)
+      if (!relayActive && inputRef.current?.readyState === 'open') send(roundTrip.packet().buffer as ArrayBuffer)
       if (relayActive) {
-        rttMs = now - relayRttAt < 3000 ? relayRtt : null
+        rttMs = relayRtt
         bps = relayBytes * 8 / Math.max(dt, 0.001)
         relayBytes = 0
-        path = 'Wisp (WebTransport)'
-        if (relay) {
-          const stamp = Math.floor(performance.now()) & 0xffffff
-          relay.sendVideo(new Uint8Array([255, stamp >> 16, (stamp >> 8) & 255, stamp & 255]))
-        }
+        path = `Wisp (${relay?.transport ?? 'WebTransport'})`
+        relay?.ping()
       } else try {
+        rttMs = directRtt
         const rep = await pc.getStats()
         let bytes: number | null = null, localType: string | null = null, remoteType: string | null = null
         rep.forEach((x) => {
           if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') {
-            if (typeof x.currentRoundTripTime === 'number') rttMs = x.currentRoundTripTime * 1000
             if (typeof x.bytesReceived === 'number') bytes = x.bytesReceived
             rep.forEach((c2) => { if (c2.id === x.localCandidateId) localType = c2.candidateType; if (c2.id === x.remoteCandidateId) remoteType = c2.candidateType })
           }
@@ -288,16 +365,21 @@ export default function Remote() {
         if (bytes != null) { const d = bytes - lastBytes; lastBytes = bytes; if (d >= 0) bps = (d * 8) / Math.max(dt, 0.001) }
         if (localType) path = (localType === 'relay' || remoteType === 'relay') ? 'relay (TURN)' : (localType === 'host' && remoteType === 'host') ? 'LAN (direct)' : 'P2P (STUN)'
       } catch (error) { if (!disposed) console.warn('Desktop statistics unavailable:', error) }
-      const e2e = rttMs != null ? rttMs / 2 + dec + (fps > 0 ? 500 / fps : 0) : null
-      if (!disposed) setHud({ fps, rtt: rttMs, dec, bps, e2e, path })
+      if (!disposed) setHud({ fps, rtt: rttMs, dec, bps, path })
     }, 1000)
 
     const closeSession = () => {
       if (disposed) return
       disposed = true
+      window.clearTimeout(waitingTimeout)
       window.clearInterval(timer)
+      window.clearInterval(signalingKeepalive)
       canvas.removeEventListener('mousemove', onMove); canvas.removeEventListener('mousedown', onBtn); canvas.removeEventListener('mouseup', onBtn)
+      releaseInput()
+      canvas.removeEventListener('mouseleave', releaseInput)
       canvas.removeEventListener('contextmenu', onCtx); canvas.removeEventListener('wheel', onWheel); canvas.removeEventListener('keydown', onKey); canvas.removeEventListener('keyup', onKey)
+      window.removeEventListener('blur', releaseInput); document.removeEventListener('visibilitychange', releaseInput)
+      roundTrip.clear()
       pc.onconnectionstatechange = null; pc.onicecandidate = null; pc.ondatachannel = null
       ws.onmessage = null; ws.onclose = null; ws.onerror = null; ws.onopen = null
       inputRef.current = null
@@ -305,19 +387,24 @@ export default function Remote() {
       pc.close(); ws.close()
     }
     cleanupRef.current = closeSession
-  }, [disconnect, sendControl])
+  }, [disconnect, sendControl, settings.fps, settings.quality])
 
   const startSession = useCallback((r: string, c: string, nm: string) => {
     r = r.trim(); c = c.trim()
     if (!r || !c) { setError('Enter the room and code shown in the desktop app.'); return }
     setRoom(r); setCode(c); setName(nm.trim())
-    rememberPc(r, c, nm.trim())
+    rememberPc(r, nm.trim())
     connect(r, c)
   }, [connect, rememberPc])
 
   // auto-connect from a host QR / link (?room=&code=)
   useEffect(() => {
-    if (qp('room') && qp('code')) connect(qp('room'), qp('code'))
+    if (qp('room')) {
+      if (qp('code')) connect(qp('room'), qp('code'))
+      const url = new URL(window.location.href)
+      url.searchParams.delete('code')
+      history.replaceState(null, '', url)
+    }
   }, [connect])
   useEffect(() => () => disconnect(), [disconnect])
 
@@ -335,20 +422,46 @@ export default function Remote() {
   }
 
   const combo = (codes: string[]) => {
-    const press = (code: string, down: boolean) => {
-      const i = keyIndex[code]; if (i === undefined) return
-      const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 4); d.setUint8(1, down ? 1 : 0); d.setUint32(2, i)
-      const ch = inputRef.current
-      if (routeRef.current === 'wisp') wispRef.current?.sendInput(new Uint8Array(d.buffer))
-      else if (ch?.readyState === 'open') ch.send(d.buffer)
-    }
-    codes.forEach((c) => press(c, true))
-    setTimeout(() => [...codes].reverse().forEach((c) => press(c, false)), 60)
+    codes.forEach((code) => gamepadActionsRef.current?.key(code as GamepadKey, true))
+    setTimeout(() => [...codes].reverse().forEach((code) => gamepadActionsRef.current?.key(code as GamepadKey, false)), 60)
   }
+
+  useEffect(() => {
+    const root = stageRef.current?.closest('.remote')
+    if (!(root instanceof HTMLElement)) return
+    const pointer = { x: 32768, y: 32768 }
+    const position = (x: number, y: number): [number, number] => [Math.max(0, Math.min(65535, Math.round(x))), Math.max(0, Math.min(65535, Math.round(y)))]
+    gamepadActionsRef.current = {
+      connected: () => connectedRef.current,
+      pointer: (x, y, scrollX, scrollY) => {
+        const next = position(pointer.x + x * 65.535, pointer.y + y * 65.535)
+        pointer.x = next[0]; pointer.y = next[1]
+        setGamepadCursor({ x: next[0] / 655.35, y: next[1] / 655.35, active: true })
+        const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 1); d.setUint16(1, next[0]); d.setUint16(3, next[1]); sendControlPacket(d.buffer)
+        if (scrollX || scrollY) {
+          const scroll = new DataView(new ArrayBuffer(5)); scroll.setUint8(0, 3); scroll.setInt16(1, -Math.sign(scrollX)); scroll.setInt16(3, -Math.sign(scrollY)); sendControlPacket(scroll.buffer)
+        }
+      },
+      click: (right, down) => {
+        const d = new DataView(new ArrayBuffer(7)); d.setUint8(0, 2); d.setUint8(1, right ? 1 : 0); d.setUint8(2, down ? 1 : 0); d.setUint16(3, pointer.x); d.setUint16(5, pointer.y); sendControlPacket(d.buffer)
+      },
+      key: (key, down) => {
+        const index = keyIndex[key]; if (index === undefined) return
+        const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 4); d.setUint8(1, down ? 1 : 0); d.setUint32(2, index); sendControlPacket(d.buffer)
+      },
+      back: () => { if (connectedRef.current) disconnect(); else setStep((current) => Math.max(0, current - 1)) },
+      fullscreen: () => { void toggleFullscreen() },
+      settings: () => setShowSettings((current) => !current),
+      available: setGamepadAvailable,
+    }
+    const stop = connectGamepad(root, gamepadActionsRef.current)
+    return () => { stop(); gamepadActionsRef.current = null }
+  }, [disconnect, sendControlPacket])
 
   const removePc = (id: string) => setPcs((prev) => { const n = prev.filter((p) => p.id !== id); save('rd-pcs', n); return n })
   const fmtBps = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} Mbps` : `${(b / 1e3).toFixed(0)} kbps`)
   const cursorCss: Record<CursorMode, string> = {
+    remote: 'none',
     crosshair: 'crosshair',
     hidden: 'none',
     dot: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='4' fill='%234b7bff' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") 7 7, auto`,
@@ -360,11 +473,11 @@ export default function Remote() {
           <div className="rd-toolbar">
             <button className="rd-icon" aria-label="Disconnect" title="Disconnect" onClick={disconnect}><ArrowLeft /></button>
             <Monitor className="rd-toolbar__monitor" aria-hidden="true" />
-            <div className="rd-session-name"><strong>{name || room}</strong><span className={error ? 'rd-text-error' : ''} role="status">{status}</span></div>
+            <div className="rd-session-name"><strong>{name || room}</strong></div>
             <details className="rd-keys">
               <summary><Keyboard aria-hidden="true" /> Send keys</summary>
               <div className="rd-keys__menu">
-              <button onClick={() => combo(['ControlLeft', 'AltLeft', 'Delete'])}>Ctrl+Alt+Del</button>
+              <button onClick={() => combo(['ControlLeft', 'AltLeft', 'Delete'])} title="Secure attention prompts may require physical input on the host">Ctrl+Alt+Del</button>
               <button onClick={() => combo(['Escape'])}>Esc</button>
               <button onClick={() => combo(['MetaLeft'])}>⌘/Win</button>
               <button onClick={() => combo(['AltLeft', 'Tab'])}>Alt+Tab</button>
@@ -376,6 +489,7 @@ export default function Remote() {
           </div>
           {notice && <div className="rd-notice" role="alert">{notice}<button className="rd-icon" aria-label="Dismiss notice" onClick={() => setNotice('')}><X /></button></div>}
           <div className="rd-stage">
+            {gamepadAvailable && gamepadCursor.active && <span className="rd-gamepad-cursor" aria-hidden="true" style={{ left: `${gamepadCursor.x}%`, top: `${gamepadCursor.y}%` }} />}
             <canvas
               ref={canvasRef}
               className={`rd-screen rd-screen--${settings.fit}`}
@@ -385,11 +499,11 @@ export default function Remote() {
               aria-label="Remote computer screen"
               style={{ cursor: cursorCss[settings.cursor] }}
             />
-            {(!hasFrame || error) && (
+            {(!hasFrame || error || connectionState === 'degraded') && (
               <div className="rd-session-empty" role={error ? 'alert' : 'status'}>
                 <div className="rd-hero-icon"><Monitor aria-hidden="true" /></div>
-                <h2>{error ? 'Connection needs attention' : 'Connecting to your computer'}</h2>
-                <p>{error || 'Keep the desktop app open. Your screen will appear here once pairing is complete.'}</p>
+                <h2>{error ? 'Connection needs attention' : connectionState === 'degraded' ? 'Reconnecting' : 'Connecting to your computer'}</h2>
+                <p>{error || connectionState === 'degraded' ? error || 'The network connection was interrupted. Waiting for it to recover.' : 'Keep the desktop app open. Your screen will appear here once pairing is complete.'}</p>
                 <button className="rd-ghost" onClick={() => connect(room, code)}><RefreshCw aria-hidden="true" /> {error ? 'Try again' : 'Retry connection'}</button>
               </div>
             )}
@@ -399,7 +513,7 @@ export default function Remote() {
                 <dl>
                   <div><dt>Decode</dt><dd>{hud.dec.toFixed(1)} ms</dd></div>
                   <div><dt>Received</dt><dd>{fmtBps(hud.bps)}</dd></div>
-                  <div><dt>Estimated latency</dt><dd>{hud.e2e == null ? '—' : `~${hud.e2e.toFixed(0)} ms`}</dd></div>
+                  <div><dt>Host round trip</dt><dd>{hud.rtt == null ? 'No response' : `${hud.rtt.toFixed(1)} ms`}</dd></div>
                   <div><dt>Connection</dt><dd>{hud.path}</dd></div>
                 </dl>
               </details>
@@ -411,33 +525,33 @@ export default function Remote() {
                 <label className="rd-row">
                   <span>Quality <em>{settings.quality}</em></span>
                   <input type="range" min={20} max={95} value={settings.quality}
-                    onChange={(e) => { const v = +e.target.value; setSettings((s) => ({ ...s, quality: v })); sendControl(CTRL_QUALITY, v) }} />
+                    onChange={(e) => { const v = +e.target.value; updateSettings((s) => ({ ...s, quality: v })); sendControl(CTRL_QUALITY, v) }} />
                 </label>
                 <label className="rd-row">
                   <span>Frame rate <em>{settings.fps} fps</em></span>
                   <input type="range" min={10} max={60} step={5} value={settings.fps}
-                    onChange={(e) => { const v = +e.target.value; setSettings((s) => ({ ...s, fps: v })); sendControl(CTRL_FPS, v) }} />
+                    onChange={(e) => { const v = +e.target.value; updateSettings((s) => ({ ...s, fps: v })); sendControl(CTRL_FPS, v) }} />
                 </label>
                 <div className="rd-row">
                   <span>Fit</span>
                   <div className="rd-seg">
                     {(['fit', 'actual', 'stretch'] as Fit[]).map((f) => (
-                      <button key={f} aria-pressed={settings.fit === f} className={settings.fit === f ? 'on' : ''} onClick={() => setSettings((s) => ({ ...s, fit: f }))}>{f}</button>
+                      <button key={f} aria-pressed={settings.fit === f} className={settings.fit === f ? 'on' : ''} onClick={() => updateSettings((s) => ({ ...s, fit: f }))}>{f}</button>
                     ))}
                   </div>
                 </div>
                 <div className="rd-row">
                   <span>Cursor</span>
                   <div className="rd-seg">
-                    {(['crosshair', 'dot', 'hidden'] as CursorMode[]).map((c) => (
-                      <button key={c} aria-pressed={settings.cursor === c} className={settings.cursor === c ? 'on' : ''} onClick={() => setSettings((s) => ({ ...s, cursor: c }))}>{c}</button>
+                    {(['remote', 'crosshair', 'dot', 'hidden'] as CursorMode[]).map((c) => (
+                      <button key={c} aria-pressed={settings.cursor === c} className={settings.cursor === c ? 'on' : ''} onClick={() => updateSettings((s) => ({ ...s, cursor: c }))}>{c === 'remote' ? 'Remote OS' : c}</button>
                     ))}
                   </div>
                 </div>
-                <label className="rd-row rd-row--toggle">
-                  <span>Show stats overlay</span>
-                  <input type="checkbox" checked={settings.hud} onChange={(e) => setSettings((s) => ({ ...s, hud: e.target.checked }))} />
-                </label>
+                <div className="rd-row rd-row--toggle">
+                  <span id="rd-hud-label">Show stats overlay</span>
+                  <button type="button" role="switch" aria-checked={settings.hud} aria-labelledby="rd-hud-label" className={`rd-toggle ${settings.hud ? 'on' : ''}`} onClick={() => updateSettings((s) => ({ ...s, hud: !s.hud }))}><span /></button>
+                </div>
                 <button className="rd-reconnect" onClick={() => connect(room, code)}><RefreshCw aria-hidden="true" /> Reconnect</button>
               </aside>
             )}
@@ -447,28 +561,23 @@ export default function Remote() {
 
   // ===== HOME (device manager) =====
   const steps = ['Download', 'Pair', 'Start']
-  const relaySelected = qp('transport') === 'wisp'
   return (
     <main className="remote">
       {sessionView}
       <div className="rd-wrap" hidden={connected}>
         <header className="rd-header">
-          <div className="rd-breadcrumb"><Monitor aria-hidden="true" /><span>Workspace</span><ChevronRight aria-hidden="true" /><strong>Remote desktop</strong></div>
-          <span className="rd-badge"><ShieldCheck aria-hidden="true" /> {relaySelected ? 'Wisp relay' : 'Peer-to-peer'}</span>
+          <div className="rd-breadcrumb"><Monitor aria-hidden="true" /><strong>Remote desktop</strong></div>
+          <span className="rd-badge"><ShieldCheck aria-hidden="true" /> Host approval required</span>
+          {gamepadAvailable && <span className="rd-badge"><Gamepad2 aria-hidden="true" /> Controller ready</span>}
         </header>
-        <section className="rd-intro">
-          <div className="rd-eyebrow">YOUR PERSONAL WORKSPACE</div>
-          <h1>Your computer. A little closer.</h1>
-          <p>Open your desktop from this browser. Pair once, then pick up where you left off.</p>
-        </section>
         {error && <p className="rd-error" role="alert">{error}</p>}
         {pcs.length > 0 && (
           <section className="rd-saved">
-            <div className="rd-section-heading"><h2>Your computers</h2><span>Saved in this browser</span></div>
+            <div className="rd-section-heading"><h2>Your computers</h2><span>Access codes are never saved</span></div>
             <div className="rd-saved__grid">
               {pcs.map((p) => (
                 <div key={p.id} className="rd-savedcard">
-                  <button className="rd-savedcard__connect" onClick={() => startSession(p.room, p.code, p.name)}>
+                  <button className="rd-savedcard__connect" onClick={() => { setRoom(p.room); setName(p.name); setCode(''); setStep(1) }}>
                     <span className="rd-device-icon"><Monitor aria-hidden="true" /></span>
                     <span><strong>{p.name}</strong><small>{p.room}</small></span>
                     <ArrowRight aria-hidden="true" />
@@ -494,13 +603,19 @@ export default function Remote() {
             {step === 0 && (
               <>
                 <h3 className="rd-panel__h">Start with the desktop app</h3>
+                <p className="rd-xbox-note"><Gamepad2 aria-hidden="true" /><span><strong>Using Xbox?</strong> Open this page in Microsoft Edge, or build the x64 UWP viewer from the <a href="/downloads/abstract-xbox-viewer.zip" download>Xbox viewer project</a>. Left stick moves, right stick scrolls, A clicks, X right-clicks, and Y opens settings.</span></p>
                 <p className="rd-panel__p">Install Abstract Remote on the computer you want to control. Keep it open while you connect.</p>
-                {relaySelected && <p className="rd-panel__p">Start the desktop app with <code>-relay</code> to match this viewer. The relay requires a reachable UDP connection to the VPS.</p>}
                 <div className="rd-cards">
                   <DownloadCard os="macOS" note="Apple Silicon · macOS 11+" href="/downloads/rd-macos.dmg" />
                   <DownloadCard os="Linux" note="x86-64 · X11 desktop" href="/downloads/rd-linux.tar.gz" />
-                  <DownloadCard os="Windows" note="Coming soon" />
+                  <DownloadCard os="Windows" note="x86-64 · Windows 10+" href="/downloads/rd-windows.zip" />
                 </div>
+                <p className="rd-firstrun">
+                  <ShieldCheck aria-hidden="true" />
+                  <span><strong>First launch</strong> — the apps aren’t code-signed yet, so your OS may warn you.
+                    {' '}<strong>macOS:</strong> if it says “damaged”, right-click the app → <em>Open</em> (or run <code>xattr -cr "/Applications/Abstract Remote.app"</code>).
+                    {' '}<strong>Windows:</strong> on the SmartScreen prompt, click <em>More info</em> → <em>Run anyway</em>.</span>
+                </p>
                 <div className="rd-panel__footer"><span>Already have the app?</span><button className="rd-primary" onClick={() => setStep(1)}>Continue to pairing <ArrowRight aria-hidden="true" /></button></div>
               </>
             )}
@@ -514,6 +629,7 @@ export default function Remote() {
                     <label>Room<input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. mydesk" autoComplete="off" autoCapitalize="none" spellCheck={false} required autoFocus /></label>
                     <label>Access code<div className="rd-code-input"><input value={code} type={showCode ? 'text' : 'password'} onChange={(e) => setCode(e.target.value)} placeholder="Code from the app" autoComplete="off" spellCheck={false} required /><button type="button" className="rd-icon" aria-label={showCode ? 'Hide access code' : 'Show access code'} onClick={() => setShowCode(!showCode)}>{showCode ? <EyeOff /> : <Eye />}</button></div></label>
                   </div>
+                  <label className="rd-row rd-row--toggle"><span id="rd-relay-label">Use Wisp relay</span><button type="button" role="switch" aria-checked={useRelay} aria-labelledby="rd-relay-label" className={`rd-toggle ${useRelay ? 'on' : ''}`} onClick={() => setUseRelay((current) => !current)}><span /></button></label>
                   <label>Computer name <span className="rd-optional">Optional</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="My desktop" maxLength={80} /></label>
                   <div className="rd-panel__footer"><button type="button" className="rd-ghost" onClick={() => setStep(0)}><ArrowLeft aria-hidden="true" /> Back</button><button className="rd-primary" disabled={!room.trim() || !code.trim()}>Review connection <ArrowRight aria-hidden="true" /></button></div>
                 </form>
@@ -532,7 +648,6 @@ export default function Remote() {
             )}
           </div>
         </section>
-        <footer className="rd-notes"><ShieldCheck aria-hidden="true" /><p>{relaySelected ? 'Screen and input pass through your trusted VPS; encryption terminates there.' : 'Your session stays between your devices.'} Closing the desktop app stops sharing.<br /><span>macOS needs Screen Recording &amp; Accessibility. Linux needs an X11 session and input permissions.</span></p></footer>
       </div>
     </main>
   )

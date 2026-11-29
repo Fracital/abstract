@@ -6,22 +6,42 @@ package ui
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"image/color"
 	"log"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	qrcode "github.com/skip2/go-qrcode"
 
 	"remote-desktop/internal/host"
+)
+
+//go:embed Lexend.ttf
+var lexendFont []byte
+
+var (
+	abstractBackground = color.NRGBA{0x09, 0x09, 0x0a, 0xff}
+	abstractSurface    = color.NRGBA{0x15, 0x15, 0x17, 0xff}
+	abstractRaised     = color.NRGBA{0x21, 0x24, 0x27, 0xff}
+	abstractBorder     = color.NRGBA{0x34, 0x39, 0x3e, 0xff}
+	abstractText       = color.NRGBA{0xe6, 0xe8, 0xea, 0xff}
+	abstractMuted      = color.NRGBA{0x9a, 0xa0, 0xa6, 0xff}
+	abstractAccent     = color.NRGBA{0xf4, 0xf5, 0xf6, 0xff}
+	abstractOnAccent   = color.NRGBA{0x0a, 0x0a, 0x0a, 0xff}
 )
 
 // Run fills in any missing room/code, shows the window, and runs the host in the
@@ -31,7 +51,7 @@ func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
 		cfg.Room = randCode(6, lowerAlnum)
 	}
 	if cfg.Token == "" {
-		cfg.Token = randCode(8, upperAlnum)
+		cfg.Token = randCode(12, upperAlnum)
 	}
 	share := shareURL(viewerBase, cfg)
 
@@ -41,6 +61,42 @@ func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
 	view, err := newHostView(cfg, share, w.Clipboard().SetContent, w.Close)
 	if err != nil {
 		return err
+	}
+
+	var approvalMu sync.Mutex
+	cfg.Authorize = func(ctx context.Context) error {
+		approvalMu.Lock()
+		defer approvalMu.Unlock()
+		result := make(chan bool, 1)
+		fyne.Do(func() {
+			w.RequestFocus()
+		})
+		var confirm *dialog.ConfirmDialog
+		fyne.Do(func() {
+			confirm = dialog.NewConfirm("Allow remote access?", "A viewer is requesting your screen, mouse, and keyboard. Only allow someone you trust.", func(allowed bool) {
+				result <- allowed
+			}, w)
+			confirm.SetConfirmText("Allow")
+			confirm.SetDismissText("Deny")
+			confirm.Show()
+		})
+		defer func() {
+			fyne.Do(func() {
+				if confirm != nil {
+					confirm.Hide()
+				}
+			})
+		}()
+		select {
+		case allowed := <-result:
+			if !allowed {
+				return errors.New("Viewer denied. Screen and input were not shared.")
+			}
+			return nil
+		case <-ctx.Done():
+			fyne.Do(func() { result <- false })
+			return ctx.Err()
+		}
 	}
 
 	// Lifecycle events arrive on host goroutines; marshal onto the UI thread.
@@ -57,8 +113,8 @@ func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
 	}()
 	w.SetOnClosed(cancel)
 
-	w.SetContent(container.NewVScroll(view.content))
-	w.Resize(fyne.NewSize(500, 680))
+	w.SetContent(view.content)
+	w.Resize(fyne.NewSize(500, 610))
 	w.CenterOnScreen()
 	w.ShowAndRun()
 	cancel()
@@ -67,8 +123,7 @@ func Run(cfg host.Config, inj host.Injector, viewerBase string) error {
 
 type hostView struct {
 	content                            *fyne.Container
-	status, detail, feedback           *widget.Label
-	dot                                *canvas.Circle
+	feedback                           *widget.Label
 	copyRoom, copyCode, copyLink, stop *widget.Button
 }
 
@@ -78,10 +133,7 @@ func newHostView(cfg host.Config, share string, copyText func(string), stop func
 		return nil, fmt.Errorf("create pairing QR code: %w", err)
 	}
 	v := &hostView{
-		status:   widget.NewLabelWithStyle("Starting up", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		detail:   dim("Connecting this computer to the signaling service."),
 		feedback: dim("Keep this window open while connected."),
-		dot:      canvas.NewCircle(color.NRGBA{0xb6, 0xa5, 0xfa, 0xff}),
 	}
 	copyAction := func(label, value string) func() {
 		return func() { copyText(value); v.feedback.SetText(label + " copied to clipboard.") }
@@ -93,30 +145,27 @@ func newHostView(cfg host.Config, share string, copyText func(string), stop func
 	v.stop = widget.NewButtonWithIcon("Stop sharing", theme.CancelIcon(), stop)
 	v.stop.Importance = widget.MediumImportance
 
-	title := canvas.NewText("Abstract Remote", color.NRGBA{0xf0, 0xf0, 0xf5, 0xff})
+	title := canvas.NewText("Abstract Remote", abstractText)
 	title.TextSize = 26
 	title.TextStyle.Bold = true
 	header := container.NewVBox(dim("REMOTE DESKTOP  /  HOST"), title, dim("Your computer. A little closer."))
-	status := surface(container.NewBorder(nil, nil,
-		container.NewCenter(container.NewGridWrap(fyne.NewSize(9, 9), v.dot)), nil,
-		container.NewVBox(v.status, v.detail)))
 	pairing := surface(container.NewVBox(
 		widget.NewLabelWithStyle("Pair this computer", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		container.NewGridWithColumns(2,
 			container.NewVBox(dim("ROOM"), mono(cfg.Room), v.copyRoom),
 			container.NewVBox(dim("ACCESS CODE"), mono(cfg.Token), v.copyCode)),
-		dim("Enter these details in the web viewer. Keep your code private."),
+		dim("Enter the room in the web viewer, then enter your code separately. Keep it private."),
 	))
 	qrImg := canvas.NewImageFromImage(qr.Image(320))
 	qrImg.FillMode = canvas.ImageFillContain
 	qrRow := container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(144, 144), qrImg), nil,
 		container.NewVBox(
 			widget.NewLabelWithStyle("Or scan to connect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-			dim("Open the camera on another device. The link fills in your room and access code."),
+			dim("Open the camera on another device. The link fills in your room; enter your code separately."),
 			dim("Only share the link with someone you trust."),
 		))
 	v.content = container.NewPadded(container.NewVBox(
-		header, status, pairing, container.NewPadded(qrRow), v.copyLink, v.feedback,
+		header, pairing, container.NewPadded(qrRow), v.copyLink, v.feedback,
 		widget.NewSeparator(),
 		container.NewBorder(nil, nil, nil, v.stop, dim("Closing this app ends sharing.")),
 	))
@@ -124,26 +173,26 @@ func newHostView(cfg host.Config, share string, copyText func(string), stop func
 }
 
 func (v *hostView) setStatus(phase, detail string) {
-	text, c := describe(phase, detail)
-	v.status.SetText(text)
-	v.dot.FillColor = c
-	v.dot.Refresh()
 	message := "Keep this window open while you connect from the web viewer."
 	switch phase {
 	case "connecting", "reconnecting":
 		message = "Reaching the signaling service. Your pairing details stay the same."
 	case "connected":
-		message = "A viewer can see your screen and control this computer."
+		message = "An approved viewer can see your screen and control this computer."
+	case "approval":
+		message = "Review the access request above. Nothing is shared until you allow it."
+	case "denied":
+		message = detail
 	case "error":
 		message = detail
 	}
-	v.detail.SetText(message)
+	v.feedback.SetText(message)
 }
 
 func surface(content fyne.CanvasObject) *fyne.Container {
-	background := canvas.NewRectangle(color.NRGBA{0x1c, 0x1d, 0x24, 0xff})
-	background.CornerRadius = 12
-	background.StrokeColor = color.NRGBA{0x32, 0x33, 0x3d, 0xff}
+	background := canvas.NewRectangle(abstractSurface)
+	background.CornerRadius = 14
+	background.StrokeColor = abstractBorder
 	background.StrokeWidth = 1
 	return container.NewStack(background, container.NewPadded(content))
 }
@@ -152,22 +201,28 @@ type remoteTheme struct{ fyne.Theme }
 
 func (t remoteTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
 	switch name {
-	case theme.ColorNameBackground:
-		return color.NRGBA{0x10, 0x11, 0x15, 0xff}
-	case theme.ColorNameButton, theme.ColorNameInputBackground:
-		return color.NRGBA{0x28, 0x29, 0x33, 0xff}
-	case theme.ColorNamePrimary, theme.ColorNameHyperlink:
-		return color.NRGBA{0xb6, 0xa5, 0xfa, 0xff}
+	case theme.ColorNameBackground, theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+		return abstractBackground
+	case theme.ColorNameButton, theme.ColorNameInputBackground, theme.ColorNameHover, theme.ColorNameScrollBar:
+		return abstractRaised
+	case theme.ColorNamePrimary, theme.ColorNameHyperlink, theme.ColorNameFocus:
+		return abstractAccent
 	case theme.ColorNameForegroundOnPrimary:
-		return color.NRGBA{0x1d, 0x16, 0x2b, 0xff}
+		return abstractOnAccent
 	case theme.ColorNameForeground:
-		return color.NRGBA{0xf0, 0xf0, 0xf5, 0xff}
+		return abstractText
 	case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
-		return color.NRGBA{0xa3, 0xa4, 0xb3, 0xff}
-	case theme.ColorNameSeparator:
-		return color.NRGBA{0x2b, 0x2c, 0x35, 0xff}
+		return abstractMuted
+	case theme.ColorNameSeparator, theme.ColorNameInputBorder:
+		return abstractBorder
+	case theme.ColorNameSelection:
+		return color.NRGBA{0x34, 0x39, 0x3e, 0xff}
 	}
 	return t.Theme.Color(name, theme.VariantDark)
+}
+
+func (t remoteTheme) Font(style fyne.TextStyle) fyne.Resource {
+	return fyne.NewStaticResource("Lexend.ttf", lexendFont)
 }
 
 func (t remoteTheme) Size(name fyne.ThemeSizeName) float32 {
@@ -182,29 +237,6 @@ func (t remoteTheme) Size(name fyne.ThemeSizeName) float32 {
 	return t.Theme.Size(name)
 }
 
-func describe(phase, detail string) (string, color.Color) {
-	grey := color.NRGBA{0x9a, 0xa0, 0xa6, 0xff}
-	amber := color.NRGBA{0xfb, 0xbf, 0x24, 0xff}
-	green := color.NRGBA{0x4a, 0xde, 0x80, 0xff}
-	red := color.NRGBA{0xf8, 0x71, 0x71, 0xff}
-	switch phase {
-	case "connecting":
-		return "Connecting", amber
-	case "waiting":
-		return "Ready to connect", green
-	case "connected":
-		return "Viewer connected", green
-	case "viewer-left":
-		return "Ready for another connection", green
-	case "reconnecting":
-		return "Reconnecting", amber
-	case "error":
-		return "Connection needs attention", red
-	default:
-		return "Starting up", grey
-	}
-}
-
 // WantGUI decides whether to show the window. Explicit flags win; otherwise the
 // GUI is used when launched from a macOS .app bundle or with RD_GUI=1, so a
 // double-click opens the window while a scripted/headless run stays on the CLI.
@@ -212,7 +244,7 @@ func WantGUI(gui, headless bool) bool {
 	if headless {
 		return false
 	}
-	if gui || os.Getenv("RD_GUI") == "1" {
+	if gui || os.Getenv("RD_GUI") == "1" || runtime.GOOS == "windows" {
 		return true
 	}
 	if exe, err := os.Executable(); err == nil && strings.Contains(exe, ".app/Contents/MacOS/") {
@@ -238,9 +270,11 @@ func shareURL(base string, cfg host.Config) string {
 	if base == "" {
 		base = "https://staging.abstracteducation.loan"
 	}
-	query := url.Values{"section": {"remote"}, "room": {cfg.Room}, "code": {cfg.Token}}
+	query := url.Values{"room": {cfg.Room}}
 	if cfg.PreferRelay {
 		query.Set("transport", "wisp")
+	} else {
+		query.Set("transport", "direct")
 	}
 	return base + "/?" + query.Encode()
 }
@@ -251,11 +285,20 @@ const (
 )
 
 func randCode(n int, alphabet string) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	out := make([]byte, n)
-	for i := range b {
-		out[i] = alphabet[int(b[i])%len(alphabet)]
+	if n < 1 || len(alphabet) < 2 || len(alphabet) > 256 {
+		panic("invalid code configuration")
+	}
+	var sample [4]byte
+	limit := ^uint32(0) - (^uint32(0) % uint32(len(alphabet)))
+	out := make([]byte, 0, n)
+	for len(out) < n {
+		if _, err := rand.Read(sample[:]); err != nil {
+			panic("secure random source unavailable: " + err.Error())
+		}
+		value := binary.BigEndian.Uint32(sample[:])
+		if value < limit {
+			out = append(out, alphabet[value%uint32(len(alphabet))])
+		}
 	}
 	return string(out)
 }
