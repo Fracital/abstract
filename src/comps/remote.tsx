@@ -120,6 +120,9 @@ export default function Remote() {
     })
   }, [])
 
+  const connectRef = useRef<(r: string, c: string) => void>(() => {})
+  const autoFlipRef = useRef(false)
+
   const connect = useCallback((r: string, c: string) => {
     const canvas = canvasRef.current
     if (!canvas || !r.trim() || !c.trim()) { setError('Enter the room and code shown in the desktop app.'); return }
@@ -333,7 +336,18 @@ export default function Remote() {
           window.clearTimeout(waitingTimeout)
         }
         else if (m.type === 'peer-left') fail('The host went offline. Open the desktop app on your computer to reconnect.')
-        else if (m.type === 'error') fail(typeof m.data === 'string' ? m.data : 'Pairing failed. Check your room and code.')
+        else if (m.type === 'error') {
+          const detail = typeof m.data === 'string' ? m.data : 'Pairing failed. Check your room and code.'
+          // Transport mismatch: the computer uses a different mode. Match it once, automatically.
+          if (/mismatch|transport/i.test(detail) && !autoFlipRef.current) {
+            autoFlipRef.current = true
+            const flipped = !relayRef.current
+            relayRef.current = flipped
+            setUseRelay(flipped)
+            setNotice('Matching your computer’s connection…')
+            window.setTimeout(() => connectRef.current(r, c), 200)
+          } else fail(detail)
+        }
       } catch (error) { console.error('Desktop pairing failed:', error); fail('Pairing failed. Check your room and code, then try again.') }
     }
 
@@ -389,9 +403,12 @@ export default function Remote() {
     cleanupRef.current = closeSession
   }, [disconnect, sendControl, settings.fps, settings.quality])
 
+  connectRef.current = connect
+
   const startSession = useCallback((r: string, c: string, nm: string) => {
     r = r.trim(); c = c.trim()
     if (!r || !c) { setError('Enter the room and code shown in the desktop app.'); return }
+    autoFlipRef.current = false // allow one automatic transport match per user-initiated connect
     setRoom(r); setCode(c); setName(nm.trim())
     rememberPc(r, nm.trim())
     connect(r, c)
