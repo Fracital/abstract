@@ -28,7 +28,7 @@ type Pc = { id: string; name: string; room: string; lastUsed: number }
 type Fit = 'fit' | 'actual' | 'stretch'
 type CursorMode = 'remote' | 'crosshair' | 'dot' | 'hidden'
 type Settings = { quality: number; fps: number; fit: Fit; cursor: CursorMode; hud: boolean }
-const DEFAULT_SETTINGS: Settings = { quality: 70, fps: 60, fit: 'fit', cursor: 'remote', hud: true }
+const DEFAULT_SETTINGS: Settings = { quality: 70, fps: 60, fit: 'fit', cursor: 'dot', hud: true }
 
 const INITIAL_QUERY = new URLSearchParams(window.location.search)
 const qp = (name: string) => INITIAL_QUERY.get(name) ?? ''

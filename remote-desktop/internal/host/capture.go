@@ -10,10 +10,10 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// maxFrameWidth caps the streamed frame width. Full-resolution JPEG frames are
-// far too large for the relay (TCP/WebSocket) path, which starves the frame
-// rate; downscaling keeps text legible while cutting bytes-per-frame several-fold.
-const maxFrameWidth = 1600
+// maxFrameWidth caps the streamed frame width. Pure-Go JPEG encoding of a full
+// 4K screen is slow (~100ms), so downscaling cuts encode time and bytes; the
+// scale itself uses NearestNeighbor so the resize is near-free on large frames.
+const maxFrameWidth = 1366
 
 type screenCapture interface {
 	Capture(image.Rectangle) (*image.RGBA, error)
@@ -56,7 +56,7 @@ func (g *grabber) frame() ([]byte, image.Rectangle, error) {
 	if w := frame.Bounds().Dx(); w > maxFrameWidth {
 		h := frame.Bounds().Dy() * maxFrameWidth / w
 		scaled := image.NewRGBA(image.Rect(0, 0, maxFrameWidth, h))
-		xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), frame, frame.Bounds(), xdraw.Src, nil)
+		xdraw.NearestNeighbor.Scale(scaled, scaled.Bounds(), frame, frame.Bounds(), xdraw.Src, nil)
 		frame = scaled
 	}
 	g.buf.Reset()
