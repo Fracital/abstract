@@ -47,6 +47,8 @@ import {
   SmileIcon,
   TrashIcon,
 } from './icons'
+import { cardPresence, type PresenceEntry } from '../chat-card-view'
+import { bioParts } from '../profile-view'
 import './chat.css'
 
 const MAX_BODY = 2000
@@ -211,20 +213,21 @@ function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (body
   )
 }
 
-type Card = { user: ChatUser; profile: ChatProfile | null; x: number; y: number }
+type Card = { user: ChatUser; profile: ChatProfile | null; x: number; y: number; trigger: HTMLElement | null }
 
 type CardProps = {
   card: Card
   me: ChatProfile
   now: number
   online: boolean
+  activity: PresenceEntry | undefined
   onMessage: () => void
   onEdit: () => void
   onClose: () => void
   onProfile: (profile: ChatProfile) => void
 }
 
-function ProfileCard({ card, me, now, online, onMessage, onEdit, onClose, onProfile }: CardProps) {
+function ProfileCard({ card, me, now, online, activity, onMessage, onEdit, onClose, onProfile }: CardProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -234,9 +237,20 @@ function ProfileCard({ card, me, now, online, onMessage, onEdit, onClose, onProf
   const canModerate = Boolean(card.profile) && !mine && RANK[me.role] >= RANK.mod && RANK[me.role] > RANK[profile.role]
   const admin = RANK[me.role] >= RANK.admin
   const muted = profile.mutedUntil > now
+  const presence = cardPresence(online, activity)
+  const titleId = `chat-card-title-${profile.id}`
 
   useOutside(ref, onClose)
   useFitOnScreen(ref, card.profile)
+
+  // Move focus into the card on open and hand it back to whatever opened it on close.
+  useEffect(() => {
+    const trigger = card.trigger
+    ref.current?.focus({ preventScroll: true })
+    return () => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    }
+  }, [card.user.id, card.trigger])
 
   const act = async (action: () => Promise<ChatSession>) => {
     setBusy(true)
@@ -251,38 +265,90 @@ function ProfileCard({ card, me, now, online, onMessage, onEdit, onClose, onProf
     }
   }
 
+  const status = profile.banned
+    ? 'banned'
+    : muted
+      ? `timed out until ${time(profile.mutedUntil)}`
+      : ''
+
   return (
     <div
       ref={ref}
       className="chat-card"
       style={{ left: card.x, top: card.y }}
       role="dialog"
-      aria-label={`${displayName(profile)}'s profile`}
+      aria-labelledby={titleId}
+      tabIndex={-1}
     >
       <div className="chat-card_banner" style={{ background: bannerOf(profile) }} />
-      <div className="chat-card_body">
-        <Avatar user={profile} size="lg" className="chat-card_avatar" />
-        <h3 className="chat-card_name">
-          {displayName(profile)}
-          <RoleBadge role={profile.role} />
-        </h3>
-        <p className="chat-card_meta">
-          @{profile.name}
-          {online ? ' · online' : ''}
-          {profile.banned ? ' · banned' : muted ? ` · timed out until ${time(profile.mutedUntil)}` : ''}
-        </p>
-        {profile.bio && <p className="chat-card_bio">{profile.bio}</p>}
-        {profile.joined > 0 && (
-          <p className="chat-card_joined">
-            joined {new Date(profile.joined).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}
+      <div className="chat-card_head">
+        <span className="chat-card_avatar">
+          <Avatar user={profile} size="lg" />
+          <span
+            className={`chat-card_dot ${online ? 'chat-card_dot--online' : ''}`}
+            role="img"
+            aria-label={online ? 'online' : 'offline'}
+          />
+        </span>
+        {presence && (
+          <p className="chat-card_bubble" aria-hidden="true">
+            {presence.heading}
           </p>
         )}
-        <button type="button" className="chat-card_action" onClick={mine ? onEdit : onMessage}>
-          {mine ? 'edit profile' : `message ${displayName(profile)}`}
-        </button>
+      </div>
+      <div className="chat-card_body">
+        <h3 className="chat-card_name" id={titleId}>
+          {displayName(profile)}
+        </h3>
+        <p className="chat-card_meta">
+          <span>@{profile.name}</span>
+          <span aria-hidden="true"> • </span>
+          <span>{online ? 'online' : 'offline'}</span>
+        </p>
+        {status && <p className="chat-card_status">{status}</p>}
+        {profile.bio && (
+          <p className="chat-card_bio">
+            {bioParts(profile.bio).map((part, index) =>
+              part.kind === 'link' ? (
+                <a key={index} href={part.href} target="_blank" rel="noopener noreferrer nofollow">
+                  {part.text}
+                </a>
+              ) : (
+                <Fragment key={index}>{part.text}</Fragment>
+              ),
+            )}
+          </p>
+        )}
+
+        {presence && (
+          <section className="chat-card_panel chat-card_activity" aria-label="current activity">
+            <p className="chat-card_panel-title">{presence.heading}</p>
+            {presence.kind === 'music' && (
+              <div className="chat-card_track">
+                <span className="chat-card_track-title">{presence.title}</span>
+                {presence.artist && <span className="chat-card_track-artist">{presence.artist}</span>}
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="chat-card_menu">
+          <button type="button" className="chat-card_item" onClick={mine ? onEdit : onMessage}>
+            {mine ? <PenIcon className="chat-card_icon" /> : <ReplyIcon className="chat-card_icon" />}
+            <span>{mine ? 'Edit profile' : `Message ${displayName(profile)}`}</span>
+          </button>
+          {profile.joined > 0 && (
+            <p className="chat-card_item chat-card_item--static">
+              <span className="chat-card_icon chat-card_icon--dot" aria-hidden="true" />
+              <span>
+                Joined {new Date(profile.joined).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}
+              </span>
+            </p>
+          )}
+        </div>
 
         {canModerate && (
-          <div className="chat-card_mod">
+          <section className="chat-card_menu chat-card_mod" aria-label="moderation">
             <p className="chat-card_label">moderation</p>
             {admin && (
               <div className="chat-card_row" role="group" aria-label="role">
@@ -336,8 +402,8 @@ function ProfileCard({ card, me, now, online, onMessage, onEdit, onClose, onProf
                 {profile.banned ? 'unban' : armed ? `click again to ban ${profile.name}` : 'ban'}
               </button>
             )}
-            {error && <p className="chat-card_error">{error}</p>}
-          </div>
+            {error && <p className="chat-card_error" role="alert">{error}</p>}
+          </section>
         )}
       </div>
     </div>
@@ -936,7 +1002,15 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
     const rect = event.currentTarget.getBoundingClientRect()
     setPicker(null)
     setClock(Date.now())
-    setCard({ user, profile: null, x: rect.left, y: rect.bottom + 8 })
+    // Members sit on the right edge: open the card beside them instead of underneath.
+    const beside = rect.left > window.innerWidth / 2 && rect.height < 80
+    setCard({
+      user,
+      profile: null,
+      x: beside ? rect.left - 340 - 12 : rect.left,
+      y: beside ? rect.top : rect.bottom + 8,
+      trigger: event.currentTarget,
+    })
     chatApi.profile(user.id).then(
       ({ profile }) => setCard((current) => (current && current.user.id === user.id ? { ...current, profile } : current)),
       () => {},
@@ -1745,6 +1819,7 @@ function ChatRooms({ me, onMeChange, onSignedOut, onNavigate, onOpenProfile }: R
           me={me}
           now={clock}
           online={online.includes(card.user.id)}
+          activity={activities[card.user.id]}
           onMessage={() => {
             setCard(null)
             void openDm(card.user.name)
