@@ -6,7 +6,10 @@ const FORWARDED = ['range', 'accept', 'accept-encoding', 'if-none-match', 'if-mo
 export const DEFAULT_MUSIC_UPSTREAM = 'http://localhost:2010'
 
 export function proxyMusic(upstream: string, request: IncomingMessage, response: ServerResponse) {
-  const target = new URL(request.url ?? '/', upstream)
+  const requested = new URL(request.url ?? '/', 'http://localhost')
+  const target = new URL(upstream)
+  target.pathname = requested.pathname
+  target.search = requested.search
   const send = target.protocol === 'https:' ? httpsRequest : httpRequest
   const headers: Record<string, string> = {}
   for (const name of FORWARDED) {
