@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "start": "node server/index.ts",
     "build:native": "tsc -b && node scripts/build.mjs",
-    "test": "node --experimental-test-module-mocks --test server/*.test.ts scripts/*.test.mjs",
+    "test": "node --experimental-test-module-mocks --test server/*.test.ts src/*.test.ts scripts/*.test.mjs",
     "check:protect": "estrogen -c estrogen.toml --check dist"
   },
   "dependencies": {

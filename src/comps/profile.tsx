@@ -7,11 +7,15 @@ import {
   messageOf,
   type ChatProfile,
   type ChatSession,
+  type ChatUser,
   type ProfileChanges,
 } from '../chat-api'
+import { artUrl } from '../music-api'
+import { usePlayer } from '../music-player'
+import { bioParts, clock, nowPlaying } from '../profile-view'
 import AuthCard from './auth'
 import Avatar from './avatar'
-import { CheckIcon, CopyIcon } from './icons'
+import { CheckIcon, ChevronDownIcon, CopyIcon, LogOutIcon, MusicIcon, PenIcon, UserIcon } from './icons'
 import './profile.css'
 
 const BANNERS = ['#7f2630', '#7c3a12', '#6b5b16', '#1f5f3a', '#155e63', '#1e3a8a', '#4c1d95', '#701a75', '#3f3f46']
@@ -121,6 +125,150 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
   )
 }
 
+function Bio({ text }: { text: string }) {
+  return (
+    <p className="profile-panel_bio">
+      {bioParts(text).map((part, index) =>
+        part.kind === 'link' ? (
+          <a key={index} className="profile-panel_link" href={part.href} target="_blank" rel="noopener noreferrer nofollow ugc">
+            {part.text}
+          </a>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </p>
+  )
+}
+
+// Rendered only while the in-app music player is actually playing a track; otherwise nothing.
+function Listening() {
+  const playing = nowPlaying(usePlayer())
+  if (!playing) return null
+  const progress = playing.duration ? (playing.time / playing.duration) * 100 : 0
+  return (
+    <section className="profile-tile profile-listening" aria-label="Listening now">
+      <h2 className="profile-tile_label">
+        <MusicIcon className="profile-tile_icon" />
+        Listening in Music
+      </h2>
+      <div className="profile-listening_body">
+        {playing.artwork ? (
+          <img className="profile-listening_art" src={artUrl(playing.artwork)} alt="" draggable={false} />
+        ) : (
+          <span className="profile-listening_art" aria-hidden="true" />
+        )}
+        <div className="profile-listening_text">
+          <p className="profile-listening_title">{playing.title}</p>
+          {playing.artist && <p className="profile-listening_artist">{playing.artist}</p>}
+          {playing.duration > 0 && (
+            <div className="profile-listening_time">
+              <span>{clock(playing.time)}</span>
+              <span className="profile-listening_bar">
+                <span style={{ width: `${progress}%` }} />
+              </span>
+              <span>{clock(playing.duration)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+type FriendData = { friends: ChatUser[]; incoming: ChatUser[]; outgoing: ChatUser[] }
+
+type PanelProps = {
+  preview: ChatProfile
+  bio: string
+  joined: number
+  onEdit: () => void
+  onSignOut: () => void
+}
+
+function ProfilePanel({ preview, bio, joined, onEdit, onSignOut }: PanelProps) {
+  const [friends, setFriends] = useState<FriendData | null>(null)
+  const [showFriends, setShowFriends] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    chatApi.friends().then(
+      (data) => live && setFriends(data),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+
+  const pending = friends ? friends.incoming.length : 0
+
+  return (
+    <aside className="profile-panel" aria-label="Your profile">
+      <div className="profile-panel_banner" style={{ background: bannerOf(preview) } as CSSProperties} />
+      <div className="profile-panel_avatar">
+        <Avatar user={preview} size="xl" />
+      </div>
+
+      <div className="profile-panel_identity">
+        <h1 className="profile-panel_name">{displayName(preview)}</h1>
+        <p className="profile-panel_meta">
+          <span>@{preview.name}</span>
+          <span aria-hidden="true">•</span>
+          <span>Joined {joinedOn(joined)}</span>
+        </p>
+        {bio && <Bio text={bio} />}
+      </div>
+
+      <Listening />
+
+      <nav className="profile-tile profile-actions" aria-label="Profile actions">
+        <button type="button" className="profile-action" onClick={onEdit}>
+          <PenIcon className="profile-action_icon" />
+          <span className="profile-action_label">Edit profile</span>
+        </button>
+        {friends && (
+          <>
+            <button
+              type="button"
+              className="profile-action"
+              aria-expanded={showFriends}
+              aria-controls="profile-friends"
+              onClick={() => setShowFriends((open) => !open)}
+            >
+              <UserIcon className="profile-action_icon" />
+              <span className="profile-action_label">Friends</span>
+              <span className="profile-action_value">
+                {friends.friends.length}
+                {pending > 0 && <span className="profile-action_badge">{pending} pending</span>}
+              </span>
+              <ChevronDownIcon className={`profile-action_chevron ${showFriends ? 'profile-action_chevron--open' : ''}`} />
+            </button>
+            {showFriends && (
+              <ul id="profile-friends" className="profile-friends">
+                {friends.friends.length === 0 && <li className="profile-friends_empty">No friends yet. Add people from Chat.</li>}
+                {friends.friends.map((friend) => (
+                  <li key={friend.id} className="profile-friends_item">
+                    <Avatar user={friend} size="md" />
+                    <span className="profile-friends_text">
+                      <span className="profile-friends_name">{displayName(friend)}</span>
+                      <span className="profile-friends_handle">@{friend.name}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+        <button type="button" className="profile-action profile-action--danger" onClick={onSignOut}>
+          <LogOutIcon className="profile-action_icon" />
+          <span className="profile-action_label">Sign out</span>
+        </button>
+      </nav>
+    </aside>
+  )
+}
+
 type EditorProps = {
   session: ChatSession
   onChange: (session: ChatSession) => void
@@ -139,6 +287,8 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
   const [changingPassword, setChangingPassword] = useState(false)
   const [notice, setNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const editRef = useRef<HTMLElement>(null)
+  const displayRef = useRef<HTMLInputElement>(null)
 
   const saved = draftOf(profile)
   const changes: ProfileChanges = {}
@@ -229,6 +379,12 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
     setLater(true)
   }
 
+  const startEditing = () => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    editRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+    displayRef.current?.focus({ preventScroll: true })
+  }
+
   const signOut = async () => {
     await chatApi.logout().catch(() => {})
     onSignedOut()
@@ -236,6 +392,14 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
 
   return (
     <main className="profile">
+      <div className="profile_layout">
+      <ProfilePanel
+        preview={preview}
+        bio={draft.bio.trim()}
+        joined={profile.joined}
+        onEdit={startEditing}
+        onSignOut={() => void signOut()}
+      />
       <div className="profile_column">
         {!session.recovery && !later && (
           <section className="profile-card profile-recovery">
@@ -258,22 +422,8 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
           </section>
         )}
 
-        <section className="profile-card profile-hero">
-          <div className="profile-hero_banner" style={{ background: bannerOf(preview) } as CSSProperties} />
-          <div className="profile-hero_body">
-            <Avatar user={preview} size="xl" className="profile-hero_avatar" />
-            <div className="profile-hero_text">
-              <h1 className="profile-hero_name">{displayName(preview)}</h1>
-              <p className="profile-hero_meta">
-                @{preview.name} · Joined {joinedOn(profile.joined)}
-              </p>
-              {draft.bio.trim() && <p className="profile-hero_bio">{draft.bio.trim()}</p>}
-            </div>
-          </div>
-        </section>
-
-        <section className="profile-card profile-section">
-          <h2 className="profile-section_label">Profile</h2>
+        <section ref={editRef} id="profile-edit" className="profile-card profile-section">
+          <h2 className="profile-section_label">Edit profile</h2>
 
           <div className="profile-row">
             <div className="profile-row_text">
@@ -319,6 +469,7 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
               <span className="profile-row_note">Shown instead of your username in Chat.</span>
             </span>
             <input
+              ref={displayRef}
               className="profile-input"
               value={draft.display}
               maxLength={MAX_DISPLAY}
@@ -345,7 +496,7 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
           <label className="profile-row">
             <span className="profile-row_text">
               <span className="profile-row_title">Bio</span>
-              <span className="profile-row_note">A line or two about yourself, on your profile card.</span>
+              <span className="profile-row_note">A line or two about yourself. Links starting with https:// become clickable.</span>
             </span>
             <span className="profile-bio">
               <textarea
@@ -444,18 +595,8 @@ function ProfileEditor({ session, onChange, onSignedOut }: EditorProps) {
             )}
           </div>
 
-          <div className="profile-row">
-            <div className="profile-row_text">
-              <h3 className="profile-row_title">Sign out</h3>
-              <p className="profile-row_note">Signed in as @{profile.name}.</p>
-            </div>
-            <div className="profile-row_control profile-row_control--end">
-              <button type="button" className="profile-button profile-button--danger" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </div>
-          </div>
         </section>
+      </div>
       </div>
 
       {dirty && (

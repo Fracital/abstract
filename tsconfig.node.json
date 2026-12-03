@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "server", "sdk"]
+  "include": ["vite.config.ts", "server", "sdk", "src/**/*.test.ts"]
 }
