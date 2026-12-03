@@ -50,8 +50,8 @@ type Room = {
 const CHANNELS = [
   { category: 'info', slug: 'rules', name: 'rules', topic: 'read before you chat', locked: true },
   { category: 'info', slug: 'announcements', name: 'announcements', topic: 'updates from the abstract team', locked: true },
-  { category: 'info', slug: 'news', name: 'news', topic: "what's happening out there" },
-  { category: 'info', slug: 'links', name: 'links', topic: 'share working links and mirrors' },
+  { category: 'info', slug: 'news', name: 'news', topic: "what's happening out there", locked: true },
+  { category: 'info', slug: 'links', name: 'links', topic: 'share working links and mirrors', locked: true },
   { category: 'hangout', slug: 'general', name: 'general', topic: 'talk about anything' },
   { category: 'hangout', slug: 'off-topic', name: 'off-topic', topic: 'anything goes, within reason' },
   { category: 'hangout', slug: 'memes', name: 'memes', topic: 'post the good ones' },
@@ -427,6 +427,10 @@ const SDK_FILES: Record<string, string> = {
   'LICENSE': 'text/plain; charset=utf-8',
 }
 
+const INFO_CATEGORY = 'info'
+const isInfoCategory = (category: unknown) => String(category ?? '').trim().toLowerCase() === INFO_CATEGORY
+const INFO_SQL = (column: string) => `lower(trim(${column})) = '${INFO_CATEGORY}'`
+
 export type ChatOptions = {
   moderationKey?: string
   owners?: string[]
@@ -469,6 +473,17 @@ export function createChat(
     }
   }
 
+  // Public channels in the "info" category are always read-only for non-staff. Enforced in the
+  // database itself so no route, command, config, partner/link path or future code can unlock them.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS rooms_info_locked_insert AFTER INSERT ON rooms
+    WHEN NEW.kind = 'room' AND ${INFO_SQL('NEW.category')} AND NEW.locked != 1
+    BEGIN UPDATE rooms SET locked = 1 WHERE id = NEW.id; END;
+    CREATE TRIGGER IF NOT EXISTS rooms_info_locked_update AFTER UPDATE OF locked, category, kind ON rooms
+    WHEN NEW.kind = 'room' AND ${INFO_SQL('NEW.category')} AND NEW.locked != 1
+    BEGIN UPDATE rooms SET locked = 1 WHERE id = NEW.id; END;
+  `)
+
   const now = Date.now()
   const upsertChannel = db.prepare(`
     INSERT INTO rooms (kind, slug, name, topic, category, position, locked, created)
@@ -488,6 +503,9 @@ export function createChat(
       $now: now,
     }),
   )
+  // Idempotent startup migration: lock any already-existing info rooms. Touches only the flag;
+  // messages and user data are left alone.
+  db.prepare(`UPDATE rooms SET locked = 1 WHERE kind = 'room' AND ${INFO_SQL('category')} AND locked != 1`).run()
   db.prepare('DELETE FROM sessions WHERE expires < ?').run(now)
 
   const ownerNames = new Set(owners.map((name) => name.trim().toLowerCase()).filter(Boolean))
@@ -558,11 +576,12 @@ export function createChat(
     broadcastRooms: db.prepare("SELECT id FROM rooms WHERE kind = 'room'"),
     userName: db.prepare('SELECT name, display_name FROM users WHERE id = ?'),
     linkRooms: db.prepare(`
-      SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
+      SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id
+      WHERE lr.link_id = ? AND NOT ${INFO_SQL('r.category')}
     `),
     clearLinkRooms: db.prepare('DELETE FROM link_rooms WHERE link_id = ?'),
     addLinkRoom: db.prepare(
-      "INSERT OR REPLACE INTO link_rooms (link_id, remote_channel, room_id) SELECT ?, ?, id FROM rooms WHERE slug = ? AND kind = 'room'",
+      `INSERT OR REPLACE INTO link_rooms (link_id, remote_channel, room_id) SELECT ?, ?, id FROM rooms WHERE slug = ? AND kind = 'room' AND NOT ${INFO_SQL('category')}`,
     ),
     accountById: db.prepare('SELECT id, password FROM users WHERE id = ?'),
     nameTaken: db.prepare('SELECT id FROM users WHERE name = ? AND id != ?'),
@@ -651,7 +670,8 @@ export function createChat(
     deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
     recentMessages: db.prepare('SELECT id, user_id FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?'),
     userByName: db.prepare('SELECT id, name, role, banned, muted_until FROM users WHERE name = ? COLLATE NOCASE'),
-    setRoomLocked: db.prepare('UPDATE rooms SET locked = ? WHERE id = ?'),
+    setRoomLocked: db.prepare(`UPDATE rooms SET locked = CASE WHEN kind = 'room' AND ${INFO_SQL('category')} THEN 1 ELSE ? END WHERE id = ?`),
+    roomCategory: db.prepare('SELECT category FROM rooms WHERE id = ?'),
     clearRoomReactions: db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ?)'),
     clearRoomMessages: db.prepare('DELETE FROM messages WHERE room_id = ?'),
     memberCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE banned = 0'),
@@ -689,7 +709,10 @@ export function createChat(
   {
     const rulesRoom = sql.roomBySlug.get('rules') as { id: number } | undefined
     if (rulesRoom) {
-      sql.clearRoomMessages.run(rulesRoom.id)
+      // Refresh only the bot's own seeded rules; staff posts in #rules survive restarts.
+      db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ? AND user_id = ?)').run(rulesRoom.id, botUserId)
+      db.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to IN (SELECT id FROM messages WHERE room_id = ? AND user_id = ?)').run(rulesRoom.id, botUserId)
+      db.prepare('DELETE FROM messages WHERE room_id = ? AND user_id = ?').run(rulesRoom.id, botUserId)
       for (const line of RULES) sql.createMessage.run(Number(rulesRoom.id), botUserId, line, Date.now(), null, 0)
     }
   }
@@ -1219,6 +1242,9 @@ export function createChat(
       }
       case 'unlock': {
         needRank(RANK.mod, 'only mods can unlock channels')
+        if (isInfoCategory(sql.roomCategory.get(room.id)?.category)) {
+          throw new ChatError(403, 'info channels are always locked')
+        }
         sql.setRoomLocked.run(0, room.id)
         emit('everyone', 'room', { id: room.id, locked: false })
         return '🔓 unlocked this channel'
@@ -2198,8 +2224,8 @@ export function createChat(
       if (sql.roomBySlug.get(slug)) throw new ChatError(409, 'a channel with that name already exists')
       const topic = cleanText(body.topic, 120, false)
       const category = (cleanText(body.category, 24, false).toLowerCase().replace(/[^a-z0-9 -]/g, '') || 'channels').slice(0, 24)
-      const locked = body.locked === true ? 1 : 0
-      const result = sql.createRoom.run(slug, slug, topic, category, locked)
+      const locked = body.locked === true || isInfoCategory(category) ? 1 : 0
+      const result = sql.createRoom.run(slug, slug, topic, category, locked, Date.now())
       emit('everyone', 'rooms', {})
       return { id: Number(result.lastInsertRowid), slug }
     }

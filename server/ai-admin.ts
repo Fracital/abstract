@@ -60,6 +60,9 @@ export async function handleAiAdmin(request: IncomingMessage, response: ServerRe
   const userId = config.userId(request)
   if (!userId) return reply(response, 401, { error: 'sign in first' })
   if (!config.isAdmin(request)) return reply(response, 403, { error: 'admin access required' })
+  // The AI admin section (models, defaults, limits, budgets, usage overview) is owner-only.
+  // User-facing AI chat lives on /api/ai/* and is unaffected.
+  if (!config.isOwner(request)) return reply(response, 403, { error: 'owner access required' })
   const overview = () => aiAdminOverview(config.ai, config.userName)
   try {
     rateLimit(userId)

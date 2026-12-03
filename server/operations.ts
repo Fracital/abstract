@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { wispStatus, setWispEnabled } from './proxy.ts'
 import { PUBLISHERS } from './publishers.ts'
 
+const OWNER_ONLY_SECTIONS = new Set(['overview', 'wisp', 'cloudflare', 'spaceship'])
+
 type Level = 'info' | 'warn' | 'error'
 type LogEntry = { at: number; level: Level; source: string; message: string; actorId?: number }
 
@@ -169,7 +171,12 @@ export async function handleOperations(request: IncomingMessage, response: Serve
     const path = url.pathname.replace(/^\/api\/admin\/ops\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
     const method = request.method ?? 'GET'
     const actor = userId
-    if (['overview', 'wisp'].includes(path[0]) && !config.isOwner(request)) {
+    // Owner-only sections: System (overview), Wisp (unchanged), Cloudflare and Spaceship. The first
+    // segment is already percent-decoded; it is also case-folded and cut at any decoded "/" so that
+    // variants like %63loudflare, CLOUDFLARE or cloudflare%2Fzones cannot slip past. Other routes
+    // (logs, rev/publishers) keep their previous admin access.
+    const section = (path[0] ?? '').toLowerCase().split(/[/\\]/)[0].trim()
+    if (OWNER_ONLY_SECTIONS.has(section) && !config.isOwner(request)) {
       return reply(response, 403, { error: 'owner access required' })
     }
 

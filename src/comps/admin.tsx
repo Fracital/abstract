@@ -13,6 +13,7 @@ import {
 import { AdminAi } from './admin-ai'
 import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
+import { resolveAdminTab, visibleAdminTabs } from '../admin-tabs'
 import './admin.css'
 
 type LoginLog = { ip: string; device: string; country: string; agent: string; at: number; count: number }
@@ -319,7 +320,8 @@ function Admin() {
   }
 
   const isOwner = data?.me.role === 'owner'
-  const visibleTabs = ADMIN_TABS.filter(item => isOwner || (item.id !== 'system' && item.id !== 'wisp'))
+  const visibleTabs = visibleAdminTabs(ADMIN_TABS, data?.me.role)
+  const activeTab = resolveAdminTab(ADMIN_TABS, data?.me.role, tab) ?? 'overview'
   const myRank = data ? RANK[data.me.role] : 0
   const filtered = (data?.users ?? []).filter((user) => {
     const q = query.trim().toLowerCase()
@@ -362,11 +364,11 @@ function Admin() {
 
         <nav className="admin__tabs" aria-label="Admin dashboard sections">
           {visibleTabs.map((item) => (
-            <button key={item.id} type="button" className={`admin__tab ${tab === item.id ? 'admin__tab--active' : ''}`} onClick={() => setTab(item.id)} aria-current={tab === item.id ? 'page' : undefined}>{item.label}</button>
+            <button key={item.id} type="button" className={`admin__tab ${activeTab === item.id ? 'admin__tab--active' : ''}`} onClick={() => setTab(item.id)} aria-current={activeTab === item.id ? 'page' : undefined}>{item.label}</button>
           ))}
         </nav>
 
-        {!visibleTabs.some(item => item.id === tab) ? null : tab === 'overview' ? <>
+        {!visibleTabs.some(item => item.id === activeTab) ? null : activeTab === 'overview' ? <>
           {error && <p className="admin__error">{error}</p>}
 
         <section className="settings__card">
@@ -454,7 +456,7 @@ function Admin() {
           </div>
         </section>
 
-        </> : tab === 'messages' ? <AdminMessages /> : tab === 'ai' ? <AdminAi isOwner={isOwner} /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
+        </> : activeTab === 'messages' ? <AdminMessages /> : activeTab === 'ai' ? <AdminAi isOwner={isOwner} /> : activeTab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={activeTab as AdminOpsTab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
       </div>
