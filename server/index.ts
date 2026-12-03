@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
@@ -7,6 +7,7 @@ import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
 import { handleWispUpgrade } from './proxy.ts'
+import { revTag, withAdTag } from './publishers.ts'
 import { parseRequestUrl } from './request-url.ts'
 
 try {
@@ -95,6 +96,18 @@ createServer((request, response) => {
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
   const file = findFile(pathname) ?? resolve(root, 'index.html')
   response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
+  if (file === resolve(root, 'index.html')) {
+    const tag = revTag(request)
+    if (tag) {
+      // Per-host HTML: keep shared caches from serving one host's tag to another.
+      response.setHeader('Vary', 'Host, X-Forwarded-Host')
+      try {
+        return void response.end(withAdTag(readFileSync(file, 'utf8'), tag))
+      } catch {
+        return void response.destroy()
+      }
+    }
+  }
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
   }
