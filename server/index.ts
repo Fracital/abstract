@@ -7,6 +7,7 @@ import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
 import { handleWispUpgrade } from './proxy.ts'
+import { parseRequestUrl } from './request-url.ts'
 
 try {
   process.loadEnvFile(resolve(import.meta.dirname, '../.env.local'))
@@ -69,7 +70,12 @@ function findFile(pathname: string) {
 }
 
 createServer((request, response) => {
-  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+  const parsedUrl = parseRequestUrl(request.url)
+  if (!parsedUrl) {
+    response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' })
+    return void response.end('bad request')
+  }
+  const { pathname } = parsedUrl
   const startedAt = Date.now()
   if (pathname !== '/api/admin/ops/logs' && pathname !== '/api/chat/events') {
     response.once('finish', () => {
