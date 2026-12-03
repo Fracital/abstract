@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,7 +10,6 @@ import {
   type ReactNode,
 } from 'react'
 import Markdown from './markdown'
-import AuthCard from './auth'
 import { chatApi, type ChatSession } from '../chat-api'
 import { useHCaptcha } from './hcaptcha'
 import {
@@ -66,7 +66,7 @@ const toModel = (id: string): Model => ({
   id,
   name: id,
   maker: makerOf(id),
-  note: IMAGE_MODEL.test(id) ? 'makes images' : /^(qwen|gemma)/i.test(id) ? 'open weight · low cost' : /^minimax/i.test(id) ? 'low cost' : '',
+  note: IMAGE_MODEL.test(id) ? 'makes images' : '',
 })
 
 const withoutImages = (text: string, note: string) =>
@@ -528,7 +528,6 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
     inputRef.current?.focus()
   }
 
-
   const openChat = (id: string | null) => {
     stop()
     setActiveId(id)
@@ -649,8 +648,8 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
 
         <div className="ai-usage">
           <div className="ai-usage_head">
-            <span>weekly budget</span>
-            <span className="ai-usage_reset">resets Monday (UTC)</span>
+            <span>daily budget</span>
+            <span className="ai-usage_reset">resets daily (UTC)</span>
           </div>
           <div className="ai-usage_stats">
             <div className="ai-usage_stat">
@@ -658,7 +657,7 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
               <span>tokens available</span>
             </div>
             <div className="ai-usage_stat">
-              <strong>{compact(budget?.spent ?? 0)} / {compact(budget?.limit ?? 100_000)}</strong>
+              <strong>{compact(budget?.spent ?? 0)} / {compact(budget?.limit ?? 250_000)}</strong>
               <span>tokens used</span>
             </div>
           </div>
@@ -742,7 +741,8 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                     {message.content && <p className="ai-msg_text">{message.content}</p>}
                   </div>
                 ) : (
-                  <div key={index} className="ai-msg ai-msg--assistant">
+                  <Fragment key={index}>
+                    <div className="ai-msg ai-msg--assistant">
                     <img className="ai-msg_avatar" src="/logo.png" alt="" />
                     <div className="ai-msg_body">
                       {message.content ? (
@@ -766,7 +766,8 @@ function AiChat({ onNavigate, accountId }: AiProps & { accountId: number }) {
                         </div>
                       )}
                     </div>
-                  </div>
+                    </div>
+                  </Fragment>
                 ),
               )}
               {error && (
@@ -939,7 +940,7 @@ function Ai({ onNavigate }: AiProps) {
       </main>
     )
   }
-  if (!session) return <AuthCard onSignedIn={setSession} />
+  if (!session) return <AiChat key="guest" onNavigate={onNavigate} accountId={0} />
   return <AiChat key={session.profile.id} onNavigate={onNavigate} accountId={session.profile.id} />
 }
 

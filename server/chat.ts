@@ -1,3 +1,4 @@
+import { hasSlur } from './chat-moderation.ts'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -12,7 +13,7 @@ import {
   type PartnerInfo,
 } from '../sdk/abstract-chat.ts'
 import { hasBlockedWord } from './blocklist.ts'
-import { hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
+import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
 
 type Row = Record<string, SQLOutputValue>
 type Role = 'owner' | 'admin' | 'mod' | 'member'
@@ -40,12 +41,14 @@ type Room = {
   topic: string
   category: string
   locked: boolean
+  participants: User[]
   with: User | null
   unread: number
   last: Message | null
 }
 
 const CHANNELS = [
+  { category: 'info', slug: 'rules', name: 'rules', topic: 'read before you chat', locked: true },
   { category: 'info', slug: 'announcements', name: 'announcements', topic: 'updates from the abstract team', locked: true },
   { category: 'info', slug: 'news', name: 'news', topic: "what's happening out there" },
   { category: 'info', slug: 'links', name: 'links', topic: 'share working links and mirrors' },
@@ -59,6 +62,17 @@ const CHANNELS = [
   { category: 'support', slug: 'suggestions', name: 'suggestions', topic: 'ideas to make abstract better' },
 ]
 
+const BOT_NAME = 'abstract-bot'
+const RULES = [
+  '**Welcome to abstract.** A few rules keep this place good for everyone:',
+  '**1. Be respectful.** No harassment, hate speech, slurs, or targeting anyone.',
+  '**2. Keep it clean.** No NSFW, gore, or shock content.',
+  '**3. No doxxing.** Never share private info or IP-grabbing / logging links.',
+  '**4. No slurs.** Messages containing slurs are automatically blocked.',
+  '**5. No spam, raids, or ban evasion.** One account per person, play nice.',
+  'Staff can mute or ban anyone who breaks these rules.',
+]
+
 const EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v')
 
 const RANK: Record<Role, number> = { member: 0, mod: 1, admin: 2, owner: 3 }
@@ -67,6 +81,8 @@ const NAME = /^[a-z0-9_.-]{3,20}$/i
 const COLOR = /^#[0-9a-f]{6}$/i
 const EVERYONE = /(^|\s)@(everyone|here)\b/i
 const COOKIE = 'abstract_chat'
+
+
 const SESSION_MS = 30 * 86_400_000
 const PAGE = 50
 const MAX_BODY = 2000
@@ -182,6 +198,24 @@ const SCHEMA = `
     error TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS logins (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ip TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_logins_device ON logins(device);
+  CREATE INDEX IF NOT EXISTS idx_logins_user ON logins(user_id);
+  CREATE TABLE IF NOT EXISTS friends (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created INTEGER NOT NULL,
+    PRIMARY KEY (user_id, friend_id)
+  );
 `
 
 const COLUMNS = {
@@ -295,6 +329,33 @@ function clientAddress(request: IncomingMessage) {
   return local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote
 }
 
+// A client-sent device fingerprint (hashed in the browser) for anti-abuse.
+function deviceId(request: IncomingMessage, body: Record<string, unknown>) {
+  const raw = (typeof body.device === 'string' ? body.device : request.headers['x-device-id']?.toString() ?? '').trim()
+  return /^[a-z0-9]{8,64}$/i.test(raw) ? raw : ''
+}
+
+// Best-effort country lookup (ip-api.com, no key). Cached per IP for a day.
+const geoCache = new Map<string, { at: number; country: string }>()
+async function geolocate(ip: string): Promise<string> {
+  if (process.env.CHAT_GEO === 'off') return ''
+  const clean = ip.replace(/^::ffff:/, '')
+  if (!clean || privateAddress(clean)) return ''
+  const hit = geoCache.get(clean)
+  if (hit && Date.now() - hit.at < 86_400_000) return hit.country
+  try {
+    const response = await fetch(`http://ip-api.com/json/${encodeURIComponent(clean)}?fields=countryCode`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    const data = (await response.json()) as { countryCode?: unknown }
+    const country = typeof data.countryCode === 'string' ? data.countryCode : ''
+    geoCache.set(clean, { at: Date.now(), country })
+    return country
+  } catch {
+    return ''
+  }
+}
+
 function privateAddress(ip: string) {
   const address = ip.toLowerCase().replace(/^::ffff:/, '')
   if (isIPv4(address)) {
@@ -336,7 +397,8 @@ function cookieToken(request: IncomingMessage) {
 
 function sessionCookie(request: IncomingMessage, token: string, maxAge: number, path = '/') {
   const secure = request.headers['x-forwarded-proto'] === 'https' || 'encrypted' in request.socket
-  return `${COOKIE}=${token}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`
+  const policy = secure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'
+  return `${COOKIE}=${token}; Path=${path}; HttpOnly; ${policy}; Max-Age=${maxAge}`
 }
 
 const printable = (char: string) => {
@@ -366,17 +428,21 @@ const SDK_FILES: Record<string, string> = {
 }
 
 export type ChatOptions = {
+  moderationKey?: string
   owners?: string[]
   sdkDir?: string
   siteName?: string
   publicUrl?: string
   hcaptchaSiteKey?: string
   hcaptchaSecretKey?: string
+  hcaptchaHostname?: string
 }
 
 export type ChatHandler = ((request: IncomingMessage, response: ServerResponse) => Promise<void>) & {
   getUserId: (request: IncomingMessage) => number | null
+  isOwner: (request: IncomingMessage) => boolean
   isAdmin: (request: IncomingMessage) => boolean
+  nameOf: (id: number) => string | null
 }
 
 export function createChat(
@@ -388,9 +454,10 @@ export function createChat(
     publicUrl = '',
     hcaptchaSiteKey,
     hcaptchaSecretKey,
+    hcaptchaHostname,
   }: ChatOptions = {},
 ) {
-  const captcha = { hcaptchaSiteKey, hcaptchaSecretKey }
+  const captcha = { hcaptchaSiteKey, hcaptchaSecretKey, hcaptchaHostname }
   const site = { name: cleanText(siteName, 40, false) || 'abstract' }
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -460,6 +527,11 @@ export function createChat(
       WHERE pr.room_id = ? AND pa.active = 1
     `),
     publicRooms: db.prepare("SELECT slug, name, locked FROM rooms WHERE kind = 'room' ORDER BY position"),
+    createRoom: db.prepare(
+      "INSERT INTO rooms (kind, slug, name, topic, category, position, locked, created) VALUES ('room', ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM rooms), ?, ?)",
+    ),
+    deleteRoom: db.prepare("DELETE FROM rooms WHERE id = ? AND kind = 'room'"),
+    roomMessageCount: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE room_id = ?'),
     roomSlug: db.prepare('SELECT slug FROM rooms WHERE id = ?'),
     links: db.prepare('SELECT id, name, url, token, created, active FROM links ORDER BY created DESC'),
     linkById: db.prepare('SELECT id, name, url, token, created, active FROM links WHERE id = ?'),
@@ -479,10 +551,12 @@ export function createChat(
     siteOurApi: db.prepare('UPDATE sites SET our_api = ? WHERE id = ?'),
     deleteSite: db.prepare('DELETE FROM sites WHERE id = ?'),
     admins: db.prepare("SELECT id FROM users WHERE role IN ('owner', 'admin')"),
+    owners: db.prepare("SELECT id FROM users WHERE role = 'owner'"),
     allUsers: db.prepare('SELECT id, name, display_name, role, banned, muted_until, created FROM users ORDER BY name COLLATE NOCASE'),
     countUsers: db.prepare('SELECT COUNT(*) AS count FROM users'),
     countMessages: db.prepare('SELECT COUNT(*) AS count FROM messages'),
     broadcastRooms: db.prepare("SELECT id FROM rooms WHERE kind = 'room'"),
+    userName: db.prepare('SELECT name, display_name FROM users WHERE id = ?'),
     linkRooms: db.prepare(`
       SELECT lr.remote_channel, lr.room_id, r.slug FROM link_rooms lr JOIN rooms r ON r.id = lr.room_id WHERE lr.link_id = ?
     `),
@@ -493,6 +567,22 @@ export function createChat(
     accountById: db.prepare('SELECT id, password FROM users WHERE id = ?'),
     nameTaken: db.prepare('SELECT id FROM users WHERE name = ? AND id != ?'),
     createUser: db.prepare('INSERT INTO users (name, password, created, role) VALUES (?, ?, ?, ?)'),
+    logLogin: db.prepare('INSERT INTO logins (user_id, ip, device, country, agent, at) VALUES (?, ?, ?, ?, ?, ?)'),
+    deviceAccounts: db.prepare('SELECT DISTINCT u.id AS id, u.banned AS banned FROM logins l JOIN users u ON u.id = l.user_id WHERE l.device = ?'),
+    userLogins: db.prepare('SELECT ip, device, country, agent, MAX(at) AS at, COUNT(*) AS count FROM logins WHERE user_id = ? GROUP BY ip, device ORDER BY at DESC LIMIT 25'),
+    addFriend: db.prepare("INSERT OR IGNORE INTO friends (user_id, friend_id, status, created) VALUES (?, ?, 'pending', ?)"),
+    acceptFriend: db.prepare("UPDATE friends SET status = 'accepted' WHERE user_id = ? AND friend_id = ? AND status = 'pending'"),
+    removeFriend: db.prepare('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)'),
+    friendPair: db.prepare('SELECT user_id, friend_id, status FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)'),
+    friendsOf: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = CASE WHEN f.user_id = $me THEN f.friend_id ELSE f.user_id END ${AVATAR} WHERE (f.user_id = $me OR f.friend_id = $me) AND f.status = 'accepted' AND u.banned = 0 ORDER BY u.name COLLATE NOCASE`,
+    ),
+    incomingFriends: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = f.user_id ${AVATAR} WHERE f.friend_id = ? AND f.status = 'pending' AND u.banned = 0`,
+    ),
+    outgoingFriends: db.prepare(
+      `SELECT ${USER} FROM friends f JOIN users u ON u.id = f.friend_id ${AVATAR} WHERE f.user_id = ? AND f.status = 'pending' AND u.banned = 0`,
+    ),
     profile: db.prepare(`
       SELECT ${USER}, u.bio, u.banner, u.created, u.muted_until, u.banned, u.recovery IS NOT NULL AS has_recovery
       FROM users u ${AVATAR} WHERE u.id = ?
@@ -543,6 +633,15 @@ export function createChat(
     page: db.prepare(`${MESSAGE} WHERE m.room_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`),
     pageAfter: db.prepare(`${MESSAGE} WHERE m.room_id = ? AND m.id > ? ORDER BY m.id ASC LIMIT ?`),
     message: db.prepare(`${MESSAGE} WHERE m.id = ?`),
+    adminMessages: db.prepare(`
+      SELECT m.id, m.body, m.created, m.edited, u.name AS author,
+        CASE WHEN r.kind = 'room' THEN '#' || r.name ELSE 'DM · ' || (
+          SELECT group_concat(p.name, ', ' ORDER BY p.name)
+          FROM members mb JOIN users p ON p.id = mb.user_id WHERE mb.room_id = r.id
+        ) END AS conversation
+      FROM messages m JOIN users u ON u.id = m.user_id JOIN rooms r ON r.id = m.room_id
+      WHERE m.id < ? ORDER BY m.id DESC LIMIT ?
+    `),
     messageInRoom: db.prepare('SELECT id FROM messages WHERE id = ? AND room_id = ?'),
     createMessage: db.prepare(
       'INSERT INTO messages (room_id, user_id, body, created, reply_to, everyone) VALUES (?, ?, ?, ?, ?, ?)',
@@ -550,6 +649,14 @@ export function createChat(
     editMessage: db.prepare('UPDATE messages SET body = ?, edited = ? WHERE id = ?'),
     unlinkReplies: db.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to = ?'),
     deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
+    recentMessages: db.prepare('SELECT id, user_id FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?'),
+    userByName: db.prepare('SELECT id, name, role, banned, muted_until FROM users WHERE name = ? COLLATE NOCASE'),
+    setRoomLocked: db.prepare('UPDATE rooms SET locked = ? WHERE id = ?'),
+    clearRoomReactions: db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ?)'),
+    clearRoomMessages: db.prepare('DELETE FROM messages WHERE room_id = ?'),
+    memberCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE banned = 0'),
+    staffCount: db.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('owner', 'admin', 'mod')"),
+    members: db.prepare(`SELECT ${USER} FROM users u ${AVATAR} WHERE u.banned = 0 ORDER BY u.name COLLATE NOCASE LIMIT 2000`),
     reactions: db.prepare(`
       SELECT message_id, emoji, user_id FROM reactions
       WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created
@@ -572,6 +679,19 @@ export function createChat(
       ON CONFLICT (user_id) DO UPDATE SET type = excluded.type, data = excluded.data, updated = excluded.updated
     `),
     deleteAvatar: db.prepare('DELETE FROM avatars WHERE user_id = ?'),
+  }
+
+  // The abstract bot: a reserved, unloggable account that seeds the rules channel.
+  const botRow = sql.account.get(BOT_NAME) as { id: number } | undefined
+  const botUserId = botRow
+    ? Number(botRow.id)
+    : Number(sql.createUser.run(BOT_NAME, 'x-not-a-login', Date.now(), 'owner').lastInsertRowid)
+  {
+    const rulesRoom = sql.roomBySlug.get('rules') as { id: number } | undefined
+    if (rulesRoom) {
+      sql.clearRoomMessages.run(rulesRoom.id)
+      for (const line of RULES) sql.createMessage.run(Number(rulesRoom.id), botUserId, line, Date.now(), null, 0)
+    }
   }
 
   const toUser = (row: Row): User => ({
@@ -647,7 +767,7 @@ export function createChat(
     sql.visibleRooms.all({ $user: user.id }).map((row) => {
       const id = Number(row.id)
       const kind = row.kind === 'dm' ? 'dm' : 'room'
-      const other = kind === 'dm' ? sql.otherMember.get(id, user.id) : undefined
+      const participants = kind === 'dm' ? sql.otherMember.all(id, user.id).map(toUser) : []
       return {
         id,
         kind,
@@ -655,7 +775,8 @@ export function createChat(
         topic: String(row.topic),
         category: String(row.category),
         locked: Number(row.locked) === 1,
-        with: other ? toUser(other) : null,
+        participants,
+        with: participants.length === 1 ? participants[0] : null,
         unread: Number(row.unread),
         last: row.last_id === null ? null : messageById(Number(row.last_id)),
       }
@@ -706,7 +827,7 @@ export function createChat(
 
   const publish = (
     room: { id: number; kind: string },
-    event: 'message' | 'edit' | 'delete' | 'react',
+    event: 'message' | 'edit' | 'delete' | 'react' | 'clear',
     local: unknown,
     remote: (channel: string) => unknown,
   ) => {
@@ -719,12 +840,50 @@ export function createChat(
     partnerStreams.delete(partnerId)
   }
 
-  const online = () => [...streams.keys()]
+  // Rich presence: what each user is doing across the site (games/music/ai/…),
+  // refreshed by a heartbeat from the app. Online = has an SSE stream OR a
+  // recent presence heartbeat (so people count as online even outside chat).
+  const activity = new Map<number, { activity: string; detail: string; at: number }>()
+  const PRESENCE_TTL = 50_000
+  const activeIds = () => {
+    const now = Date.now()
+    return [...activity].filter(([, entry]) => now - entry.at < PRESENCE_TTL).map(([id]) => id)
+  }
+  const online = () => [...new Set([...streams.keys(), ...activeIds()])]
+  const activities = () => {
+    const now = Date.now()
+    return [...activity]
+      .filter(([, entry]) => now - entry.at < PRESENCE_TTL && entry.activity && entry.activity !== 'online')
+      .map(([id, entry]) => ({ id, activity: entry.activity, detail: entry.detail }))
+  }
+  const setPresence = (userId: number, act: string, detail: string) => {
+    const now = Date.now()
+    const prev = activity.get(userId)
+    const wasFresh = prev && now - prev.at < PRESENCE_TTL
+    activity.set(userId, { activity: act, detail, at: now })
+    if (!prev || prev.activity !== act || prev.detail !== detail) {
+      emit('everyone', 'activity', { id: userId, activity: act, detail })
+    }
+    if (!wasFresh && !streams.has(userId)) emit('everyone', 'presence', { online: online() })
+  }
 
   const heartbeat = setInterval(() => {
     for (const set of [...streams.values(), ...partnerStreams.values()]) for (const stream of set) stream.write(': ping\n\n')
   }, 25_000)
   heartbeat.unref()
+
+  const presenceSweep = setInterval(() => {
+    const now = Date.now()
+    let changed = false
+    for (const [id, entry] of activity) {
+      if (now - entry.at >= PRESENCE_TTL) {
+        activity.delete(id)
+        if (!streams.has(id)) changed = true
+      }
+    }
+    if (changed) emit('everyone', 'presence', { online: online() })
+  }, 20_000)
+  presenceSweep.unref()
 
   const hits = new Map<string, number[]>()
   const limit = (key: string, max: number, windowMs: number, message = 'slow down a little') => {
@@ -754,6 +913,16 @@ export function createChat(
     response.setHeader('set-cookie', sessionCookie(request, token, SESSION_MS / 1000))
   }
 
+  const logLogin = async (userId: number, request: IncomingMessage, body: Record<string, unknown>) => {
+    try {
+      const ip = clientAddress(request)
+      const device = deviceId(request, body)
+      const agent = (request.headers['user-agent'] ?? '').toString().slice(0, 200)
+      const country = await geolocate(ip)
+      sql.logLogin.run(userId, ip, device, country, agent, Date.now())
+    } catch {}
+  }
+
   const checkNewPassword = (password: unknown) => {
     if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
       throw new ChatError(400, 'passwords need at least 8 characters')
@@ -762,6 +931,7 @@ export function createChat(
   }
 
   const checkNotMuted = (user: Account) => {
+    if (user.role === 'owner') return
     const left = user.mutedUntil - Date.now()
     if (left > 0) {
       const minutes = Math.ceil(left / 60_000)
@@ -782,7 +952,7 @@ export function createChat(
     const arrived = set.size === 0
     set.add(response)
     streams.set(user.id, set)
-    write(response, 'ready', { online: online() })
+    write(response, 'ready', { online: online(), activities: activities() })
     if (arrived) emit('everyone', 'presence', { online: online() })
 
     request.on('close', () => {
@@ -850,25 +1020,17 @@ export function createChat(
 
   type Place = { id: number; kind: string }
 
-  const strikes = new Map<number, number[]>()
-
-  const checkWords = (author: Pick<User, 'id' | 'role'>, text: string) => {
-    if (!hasBlockedWord(text)) return
-    const now = Date.now()
-    const recent = (strikes.get(author.id) ?? []).filter((at) => now - at < 15 * 60_000)
-    recent.push(now)
-    strikes.set(author.id, recent)
-    if (recent.length >= 3 && RANK[author.role] < RANK.mod) {
-      strikes.delete(author.id)
-      sql.setMuted.run(now + 10 * 60_000, author.id)
-      announce(author.id)
-      throw new ChatError(403, "that message isn't allowed here, and you're timed out for 10 minutes")
+  const reviewMessage = async (request: IncomingMessage, author: Account, text: string, roomId?: number) => {
+    if (author.role !== 'owner' && hasSlur(text)) throw new ChatError(400, "that message isn't allowed here — no slurs")
+    const current = currentUser(request)
+    if (!current || current.id !== author.id || current.role !== author.role) throw new ChatError(403, 'your session changed')
+    checkNotMuted(current)
+    if (roomId && findRoom(current, roomId).locked && RANK[current.role] < RANK.mod) {
+      throw new ChatError(403, 'only staff can post here')
     }
-    throw new ChatError(400, "that message has a word that isn't allowed here")
   }
 
   const postMessage = (room: Place, author: Account, text: string, replyTo: unknown, everyone: boolean) => {
-    checkWords(author, text)
     const target = Number(replyTo)
     const reply = Number.isInteger(target) && target > 0 && sql.messageInRoom.get(target, room.id) ? target : null
     const result = sql.createMessage.run(room.id, author.id, text, Date.now(), reply, everyone ? 1 : 0)
@@ -880,7 +1042,6 @@ export function createChat(
 
   const editMessage = (room: Place, message: Message, text: string) => {
     if (text === message.body) return message
-    checkWords(message.author, text)
     sql.editMessage.run(text, Date.now(), message.id)
     const updated = messageById(message.id) ?? message
     publish(room, 'edit', { message: updated }, (channel) => ({ message: toPartnerMessage(updated, channel) }))
@@ -891,6 +1052,222 @@ export function createChat(
     sql.unlinkReplies.run(message.id)
     sql.deleteMessage.run(message.id)
     publish(room, 'delete', { room: room.id, id: message.id }, (channel) => ({ channel, id: message.id }))
+  }
+
+  const clearChannel = (room: Place) => {
+    sql.clearRoomReactions.run(room.id)
+    sql.clearRoomMessages.run(room.id)
+    publish(room, 'clear', { room: room.id }, (channel) => ({ channel }))
+  }
+
+  const BOT_AUTHOR = { id: 0, name: 'abstract', display: 'abstract', avatar: null, role: 'member' as Role }
+  let botSeq = 0
+  const emitBot = (room: Place, audience: number[] | 'everyone', text: string) => {
+    emit(audience, 'message', {
+      message: {
+        id: `cmd-${Date.now()}-${botSeq++}`,
+        room: room.id,
+        author: BOT_AUTHOR,
+        body: text,
+        created: Date.now(),
+        edited: null,
+        everyone: false,
+        reply: null,
+        reactions: [],
+        bot: true,
+      },
+    })
+  }
+
+  const parseDuration = (value: string | undefined): number | null => {
+    const match = /^(\d+)\s*(s|sec|m|min|h|hr|hour|d|day)?$/i.exec((value ?? '').trim())
+    if (!match) return null
+    const amount = Number(match[1])
+    const unit = (match[2] ?? 'm')[0].toLowerCase()
+    const mins = unit === 's' ? amount / 60 : unit === 'h' ? amount * 60 : unit === 'd' ? amount * 1440 : amount
+    return mins > 0 ? Math.min(mins, 40320) : null
+  }
+
+  const findUserArg = (raw: string | undefined) => {
+    const name = (raw ?? '').replace(/^@/, '').trim()
+    if (!name) return null
+    const row = sql.userByName.get(name) as { id: number; name: string; role: string } | undefined
+    return row ? { id: Number(row.id), name: String(row.name), role: roleOf(row.role) } : null
+  }
+
+  const COMMAND_HELP = [
+    '/help', '/ping', '/membercount', '/serverinfo', '/whois @user', '/avatar @user', '/roll [max]',
+    '/flip', '/8ball <question>', '/ban @user [reason]', '/unban @user', '/mute @user [10m]',
+    '/unmute @user', '/warn @user [reason]', '/kick @user', '/role @user <member|mod|admin>',
+    '/purge <count|all>', '/lock', '/lockdown', '/unlock', '/announce <text>',
+  ].join(', ')
+
+  const EIGHT_BALL = [
+    'it is certain', 'without a doubt', 'yes, definitely', 'most likely', 'signs point to yes',
+    'reply hazy, try again', 'ask again later', 'cannot predict now', "don't count on it",
+    'my reply is no', 'very doubtful', 'outlook not so good',
+  ]
+
+  const runCommand = async (request: IncomingMessage, room: Place & { locked?: boolean }, actor: Account, raw: string): Promise<string> => {
+    const parts = raw.slice(1).trim().split(/\s+/)
+    const name = (parts.shift() ?? '').toLowerCase()
+    const rest = parts
+    const needRank = (rank: number, message: string) => {
+      if (RANK[actor.role] < rank) throw new ChatError(403, message)
+    }
+    const target = () => {
+      const found = findUserArg(rest[0])
+      if (!found) throw new ChatError(404, 'couldn\'t find that user — use @username')
+      if (found.id === actor.id) throw new ChatError(400, "you can't do that to yourself")
+      if (RANK[actor.role] <= RANK[found.role]) throw new ChatError(403, `you can't moderate ${found.name}`)
+      return found
+    }
+    const reason = (from: number) => rest.slice(from).join(' ').trim()
+
+    switch (name) {
+      case 'help':
+        return `commands: ${COMMAND_HELP}`
+      case 'ping':
+        return 'pong'
+      case 'ban': {
+        needRank(RANK.admin, 'only admins can ban')
+        if (reason(1)) await reviewMessage(request, actor, messageBody(reason(1)), room.id)
+        const t = target()
+        sql.setBanned.run(1, t.id)
+        sql.deleteAllSessions.run(t.id)
+        disconnect(t.id)
+        announce(t.id)
+        return `🔨 banned @${t.name}${reason(1) ? ` — ${reason(1)}` : ''}`
+      }
+      case 'unban': {
+        needRank(RANK.admin, 'only admins can unban')
+        const found = findUserArg(rest[0])
+        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        sql.setBanned.run(0, found.id)
+        announce(found.id)
+        return `unbanned @${found.name}`
+      }
+      case 'mute':
+      case 'timeout': {
+        needRank(RANK.mod, 'only mods can mute')
+        const t = target()
+        const mins = parseDuration(rest[1]) ?? 60
+        sql.setMuted.run(Date.now() + mins * 60_000, t.id)
+        announce(t.id)
+        return `🔇 muted @${t.name} for ${mins >= 60 ? `${Math.round(mins / 60)}h` : `${Math.round(mins)}m`}`
+      }
+      case 'unmute': {
+        needRank(RANK.mod, 'only mods can unmute')
+        const found = findUserArg(rest[0])
+        if (!found) throw new ChatError(404, 'couldn\'t find that user')
+        sql.setMuted.run(0, found.id)
+        announce(found.id)
+        return `unmuted @${found.name}`
+      }
+      case 'kick': {
+        needRank(RANK.mod, 'only mods can kick')
+        const t = target()
+        disconnect(t.id)
+        return `👢 kicked @${t.name}`
+      }
+      case 'warn': {
+        needRank(RANK.mod, 'only mods can warn')
+        if (reason(1)) await reviewMessage(request, actor, messageBody(reason(1)), room.id)
+        const t = target()
+        return `⚠️ warned @${t.name}${reason(1) ? ` — ${reason(1)}` : ''}`
+      }
+      case 'role': {
+        needRank(RANK.admin, 'only admins can set roles')
+        const t = target()
+        const role = roleOf(rest[1])
+        if (role === 'owner' || RANK[actor.role] <= RANK[role]) throw new ChatError(403, "you can't give that role")
+        sql.setRole.run(role, t.id)
+        announce(t.id)
+        return `set @${t.name} to ${role}`
+      }
+      case 'purge':
+      case 'clear': {
+        needRank(RANK.mod, 'only mods can purge')
+        if ((rest[0] ?? '').toLowerCase() === 'all') {
+          clearChannel(room)
+          return '🧹 purged the whole channel'
+        }
+        const count = Math.min(100, Math.max(0, Math.floor(Number(rest[0]) || 0)))
+        if (!count) throw new ChatError(400, 'how many? e.g. /purge 10 (or /purge all)')
+        const rows = sql.recentMessages.all(room.id, count) as { id: number }[]
+        let removed = 0
+        for (const row of rows) {
+          const message = messageById(Number(row.id))
+          if (message) {
+            removeMessage(room, message)
+            removed++
+          }
+        }
+        return `🧹 purged ${removed} message${removed === 1 ? '' : 's'}`
+      }
+      case 'nuke': {
+        needRank(RANK.mod, 'only mods can nuke a channel')
+        clearChannel(room)
+        return '💥 nuked the channel'
+      }
+      case 'lock':
+      case 'lockdown': {
+        needRank(RANK.mod, 'only mods can lock channels')
+        sql.setRoomLocked.run(1, room.id)
+        emit('everyone', 'room', { id: room.id, locked: true })
+        return '🔒 locked this channel — only staff can post here now'
+      }
+      case 'unlock': {
+        needRank(RANK.mod, 'only mods can unlock channels')
+        sql.setRoomLocked.run(0, room.id)
+        emit('everyone', 'room', { id: room.id, locked: false })
+        return '🔓 unlocked this channel'
+      }
+      case 'announce': {
+        needRank(RANK.admin, 'only admins can announce')
+        const text = reason(0)
+        if (!text) throw new ChatError(400, 'what should I announce?')
+        await reviewMessage(request, actor, messageBody(text), room.id)
+        postMessage(room, actor, `📢 ${text}`, null, true)
+        return 'announced'
+      }
+      case 'whois':
+      case 'userinfo': {
+        const found = findUserArg(rest[0]) ?? { id: actor.id, name: actor.name, role: actor.role }
+        return `@${found.name} — ${found.role}`
+      }
+      case 'membercount':
+      case 'members': {
+        const total = Number((sql.memberCount.get() as { n: number }).n)
+        const staff = Number((sql.staffCount.get() as { n: number }).n)
+        return `👥 ${total} member${total === 1 ? '' : 's'} · ${online().length} online · ${staff} staff`
+      }
+      case 'serverinfo':
+      case 'server': {
+        const total = Number((sql.memberCount.get() as { n: number }).n)
+        return `abstract chat · ${total} members · ${online().length} online`
+      }
+      case 'avatar':
+      case 'pfp': {
+        const found = findUserArg(rest[0]) ?? { id: actor.id, name: actor.name, role: actor.role }
+        return `@${found.name}'s avatar: /api/chat/avatars/${found.id}`
+      }
+      case 'roll':
+      case 'dice': {
+        const max = Math.min(1000000, Math.max(1, Math.floor(Number(rest[0]) || 6)))
+        return `🎲 you rolled ${Math.floor(Math.random() * max) + 1} (1-${max})`
+      }
+      case 'flip':
+      case 'coin':
+        return `🪙 ${Math.random() < 0.5 ? 'heads' : 'tails'}`
+      case '8ball':
+      case '8-ball': {
+        if (!reason(0)) throw new ChatError(400, 'ask a question — /8ball will it rain?')
+        return `🎱 ${EIGHT_BALL[Math.floor(Math.random() * EIGHT_BALL.length)]}`
+      }
+      default:
+        throw new ChatError(400, `unknown command /${name} — try /help`)
+    }
   }
 
   const toggleReaction = (room: Place, message: Message, userId: number, emoji: unknown) => {
@@ -1068,32 +1445,57 @@ export function createChat(
       return
     }
 
-    const blocked = (message: LinkMessage) =>
-      hasBlockedWord(`${message.author.name} ${message.author.display ?? ''} ${message.body}`)
-
-    const keep = (message: LinkMessage) => {
-      const buffer = (link.buffers.get(message.channel) ?? []).filter((item) => item.id !== message.id)
-      if (blocked(message)) return void link.buffers.set(message.channel, buffer)
-      buffer.push(message)
-      buffer.sort((a, b) => a.created - b.created)
-      link.buffers.set(message.channel, buffer.slice(-LINK_BUFFER))
-    }
-
     const relay = (channel: string, send: (room: number) => void) => {
       const room = link.rooms.get(channel)
       if (room !== undefined && links.get(id) === link) send(room)
     }
 
-    const histories = [...link.rooms.keys()].map((channel) =>
-      client.history(channel, { limit: LINK_BUFFER }).then(
-        (messages) => {
-          for (const message of messages) keep(message)
-        },
-        (reason: unknown) => {
-          link.error = reason instanceof Error ? reason.message : String(reason)
-        },
-      ),
-    )
+    // A later edit or deletion supersedes an in-flight verdict for the same message.
+    const pending = new Map<string, LinkMessage>()
+    const loadingHistory = new Map<string, Set<LinkMessage['id']>>()
+    const keyOf = (channel: string, messageId: LinkMessage['id']) => JSON.stringify([channel, messageId])
+    const removeLinked = (channel: string, messageId: LinkMessage['id']) => {
+      const buffer = link.buffers.get(channel)
+      if (buffer) link.buffers.set(channel, buffer.filter(item => item.id !== messageId))
+      relay(channel, room => emit('everyone', 'delete', { room, id: `link-${link.id}-${messageId}` }))
+    }
+
+    const reviewLinked = async (message: LinkMessage, event: 'history' | 'message' | 'edit') => {
+      const room = link.rooms.get(message.channel)
+      if (room === undefined || links.get(id) !== link) return
+      const key = keyOf(message.channel, message.id)
+      if (event !== 'history') loadingHistory.get(message.channel)?.add(message.id)
+      pending.set(key, message)
+      const displayed = toLinked(link, message, room)
+      const text = [displayed.author.name, displayed.author.display, displayed.body, displayed.reply?.body].filter(Boolean).join('\n')
+      if (pending.get(key) !== message || links.get(id) !== link) return
+      pending.delete(key)
+      if (hasSlur(text)) {
+        if (event === 'edit') removeLinked(message.channel, message.id)
+        return
+      }
+      const buffer = (link.buffers.get(message.channel) ?? []).filter(item => item.id !== message.id)
+      buffer.push(message)
+      buffer.sort((a, b) => a.created - b.created)
+      link.buffers.set(message.channel, buffer.slice(-LINK_BUFFER))
+      if (event !== 'history') emit('everyone', event, { message: toLinked(link, message, room) })
+    }
+
+    const histories = [...link.rooms.keys()].map(async channel => {
+      const touched = new Set<LinkMessage['id']>()
+      loadingHistory.set(channel, touched)
+      try {
+        const messages = await client.history(channel, { limit: LINK_BUFFER })
+        for (const message of messages.slice(-LINK_BUFFER)) {
+          if (links.get(id) !== link) break
+          if (message.channel === channel && !touched.has(message.id)) await reviewLinked(message, 'history')
+        }
+      } catch (reason) {
+        link.error = reason instanceof Error ? reason.message : String(reason)
+      } finally {
+        loadingHistory.delete(channel)
+      }
+    })
     if (histories.length > 0) {
       void Promise.all(histories).then(() => {
         if (links.get(id) === link) emit('everyone', 'links', {})
@@ -1107,26 +1509,16 @@ export function createChat(
         link.remoteName = cleanText(info.site.name, 40, false)
         link.remoteChannels = info.channels
       },
-      message: (message) => {
-        if (!link.rooms.has(message.channel) || blocked(message)) return
-        keep(message)
-        relay(message.channel, (room) => emit('everyone', 'message', { message: toLinked(link, message, room) }))
-      },
-      edit: (message) => {
-        if (!link.rooms.has(message.channel)) return
-        keep(message)
-        if (blocked(message)) {
-          relay(message.channel, (room) => emit('everyone', 'delete', { room, id: `link-${link.id}-${message.id}` }))
-          return
-        }
-        relay(message.channel, (room) => emit('everyone', 'edit', { message: toLinked(link, message, room) }))
-      },
-      delete: (event) => {
-        const buffer = link.buffers.get(event.channel)
-        if (buffer) link.buffers.set(event.channel, buffer.filter((item) => item.id !== event.id))
-        relay(event.channel, (room) => emit('everyone', 'delete', { room, id: `link-${link.id}-${event.id}` }))
+      message: message => { void reviewLinked(message, 'message') },
+      edit: message => { void reviewLinked(message, 'edit') },
+      delete: event => {
+        loadingHistory.get(event.channel)?.add(event.id)
+        pending.delete(keyOf(event.channel, event.id))
+        removeLinked(event.channel, event.id)
       },
       react: (event) => {
+        const reviewing = pending.get(keyOf(event.channel, event.id))
+        if (reviewing) reviewing.reactions = event.reactions
         const buffer = link.buffers.get(event.channel)
         const message = buffer?.find((item) => item.id === event.id)
         if (message) message.reactions = event.reactions
@@ -1599,9 +1991,10 @@ export function createChat(
     }
 
     if (method === 'GET' && path[0] === 'auth-config') {
+      const on = !captchaOff(request) && hcaptchaReady(captcha)
       return {
-        hcaptchaSiteKey: hcaptchaReady(captcha) ? hcaptchaSiteKey : null,
-        hcaptchaRequired: true,
+        hcaptchaSiteKey: on ? hcaptchaSiteKey : null,
+        hcaptchaRequired: on,
       }
     }
 
@@ -1628,29 +2021,42 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'register') {
       const body = await readJson(request)
-      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
-      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
-        throw new ChatError(403, 'complete the security check and try again')
+      if (!captchaOff(request) && hcaptchaReady(captcha)) {
+        if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+          throw new ChatError(403, 'complete the security check and try again')
+        }
       }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       if (!NAME.test(name)) throw new ChatError(400, 'usernames are 3-20 letters, numbers, dots, dashes or underscores')
-      if (hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
+      const owner = ownerNames.has(name.toLowerCase()) || (ownerNames.size === 0 && !hasOwner())
+      if (!owner && hasBlockedWord(name)) throw new ChatError(400, "that username isn't allowed")
       const password = checkNewPassword(body.password)
       if (sql.account.get(name)) throw new ChatError(409, 'that username is taken')
-      limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
-      const owner = ownerNames.has(name.toLowerCase()) || (ownerNames.size === 0 && !hasOwner())
+      if (!owner) {
+        limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
+        // One account per device: block if this device already has a live account.
+        const device = deviceId(request, body)
+        if (device) {
+          const existing = sql.deviceAccounts.all(device) as { id: number; banned: number }[]
+          if (existing.some((row) => Number(row.banned) === 0)) {
+            throw new ChatError(409, 'this device already has an account')
+          }
+        }
+      }
       const result = sql.createUser.run(name, await hashSecret(password), Date.now(), owner ? 'owner' : 'member')
       const id = Number(result.lastInsertRowid)
       sql.readAllRooms.run(id)
+      await logLogin(id, request, body)
       startSession(request, response, id)
       return profileOf(id)
     }
 
     if (method === 'POST' && path[0] === 'login') {
       const body = await readJson(request)
-      if (!hcaptchaReady(captcha)) throw new ChatError(503, 'hCaptcha is not configured; ask the site admin to add its keys')
-      if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
-        throw new ChatError(403, 'complete the security check and try again')
+      if (!captchaOff(request) && hcaptchaReady(captcha)) {
+        if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
+          throw new ChatError(403, 'complete the security check and try again')
+        }
       }
       const name = typeof body.name === 'string' ? body.name.trim() : ''
       const password = typeof body.password === 'string' ? body.password : ''
@@ -1660,6 +2066,7 @@ export function createChat(
       const stored = row ? String(row.password) : await hashSecret('placeholder password')
       if (!(await checkSecret(password, stored)) || !row) throw new ChatError(401, 'wrong username or password')
       if (Number(row.banned) === 1) throw new ChatError(403, 'this account is banned')
+      await logLogin(Number(row.id), request, body)
       startSession(request, response, Number(row.id))
       return profileOf(Number(row.id))
     }
@@ -1783,11 +2190,86 @@ export function createChat(
 
     if (method === 'GET' && path[0] === 'rooms' && path.length === 1) return { rooms: roomsFor(user) }
 
+    if (method === 'POST' && path[0] === 'rooms' && path.length === 1) {
+      if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can make channels')
+      const body = await readJson(request)
+      const slug = cleanText(body.name, 40, false).toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').slice(0, 32)
+      if (!slug) throw new ChatError(400, 'give the channel a name')
+      if (sql.roomBySlug.get(slug)) throw new ChatError(409, 'a channel with that name already exists')
+      const topic = cleanText(body.topic, 120, false)
+      const category = (cleanText(body.category, 24, false).toLowerCase().replace(/[^a-z0-9 -]/g, '') || 'channels').slice(0, 24)
+      const locked = body.locked === true ? 1 : 0
+      const result = sql.createRoom.run(slug, slug, topic, category, locked)
+      emit('everyone', 'rooms', {})
+      return { id: Number(result.lastInsertRowid), slug }
+    }
+
+    if (method === 'DELETE' && path[0] === 'rooms' && path[1] && path.length === 2) {
+      if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'only admins can delete channels')
+      const id = Number(path[1])
+      sql.clearRoomReactions.run(id)
+      sql.clearRoomMessages.run(id)
+      sql.deleteRoom.run(id)
+      emit('everyone', 'rooms', {})
+      return { ok: true }
+    }
+
     if (path[0] === 'users' && path[1]) {
       if (method === 'GET' && path.length === 2) return { profile: profileOf(Number(path[1])).profile }
       if (method === 'POST' && path[2]) {
         limit(`moderate:${user.id}`, 30, 60_000)
         return moderate(request, user, Number(path[1]), path[2])
+      }
+    }
+
+    if (method === 'GET' && path[0] === 'members') {
+      return { members: sql.members.all().map(toUser).filter((member) => member.id !== botUserId) }
+    }
+
+    if (method === 'POST' && path[0] === 'presence') {
+      const body = await readJson(request)
+      const act = typeof body.activity === 'string' ? body.activity.toLowerCase().replace(/[^a-z]/g, '').slice(0, 16) : ''
+      const detail = typeof body.detail === 'string' ? cleanText(body.detail, 80, false) : ''
+      setPresence(user.id, act || 'online', detail)
+      return { ok: true }
+    }
+
+    if (path[0] === 'friends') {
+      if (method === 'GET' && path.length === 1) {
+        return {
+          friends: sql.friendsOf.all({ $me: user.id }).map(toUser),
+          incoming: sql.incomingFriends.all(user.id).map(toUser),
+          outgoing: sql.outgoingFriends.all(user.id).map(toUser),
+        }
+      }
+      if (method === 'POST' && path.length === 1) {
+        limit(`friend:${user.id}`, 30, 60_000)
+        const body = await readJson(request)
+        const name = typeof body.name === 'string' ? body.name.trim() : ''
+        const target = sql.userByName.get(name) as { id: number } | undefined
+        if (!target) throw new ChatError(404, 'no one goes by that name')
+        const targetId = Number(target.id)
+        if (targetId === user.id) throw new ChatError(400, "you can't add yourself")
+        const pair = sql.friendPair.get(user.id, targetId, targetId, user.id) as { status: string; user_id: number } | undefined
+        if (pair?.status === 'accepted') throw new ChatError(409, "you're already friends")
+        if (pair?.status === 'pending') {
+          if (Number(pair.user_id) === targetId) {
+            sql.acceptFriend.run(targetId, user.id)
+            return { ok: true, accepted: true }
+          }
+          throw new ChatError(409, 'you already sent them a request')
+        }
+        sql.addFriend.run(user.id, targetId, Date.now())
+        return { ok: true }
+      }
+      if (method === 'POST' && path[1] && path[2] === 'accept') {
+        const result = sql.acceptFriend.run(Number(path[1]), user.id)
+        if (!result.changes) throw new ChatError(404, 'no pending request from them')
+        return { ok: true }
+      }
+      if (method === 'DELETE' && path[1] && path.length === 2) {
+        sql.removeFriend.run(user.id, Number(path[1]), Number(path[1]), user.id)
+        return { ok: true }
       }
     }
 
@@ -1800,6 +2282,33 @@ export function createChat(
 
     if (path[0] === 'admin') {
       if (RANK[user.role] < RANK.admin) throw new ChatError(403, 'you need to be an admin')
+      if (method === 'GET' && path[1] === 'messages' && path.length === 2) {
+        const before = Number(query.get('before') ?? Number.MAX_SAFE_INTEGER)
+        if (!Number.isSafeInteger(before) || before < 1) throw new ChatError(400, 'invalid message cursor')
+        const rows = sql.adminMessages.all(before, PAGE + 1)
+        return { messages: rows.slice(0, PAGE), more: rows.length > PAGE }
+      }
+      if (method === 'GET' && path[1] === 'logins' && path[2]) {
+        if (user.role !== 'owner') throw new ChatError(403, 'only the owner can see IPs and devices')
+        const rows = sql.userLogins.all(Number(path[2])) as {
+          ip: string
+          device: string
+          country: string
+          agent: string
+          at: number
+          count: number
+        }[]
+        return {
+          logins: rows.map((row) => ({
+            ip: String(row.ip),
+            device: String(row.device),
+            country: String(row.country),
+            agent: String(row.agent),
+            at: Number(row.at),
+            count: Number(row.count),
+          })),
+        }
+      }
       if (method === 'GET' && path[1] === 'overview') {
         limit(`admin:${user.id}`, 120, 60_000)
         const connected = new Set(online())
@@ -1828,6 +2337,7 @@ export function createChat(
         limit(`announce:${user.id}`, 10, 60_000)
         const body = await readJson(request)
         const text = messageBody(body.text)
+        await reviewMessage(request, user, text)
         let count = 0
         for (const place of sql.broadcastRooms.all() as { id: number }[]) {
           postMessage({ id: Number(place.id), kind: 'room' }, user, text, null, true)
@@ -1840,16 +2350,29 @@ export function createChat(
 
     if (method === 'POST' && path[0] === 'dms') {
       const body = await readJson(request)
-      const target = sql.account.get(typeof body.name === 'string' ? body.name.trim() : '')
-      if (!target) throw new ChatError(404, 'no one has that username')
-      const otherId = Number(target.id)
-      if (otherId === user.id) throw new ChatError(400, "that's you")
-      const [low, high] = [user.id, otherId].sort((a, b) => a - b)
-      const slug = `dm:${low}:${high}`
-      sql.createDm.run(slug, Date.now())
-      const id = Number(sql.roomBySlug.get(slug)?.id)
-      sql.addMember.run(id, user.id)
-      sql.addMember.run(id, otherId)
+      const names: unknown[] = Array.isArray(body.names) ? body.names : [body.name]
+      if (!names.length || names.length > 31) throw new ChatError(400, 'choose between 1 and 31 recipients')
+      const ids = new Set([user.id])
+      for (const name of names) {
+        const target = sql.account.get(typeof name === 'string' ? name.trim() : '')
+        if (!target) throw new ChatError(404, 'no one has that username')
+        if (Number(target.id) === user.id) throw new ChatError(400, 'choose other people for this conversation')
+        ids.add(Number(target.id))
+      }
+      const members = [...ids].sort((a, b) => a - b)
+      const slug = 'dm:' + members.join(':')
+      let id: number
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const created = sql.createDm.run(slug, Date.now()).changes
+        id = Number(sql.roomBySlug.get(slug)?.id)
+        for (const member of members) sql.addMember.run(id, member)
+        db.exec('COMMIT')
+        if (created) emit(members, 'rooms', {})
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw error
+      }
       return { room: roomsFor(user).find((room) => room.id === id) }
     }
 
@@ -1865,12 +2388,21 @@ export function createChat(
       }
 
       if (method === 'POST' && path[2] === 'messages') {
-        limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
-        limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
+        if (user.role !== 'owner') {
+          limit(`send:${user.id}`, 8, 10_000, "you're sending messages too fast")
+          limit(`send-ip:${clientAddress(request)}`, 24, 10_000, "you're sending messages too fast")
+        }
+        const body = await readJson(request)
+        const raw = typeof body.body === 'string' ? body.body.trim() : ''
+        if (raw.startsWith('/') && !raw.startsWith('//')) {
+          const result = await runCommand(request, room, user, raw)
+          emitBot(room, body.visible === 'everyone' ? audienceOf(room) : [user.id], result)
+          return { ok: true }
+        }
         checkNotMuted(user)
         if (room.locked && RANK[user.role] < RANK.mod) throw new ChatError(403, 'only staff can post here')
-        const body = await readJson(request)
         const text = messageBody(body.body)
+        await reviewMessage(request, user, text, room.id)
         const everyone = room.kind === 'room' && RANK[user.role] >= RANK.mod && EVERYONE.test(text)
         const message = postMessage(room, user, text, body.reply, everyone)
         sql.markRead.run(user.id, room.id, message.id)
@@ -1914,7 +2446,13 @@ export function createChat(
       if (method === 'POST' && path.length === 2) {
         if (!mine) throw new ChatError(403, 'you can only edit your own messages')
         limit(`edit:${user.id}`, 20, 60_000)
-        return { message: editMessage(room, message, messageBody((await readJson(request)).body)) }
+        const text = messageBody((await readJson(request)).body)
+        if (text === message.body) return { message }
+        await reviewMessage(request, user, text, room.id)
+        const latest = messageById(message.id)
+        if (!latest) throw new ChatError(404, 'that message is gone')
+        if (latest.body !== message.body) throw new ChatError(409, 'that message changed while editing')
+        return { message: editMessage(room, latest, text) }
       }
 
       if (method === 'POST' && path[2] === 'reactions') {
@@ -1948,9 +2486,14 @@ export function createChat(
     }
   }, {
     getUserId: (request: IncomingMessage) => currentUser(request)?.id ?? null,
+    isOwner: (request: IncomingMessage) => currentUser(request)?.role === 'owner',
     isAdmin: (request: IncomingMessage) => {
       const user = currentUser(request)
       return Boolean(user && RANK[user.role] >= RANK.admin)
+    },
+    nameOf: (id: number) => {
+      const row = sql.userName.get(id) as { name?: string; display_name?: string } | undefined
+      return row ? String(row.display_name || row.name) : null
     },
   })
   return handleChat

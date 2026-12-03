@@ -1,21 +1,52 @@
-export type Provider = 'routera' | 'token4r'
+export type Provider = 'deepai'
 
-export const PROVIDERS: { name: Provider; base: string }[] = [
-  { name: 'routera', base: 'https://api.routera.one/v1' },
-  { name: 'token4r', base: 'https://api.token4r.com/v1' },
+export const PROVIDERS: { name: Provider; base: string }[] = [{ name: 'deepai', base: 'https://api.deepai.org' }]
+
+export const CHAT_ENDPOINT = `${PROVIDERS[0].base}/hacking_is_a_serious_crime`
+
+export const DEFAULT_MODEL = 'standard'
+
+export const MODELS: { id: string; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+  { id: 'gemma-4', label: 'Gemma 4' },
+  { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash' },
+  { id: 'qwen-3.8-flash', label: 'Qwen 3.8 Flash' },
+  { id: 'tencent-hy3', label: 'Tencent Hy3' },
 ]
 
-export const DEFAULT_MODEL = 'gpt-6-luna'
+const knownModel = (id: string) => MODELS.some((item) => item.id === id)
 
-export const MODELS: { id: string; routes: Partial<Record<Provider, string>> }[] = [
-  { id: 'gpt-6-luna', routes: { routera: 'openai/gpt-6-luna', token4r: 'gpt-6-luna' } },
-  { id: 'gpt-5.6-luna', routes: { routera: 'openai/gpt-5.6-luna', token4r: 'gpt-5.6-luna' } },
-  { id: 'qwen3.5-27b', routes: { routera: 'qwen/qwen3.5-27b' } },
-  { id: 'gemma-4-31b', routes: { routera: 'google/gemma-4-31b-it' } },
-  { id: 'minimax-2.7', routes: { routera: 'minimax/minimax-2.7' } },
-]
+const disabledModels = new Set<string>()
+let activeDefaultModel = DEFAULT_MODEL
 
-const BACKUP_MODELS = ['gpt-6-luna', 'gpt-5.6-luna']
+export const isModelEnabled = (id: string) => !disabledModels.has(id)
+
+export const setModelEnabled = (id: string, enabled: boolean) => {
+  if (!knownModel(id)) return false
+  if (enabled) disabledModels.delete(id)
+  else {
+    disabledModels.add(id)
+    if (activeDefaultModel === id) {
+      const next = MODELS.find((item) => item.id !== id && !disabledModels.has(item.id))
+      if (next) activeDefaultModel = next.id
+    }
+  }
+  return true
+}
+
+export const getDefaultModel = () =>
+  isModelEnabled(activeDefaultModel) ? activeDefaultModel : MODELS.find((item) => isModelEnabled(item.id))?.id ?? activeDefaultModel
+
+export const setDefaultModel = (id: string) => {
+  if (!knownModel(id)) return false
+  disabledModels.delete(id)
+  activeDefaultModel = id
+  return true
+}
+
+const BACKUP_MODELS = ['standard']
 
 const DOWN_MS = 5 * 60_000
 const downUntil = new Map<string, number>()

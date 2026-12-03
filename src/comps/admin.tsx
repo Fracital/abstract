@@ -5,12 +5,47 @@ import {
   messageOf,
   RANK,
   TIMEOUTS,
+  type AdminMessage,
   type AdminOverview,
   type AdminUser,
   type ChatRole,
 } from '../chat-api'
+import { AdminAi } from './admin-ai'
+import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
 import './admin.css'
+
+type LoginLog = { ip: string; device: string; country: string; agent: string; at: number; count: number }
+
+const flag = (code: string) =>
+  code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map((char) => 0x1f1a5 + char.charCodeAt(0))) : ''
+
+const browserOf = (ua: string) => {
+  if (!ua) return 'unknown device'
+  const os = /Windows/.test(ua)
+    ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua)
+      ? 'macOS'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /iPhone|iPad/.test(ua)
+          ? 'iOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : ''
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(ua)
+      ? 'Opera'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : 'browser'
+  return [browser, os].filter(Boolean).join(' ')
+}
 
 const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'member', label: 'Member' },
@@ -18,8 +53,11 @@ const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'admin', label: 'Admin' },
 ]
 
-const ADMIN_TABS: { id: 'overview' | AdminOpsTab; label: string }[] = [
+const ADMIN_TABS: { id: 'overview' | 'messages' | 'ai' | 'updates' | AdminOpsTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'messages', label: 'Messages' },
+  { id: 'ai', label: 'AI' },
+  { id: 'updates', label: 'Updates' },
   { id: 'system', label: 'System' },
   { id: 'cloudflare', label: 'Cloudflare' },
   { id: 'spaceship', label: 'Spaceship' },
@@ -57,17 +95,31 @@ function csvValue(value: string) {
 function UserRow({
   user,
   myRank,
+  isOwner,
   onAction,
 }: {
   user: AdminUser
   myRank: number
+  isOwner: boolean
   onAction: (run: () => Promise<unknown>) => void
 }) {
   const [muteOpen, setMuteOpen] = useState(false)
+  const [logins, setLogins] = useState<LoginLog[] | null>(null)
   const canModerate = myRank > RANK[user.role] && user.role !== 'owner'
   const canChangeRole = myRank >= RANK.admin && canModerate
   const canBan = myRank >= RANK.admin && canModerate
   const status = statusOf(user)
+
+  const toggleLogins = () => {
+    if (logins) {
+      setLogins(null)
+      return
+    }
+    chatApi
+      .adminLogins(user.id)
+      .then(({ logins: rows }) => setLogins(rows))
+      .catch(() => setLogins([]))
+  }
 
   return (
     <div className="admin__user">
@@ -83,7 +135,28 @@ function UserRow({
           </div>
           <div className="admin__user-meta">
             @{user.name} · joined {fmtDate(user.created)}
+            {isOwner && (
+              <button type="button" className="admin__link" onClick={toggleLogins}>
+                {logins ? 'hide IPs & devices' : 'IPs & devices'}
+              </button>
+            )}
           </div>
+          {logins && (
+            <div className="admin__logins">
+              {logins.length === 0 ? (
+                <span className="admin__hint">No sign-ins logged yet.</span>
+              ) : (
+                logins.map((entry, index) => (
+                  <div className="admin__login" key={index}>
+                    <span className="admin__login-ip">{entry.country ? `${flag(entry.country)} ` : ''}{entry.ip || 'unknown IP'}</span>
+                    <span className="admin__login-meta">
+                      {entry.device ? `device ${entry.device.slice(0, 10)}` : 'no device id'} · {browserOf(entry.agent)} · {entry.count}× · {fmtDate(entry.at)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -153,6 +226,43 @@ function UserRow({
   )
 }
 
+function AdminMessages() {
+  const [messages, setMessages] = useState<AdminMessage[]>([])
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState('')
+
+  async function load(before?: number) {
+    setBusy(true)
+    setError('')
+    try {
+      const page = await chatApi.adminMessages(before)
+      setMessages(current => before ? [...current, ...page.messages] : page.messages)
+      setMore(page.more)
+    } catch (reason) {
+      setError(messageOf(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => { void load() }, [])
+  return <section className="settings__card">
+    <h2>Chat messages</h2>
+    <p className="admin__hint">Channel messages, direct messages and group DMs, newest first.</p>
+    <button type="button" className="admin__chip" disabled={busy} onClick={() => void load()}>Refresh</button>
+    {error && <p role="alert" className="admin__error">{error}</p>}
+    {messages.map(message => <article className="admin-message" key={message.id}>
+      <strong>{message.conversation}</strong>
+      <small>@{message.author} · {new Date(message.created).toLocaleString()}{message.edited ? ' · edited' : ''}</small>
+      <p>{message.body}</p>
+    </article>)}
+    {busy && <p role="status">Loading messages…</p>}
+    {!messages.length && !busy && !error && <p>No messages yet.</p>}
+    {more && <button type="button" className="admin__chip" disabled={busy}
+      onClick={() => void load(messages.at(-1)?.id)}>Load older messages</button>}
+  </section>
+}
+
 function Admin() {
   const [data, setData] = useState<AdminOverview | null>(null)
   const [error, setError] = useState('')
@@ -208,6 +318,8 @@ function Admin() {
     }
   }
 
+  const isOwner = data?.me.role === 'owner'
+  const visibleTabs = ADMIN_TABS.filter(item => isOwner || (item.id !== 'system' && item.id !== 'wisp'))
   const myRank = data ? RANK[data.me.role] : 0
   const filtered = (data?.users ?? []).filter((user) => {
     const q = query.trim().toLowerCase()
@@ -249,12 +361,12 @@ function Admin() {
         <h1 className="settings__title">Admin</h1>
 
         <nav className="admin__tabs" aria-label="Admin dashboard sections">
-          {ADMIN_TABS.map((item) => (
+          {visibleTabs.map((item) => (
             <button key={item.id} type="button" className={`admin__tab ${tab === item.id ? 'admin__tab--active' : ''}`} onClick={() => setTab(item.id)} aria-current={tab === item.id ? 'page' : undefined}>{item.label}</button>
           ))}
         </nav>
 
-        {tab === 'overview' ? <>
+        {!visibleTabs.some(item => item.id === tab) ? null : tab === 'overview' ? <>
           {error && <p className="admin__error">{error}</p>}
 
         <section className="settings__card">
@@ -335,14 +447,14 @@ function Admin() {
           </div>
           <div className="admin__users">
             {filtered.map((user) => (
-              <UserRow key={user.id} user={user} myRank={myRank} onAction={act} />
+              <UserRow key={user.id} user={user} myRank={myRank} isOwner={data?.me.role === 'owner'} onAction={act} />
             ))}
             {data && filtered.length === 0 && <p className="admin__empty">No members match those filters.</p>}
             {!data && !error && <p className="admin__empty">Loading…</p>}
           </div>
         </section>
 
-        </> : <AdminOperations tab={tab} />}
+        </> : tab === 'messages' ? <AdminMessages /> : tab === 'ai' ? <AdminAi isOwner={isOwner} /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
       </div>

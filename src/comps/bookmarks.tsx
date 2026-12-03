@@ -10,14 +10,15 @@ import {
 import {
   ClaudeIcon,
   CloseIcon,
-  CloudIcon,
   DiscordIcon,
   GamesIcon,
+  GlobeIcon,
   InstagramIcon,
   MediaIcon,
   MusicIcon,
   PlusIcon,
   RedditIcon,
+  SettingsIcon,
   SparklesIcon,
   TikTokIcon,
   UserIcon,
@@ -32,7 +33,7 @@ type Bookmark = {
 }
 
 const DEFAULT_BOOKMARKS: Bookmark[] = [
-  { id: 'discord', label: 'discord', url: 'https://discord.com/' },
+  { id: 'discord', label: 'discord', url: 'https://discord.gg/goguardian' },
   { id: 'reddit', label: 'reddit', url: 'https://www.reddit.com/' },
   { id: 'instagram', label: 'instagram', url: 'https://www.instagram.com/' },
   { id: 'tiktok', label: 'tiktok', url: 'https://www.tiktok.com/' },
@@ -41,25 +42,29 @@ const DEFAULT_BOOKMARKS: Bookmark[] = [
   { id: 'games', label: 'games', url: '#games' },
   { id: 'profile', label: 'profile', url: '#profile' },
   { id: 'ai', label: 'ai', url: '#ai' },
-  { id: 'cloud', label: 'cloud', url: '#cloud' },
+  { id: 'settings', label: 'settings', url: '#settings' },
 ]
 
 const KNOWN_ICONS: Record<string, { icon: ReactNode; color?: string }> = {
   'discord.com': { icon: <DiscordIcon className="bookmark__icon" />, color: '#5865f2' },
+  'discord.gg': { icon: <DiscordIcon className="bookmark__icon" />, color: '#5865f2' },
   'reddit.com': { icon: <RedditIcon className="bookmark__icon" />, color: '#ff4500' },
   'instagram.com': { icon: <InstagramIcon className="bookmark__icon" />, color: '#ff0069' },
   'tiktok.com': { icon: <TikTokIcon className="bookmark__icon" /> },
   'youtube.com': { icon: <YouTubeIcon className="bookmark__icon" />, color: '#ff0000' },
   'claude.ai': { icon: <ClaudeIcon className="bookmark__icon" />, color: '#d97757' },
+  '#browser': { icon: <GlobeIcon className="bookmark__icon" /> },
   '#games': { icon: <GamesIcon className="bookmark__icon" /> },
   '#media': { icon: <MediaIcon className="bookmark__icon" /> },
   '#profile': { icon: <UserIcon className="bookmark__icon" /> },
   '#ai': { icon: <SparklesIcon className="bookmark__icon" /> },
   '#music': { icon: <MusicIcon className="bookmark__icon" /> },
-  '#cloud': { icon: <CloudIcon className="bookmark__icon" /> },
+  '#settings': { icon: <SettingsIcon className="bookmark__icon" /> },
 }
 
 const STORAGE_KEY = 'abstract:bookmarks'
+const BROWSER_REMOVED_KEY = 'abstract:bookmarks:browser-removed'
+const isAddedBrowserBookmark = (bookmark: Bookmark) => bookmark.id === 'browser' && bookmark.url === '#browser'
 
 const isBookmark = (value: unknown): value is Bookmark =>
   typeof value === 'object' &&
@@ -69,7 +74,13 @@ const isBookmark = (value: unknown): value is Bookmark =>
 function loadBookmarks(): Bookmark[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-    if (Array.isArray(saved) && saved.every(isBookmark)) return saved
+    if (Array.isArray(saved) && saved.every(isBookmark)) {
+      if (localStorage.getItem(BROWSER_REMOVED_KEY) || !saved.some(isAddedBrowserBookmark)) return saved
+      const withoutBrowser = saved.filter((bookmark) => !isAddedBrowserBookmark(bookmark))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(withoutBrowser))
+      localStorage.setItem(BROWSER_REMOVED_KEY, '1')
+      return withoutBrowser
+    }
   } catch {}
   return DEFAULT_BOOKMARKS
 }
@@ -264,7 +275,7 @@ function Bookmarks({ onOpen, onNavigate }: BookmarksProps) {
               address
               <input name="url" defaultValue={draft.url} placeholder="netflix.com" autoComplete="off" />
               <span className="bookmark-dialog__hint">
-                a site like netflix.com, or #games, #media, #ai, #music or #cloud for a section
+                a site like netflix.com, or #games, #media, #ai, #music or #settings for a section
               </span>
             </label>
             {error && (

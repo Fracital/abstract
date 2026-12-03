@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { wispStatus, setWispEnabled } from './proxy.ts'
+import { PUBLISHERS } from './publishers.ts'
 
 type Level = 'info' | 'warn' | 'error'
 type LogEntry = { at: number; level: Level; source: string; message: string; actorId?: number }
@@ -8,6 +9,7 @@ type OperationsConfig = {
   cloudflareToken?: string
   spaceshipApiKey?: string
   spaceshipApiSecret?: string
+  isOwner: (request: IncomingMessage) => boolean
   isAdmin: (request: IncomingMessage) => boolean
   userId: (request: IncomingMessage) => number | null
 }
@@ -167,6 +169,9 @@ export async function handleOperations(request: IncomingMessage, response: Serve
     const path = url.pathname.replace(/^\/api\/admin\/ops\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
     const method = request.method ?? 'GET'
     const actor = userId
+    if (['overview', 'wisp'].includes(path[0]) && !config.isOwner(request)) {
+      return reply(response, 403, { error: 'owner access required' })
+    }
 
     if (method === 'GET' && path[0] === 'overview') {
       const memory = process.memoryUsage()
@@ -193,7 +198,9 @@ export async function handleOperations(request: IncomingMessage, response: Serve
 
     if (method === 'GET' && path[0] === 'logs') {
       const count = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 100))
-      return reply(response, 200, { logs: operationsLogs.slice(-count).reverse() })
+      const visible = config.isOwner(request) ? operationsLogs : operationsLogs.filter(entry =>
+        !/wisp/i.test(entry.source) && !/wisp/i.test(entry.message))
+      return reply(response, 200, { logs: visible.slice(-count).reverse() })
     }
 
     if (path[0] === 'wisp' && method === 'GET') return reply(response, 200, { wisp: wispStatus() })
@@ -204,6 +211,16 @@ export async function handleOperations(request: IncomingMessage, response: Serve
       const state = setWispEnabled(body.enabled)
       recordServerLog({ level: 'warn', source: 'admin', message: `Wisp new connections ${state.enabled ? 'enabled' : 'paused'} by account ${actor}`, actorId: actor })
       return reply(response, 200, { wisp: state })
+    }
+
+    if (path[0] === 'rev' && path[1] === 'publishers' && method === 'GET') {
+      const publishers = [...PUBLISHERS].sort().map((host) => ({
+        host,
+        tag: `<meta name="abstract-ad-script" content="https://js.rev.iq/${host}">`,
+        adsTxt: `https://rev.iq/${host}/ads.txt`,
+        dashboard: `https://rev.iq/${host}`,
+      }))
+      return reply(response, 200, { publishers })
     }
 
     if (path[0] === 'cloudflare') {

@@ -16,11 +16,8 @@ const QUOTES = [
   'im abstracting it',
   'abstraction.',
   'ITS TIMEEEEEEEEEEEEE',
-  'jew jew jew',
   'opsec is an illusion',
   'john doe',
-  'im just typin shi',
-  'life is like dih, sometimes its up, sometimes its down',
   'i am a quote',
   'this is a quote',
   'this is another quote',
@@ -32,8 +29,6 @@ const QUOTES = [
   'this is an eighth quote',
   'this is a ninth quote',
   'this is a tenth quote',
-  'claude is my slave.',
-  '5800 belmont ave, texas, 75001',
   'arnay kumar approved',
   'nanda kumar approved',
   'cody fazil approved',
@@ -103,6 +98,11 @@ function Home({ onOpen, onNavigate }: HomeProps) {
       </form>
 
       {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
+
+      <footer className="home__policies">
+        <a href="/terms.html">Terms of Service</a>
+        <a href="/privacy.html">Privacy &amp; cookie choices</a>
+      </footer>
     </main>
   )
 }
