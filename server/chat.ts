@@ -475,11 +475,15 @@ export function createChat(
 
   // Public channels in the "info" category are always read-only for non-staff. Enforced in the
   // database itself so no route, command, config, partner/link path or future code can unlock them.
+  // Dropped and recreated on every startup so a changed definition always replaces the stored one.
+  // Rollback: see README ("Info channel lock triggers").
   db.exec(`
-    CREATE TRIGGER IF NOT EXISTS rooms_info_locked_insert AFTER INSERT ON rooms
+    DROP TRIGGER IF EXISTS rooms_info_locked_insert;
+    DROP TRIGGER IF EXISTS rooms_info_locked_update;
+    CREATE TRIGGER rooms_info_locked_insert AFTER INSERT ON rooms
     WHEN NEW.kind = 'room' AND ${INFO_SQL('NEW.category')} AND NEW.locked != 1
     BEGIN UPDATE rooms SET locked = 1 WHERE id = NEW.id; END;
-    CREATE TRIGGER IF NOT EXISTS rooms_info_locked_update AFTER UPDATE OF locked, category, kind ON rooms
+    CREATE TRIGGER rooms_info_locked_update AFTER UPDATE OF locked, category, kind ON rooms
     WHEN NEW.kind = 'room' AND ${INFO_SQL('NEW.category')} AND NEW.locked != 1
     BEGIN UPDATE rooms SET locked = 1 WHERE id = NEW.id; END;
   `)
@@ -709,11 +713,30 @@ export function createChat(
   {
     const rulesRoom = sql.roomBySlug.get('rules') as { id: number } | undefined
     if (rulesRoom) {
-      // Refresh only the bot's own seeded rules; staff posts in #rules survive restarts.
-      db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ? AND user_id = ?)').run(rulesRoom.id, botUserId)
-      db.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to IN (SELECT id FROM messages WHERE room_id = ? AND user_id = ?)').run(rulesRoom.id, botUserId)
-      db.prepare('DELETE FROM messages WHERE room_id = ? AND user_id = ?').run(rulesRoom.id, botUserId)
-      for (const line of RULES) sql.createMessage.run(Number(rulesRoom.id), botUserId, line, Date.now(), null, 0)
+      // Sync only the bot's own seeded rules, in place. Unchanged rules are left untouched (same IDs,
+      // reactions and replies); staff posts in #rules are never touched. Changed lines are edited in
+      // place, missing lines appended, and only surplus bot lines removed (replies to them are
+      // detached rather than left pointing at a deleted message).
+      const roomId = Number(rulesRoom.id)
+      const existing = db.prepare('SELECT id, body FROM messages WHERE room_id = ? AND user_id = ? ORDER BY id').all(roomId, botUserId) as { id: number; body: string }[]
+      const unchanged = existing.length === RULES.length && existing.every((row, i) => row.body === RULES[i])
+      if (!unchanged) {
+        db.exec('BEGIN')
+        try {
+          const setBody = db.prepare('UPDATE messages SET body = ? WHERE id = ?')
+          existing.forEach((row, i) => { if (i < RULES.length && row.body !== RULES[i]) setBody.run(RULES[i], row.id) })
+          for (const row of existing.slice(RULES.length)) {
+            db.prepare('DELETE FROM reactions WHERE message_id = ?').run(row.id)
+            db.prepare('UPDATE messages SET reply_to = NULL WHERE reply_to = ?').run(row.id)
+            db.prepare('DELETE FROM messages WHERE id = ?').run(row.id)
+          }
+          for (const line of RULES.slice(existing.length)) sql.createMessage.run(roomId, botUserId, line, Date.now(), null, 0)
+          db.exec('COMMIT')
+        } catch (reason) {
+          db.exec('ROLLBACK')
+          throw reason
+        }
+      }
     }
   }
 

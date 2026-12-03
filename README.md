@@ -39,6 +39,24 @@ Currently, two official plugins are available:
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
 - [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
 
+## Info channel lock triggers
+
+On every startup the chat server drops and recreates two SQLite triggers on `rooms`
+(`rooms_info_locked_insert`, `rooms_info_locked_update`) that keep every room in the `info`
+category locked, so a changed definition always replaces the stored one.
+
+Rollback: stop the server (or deploy a build without the trigger code first, otherwise startup
+recreates them), then run against the chat database:
+
+```sql
+DROP TRIGGER IF EXISTS rooms_info_locked_insert;
+DROP TRIGGER IF EXISTS rooms_info_locked_update;
+```
+
+Removing the triggers does not unlock any room and does not change data; unlock rooms explicitly if
+needed. Do not delete `link_rooms` rows as part of a rollback: partner link mappings to info rooms
+are left in place and are simply skipped while the lock code is active, so they come back unchanged.
+
 ## React Compiler
 
 The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).

@@ -35,6 +35,35 @@ export function recordServerLog(entry: Omit<LogEntry, 'at'> & { at?: number }) {
   if (operationsLogs.length > LOG_LIMIT) operationsLogs.splice(0, operationsLogs.length - LOG_LIMIT)
 }
 
+// Logs about owner-only areas (Cloudflare, Spaceship, AI admin, terminal, Wisp) are hidden from
+// non-owner admins. Both the source and the message are checked after normalising: repeated percent
+// decoding (so %63loudflare or %2563loudflare match), Unicode NFKC folding, lower-casing, and dropping
+// everything but letters and digits (so separators, doubled slashes or case tricks cannot split a
+// keyword). "operations" errors come from provider calls and are hidden too. Erring on hiding: a
+// safe log that merely mentions one of these words is also withheld from non-owners.
+const SENSITIVE_LOG_SOURCES = ['cloudflare', 'spaceship', 'terminal', 'wisp', 'aiadmin', 'operations']
+const SENSITIVE_LOG_TERMS = ['cloudflare', 'spaceship', 'terminal', 'wisp', 'apiadminai', 'adminai', 'aiadmin', 'dnsrecords', 'purgecache']
+
+function normaliseLogText(value: unknown) {
+  let text = String(value ?? '')
+  for (let i = 0; i < 5; i++) {
+    let decoded = text
+    try { decoded = decodeURIComponent(text) } catch {
+      decoded = text.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    }
+    if (decoded === text) break
+    text = decoded
+  }
+  return text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+export function isLogVisibleToAdmin(entry: Pick<LogEntry, 'source' | 'message'>) {
+  const source = normaliseLogText(entry.source)
+  if (SENSITIVE_LOG_SOURCES.some((term) => source.includes(term))) return false
+  const message = normaliseLogText(entry.message)
+  return !SENSITIVE_LOG_TERMS.some((term) => message.includes(term))
+}
+
 function reply(response: ServerResponse, status: number, value: unknown) {
   response.statusCode = status
   response.setHeader('content-type', 'application/json; charset=utf-8')
@@ -205,8 +234,7 @@ export async function handleOperations(request: IncomingMessage, response: Serve
 
     if (method === 'GET' && path[0] === 'logs') {
       const count = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 100))
-      const visible = config.isOwner(request) ? operationsLogs : operationsLogs.filter(entry =>
-        !/wisp/i.test(entry.source) && !/wisp/i.test(entry.message))
+      const visible = config.isOwner(request) ? operationsLogs : operationsLogs.filter(isLogVisibleToAdmin)
       return reply(response, 200, { logs: visible.slice(-count).reverse() })
     }
 
