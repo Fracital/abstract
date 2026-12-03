@@ -1,0 +1,22 @@
+diff --git a/server/index.ts b/server/index.ts
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -94,7 +94,7 @@
+   'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org', 'honestmechanic.org',
+   'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com', 'livehealthfoundation.org',
+   'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site', 'oneinsurancesolutions.org',
+-  'suki-is.best',
++  'suki-is.best', 'abs.bapujidental.edu',
+ ])
+ 
+ function hostOf(request: IncomingMessage) {
+diff --git a/server/publishers.ts b/server/publishers.ts
+--- a/server/publishers.ts
++++ b/server/publishers.ts
+@@ -9,5 +9,5 @@
+   'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org', 'honestmechanic.org',
+   'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com', 'livehealthfoundation.org',
+   'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site', 'oneinsurancesolutions.org',
+-  'suki-is.best',
++  'suki-is.best', 'abs.bapujidental.edu',
+ ])
