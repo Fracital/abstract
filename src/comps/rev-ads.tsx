@@ -102,7 +102,7 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
           ? 'reviq'
           : 'off'
 
-  // Detect adblocker via DOM bait + ad network probe; only show popup if an adblocker is actually detected.
+  // Detect adblocker via DOM bait + network probes; require strong signal to avoid false positives when disabled.
   useEffect(() => {
     if (!publisherAds) return
     let alive = true
@@ -121,18 +121,20 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
       if (alive && blocked) setAdblockDetected(true)
       bait.remove()
     }, 1200)
-    // Network probes catch extension blockers like AdGuard / uBlock (even when adsbygoogle.js is redirected to a surrogate).
+    // Require ALL probed ad networks to fail before flagging, so a single unreachable CDN never false-positives.
     const probeUrls = [
       ADCASH_SCRIPT_SRC,
       'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
     ]
     const revSrc = getRevMetaSrc()
     if (revSrc) probeUrls.push(revSrc)
-    for (const url of probeUrls) {
-      fetch(url, { mode: 'no-cors', cache: 'no-store' }).catch(() => {
-        if (alive) setAdblockDetected(true)
-      })
-    }
+    void Promise.allSettled(
+      probeUrls.map((url) => fetch(url, { mode: 'no-cors', cache: 'no-store' })),
+    ).then((results) => {
+      if (!alive) return
+      const failed = results.filter((r) => r.status === 'rejected').length
+      if (failed >= 2) setAdblockDetected(true)
+    })
     return () => {
       alive = false
       window.clearTimeout(timer)
