@@ -4,11 +4,11 @@ import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './
 const sameOrigin = (path: string) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
 
-// Generic WebSocket relay paths (/api/ws/ and /api/stream/) with optional build-time key.
+// Edge proxy routes keyed WebSocket upgrades on /wisp/<key>/ and /mwisp/<key>/<location>/.
 const WISP_KEY = import.meta.env.VITE_WISP_KEY || ''
-const wispPath = WISP_KEY ? `/api/ws/${WISP_KEY}/` : '/api/ws/'
+const wispPath = WISP_KEY ? `/wisp/${WISP_KEY}/` : '/wisp/'
 const mwispPath = (location: string) =>
-  WISP_KEY ? `/api/stream/${WISP_KEY}/${location}/` : `/api/stream/${location}/`
+  WISP_KEY ? `/mwisp/${WISP_KEY}/${location}/` : `/mwisp/${location}/`
 
 export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOrigin(wispPath)
 
