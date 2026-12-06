@@ -43,6 +43,8 @@ func Listen(videoPort, inputPort int) (*Broker, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = video.SetReadBuffer(2 << 20)
+	_ = video.SetWriteBuffer(2 << 20)
 	input, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: inputPort})
 	if err != nil {
 		video.Close()
@@ -123,6 +125,7 @@ func (b *Broker) accept() {
 			}
 			return
 		}
+		_ = conn.SetNoDelay(true)
 		b.mu.Lock()
 		if b.closed || len(b.connections) >= 256 {
 			b.mu.Unlock()
@@ -242,7 +245,7 @@ func (b *Broker) datagrams() {
 			b.mu.Unlock()
 			continue
 		}
-		if e.udp != nil && e.udp.String() != addr.String() {
+		if e.udp != nil && (!e.udp.IP.Equal(addr.IP) || e.udp.Port != addr.Port) {
 			b.mu.Unlock()
 			continue
 		}

@@ -1,12 +1,12 @@
 package wisp
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
@@ -20,17 +20,18 @@ import (
 // webSocketBridge uses holyWisp's normal Wisp WebSocket wire format. TLS is
 // required: the Wisp password extension does not encrypt its credentials.
 type webSocketBridge struct {
-	conn    *websocket.Conn
-	output  *io.PipeReader
-	input   *io.PipeWriter
-	mu      sync.Mutex
-	videoMu sync.Mutex
-	once    sync.Once
-	done    chan struct{}
-	cancel  context.CancelFunc
-	reads   chan []byte
-	udp     bool
-	target  int
+	conn          *websocket.Conn
+	output        *io.PipeReader
+	input         *io.PipeWriter
+	writeMu       sync.Mutex
+	writeBuf      []byte
+	writeDeadline time.Time
+	once          sync.Once
+	done          chan struct{}
+	cancel        context.CancelFunc
+	reads         chan []byte
+	udp           bool
+	target        int
 }
 
 func startWebSocketBridge(ctx context.Context, description Description, target int, mode string) (*webSocketBridge, error) {
@@ -47,6 +48,18 @@ func startWebSocketBridge(ctx context.Context, description Description, target i
 	}
 	dialer := *websocket.DefaultDialer
 	dialer.Subprotocols = []string{"wisp-v2"}
+	dialer.ReadBufferSize = 64 * 1024
+	dialer.WriteBufferSize = 64 * 1024
+	netDialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	dialer.NetDialContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := netDialer.DialContext(dctx, network, addr)
+		if err == nil {
+			if tc, ok := c.(*net.TCPConn); ok {
+				_ = tc.SetNoDelay(true)
+			}
+		}
+		return c, err
+	}
 	conn, response, err := dialer.DialContext(ctx, address.String(), http.Header{"Origin": []string{"https://staging.abstracteducation.loan"}})
 	if err != nil {
 		if response != nil {
@@ -85,14 +98,19 @@ func (b *webSocketBridge) packet(kind byte, stream uint32, payload []byte) []byt
 }
 
 func (b *webSocketBridge) write(data []byte) error {
-	return b.writeLocked(&b.mu, data)
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+	return b.writeUnsafe(data)
 }
 
-func (b *webSocketBridge) writeLocked(mu *sync.Mutex, data []byte) error {
-	mu.Lock()
-	defer mu.Unlock()
-	if err := b.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return err
+func (b *webSocketBridge) writeUnsafe(data []byte) error {
+	now := time.Now()
+	if now.After(b.writeDeadline) {
+		deadline := now.Add(5 * time.Second)
+		if err := b.conn.SetWriteDeadline(deadline); err != nil {
+			return err
+		}
+		b.writeDeadline = now.Add(time.Second)
 	}
 	return b.conn.WriteMessage(websocket.BinaryMessage, data)
 }
@@ -148,9 +166,9 @@ func (b *webSocketBridge) keepalive(ctx context.Context) {
 	for {
 		select {
 		case <-ticker.C:
-			b.videoMu.Lock()
+			b.writeMu.Lock()
 			_ = b.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
-			b.videoMu.Unlock()
+			b.writeMu.Unlock()
 		case <-ctx.Done():
 			return
 		}
@@ -256,22 +274,39 @@ func (b *webSocketBridge) run(ctx context.Context) {
 }
 
 func (b *webSocketBridge) send(data []byte) error {
+	return b.sendPrefixed(nil, data)
+}
+
+func (b *webSocketBridge) sendPrefixed(prefix, data []byte) error {
 	select {
 	case <-b.done:
 		return io.ErrClosedPipe
 	default:
 	}
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+	payloadLen := len(prefix) + len(data)
+	headerLen := 5
 	if !b.udp {
-		var framed bytes.Buffer
-		if err := relay.WritePacket(&framed, data); err != nil {
-			return err
-		}
-		data = framed.Bytes()
+		headerLen = 9
 	}
-	if b.udp {
-		return b.writeLocked(&b.videoMu, b.packet(2, 1, data))
+	total := headerLen + payloadLen
+	if cap(b.writeBuf) < total {
+		b.writeBuf = make([]byte, total)
 	}
-	return b.write(b.packet(2, 1, data))
+	buf := b.writeBuf[:total]
+	buf[0] = 2
+	binary.LittleEndian.PutUint32(buf[1:5], 1)
+	if !b.udp {
+		binary.BigEndian.PutUint32(buf[5:9], uint32(payloadLen))
+	}
+	offset := headerLen
+	if len(prefix) > 0 {
+		copy(buf[offset:], prefix)
+		offset += len(prefix)
+	}
+	copy(buf[offset:], data)
+	return b.writeUnsafe(buf)
 }
 
 func (b *webSocketBridge) close() {

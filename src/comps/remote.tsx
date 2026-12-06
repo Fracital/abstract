@@ -175,6 +175,14 @@ export default function Remote() {
     }
     let decoding = false
     let pendingFrame: Uint8Array[] | undefined
+    let bitmapOptionsSupported = true
+    const BITMAP_OPTS: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }
+    const decodeBitmap = async (blob: Blob): Promise<ImageBitmap> => {
+      if (bitmapOptionsSupported) {
+        try { return await createImageBitmap(blob, BITMAP_OPTS) } catch { bitmapOptionsSupported = false }
+      }
+      return createImageBitmap(blob)
+    }
     const draw = async (chunks: Uint8Array[]) => {
       pendingFrame = chunks
       if (decoding) return
@@ -185,9 +193,13 @@ export default function Remote() {
           pendingFrame = undefined
           const t0 = performance.now()
           let bmp: ImageBitmap
-          try { bmp = await createImageBitmap(blob) } catch (error) { if (!decodeWarning) { console.warn('Could not decode desktop frame:', error); decodeWarning = true }; continue }
+          try { bmp = await decodeBitmap(blob) } catch (error) { if (!decodeWarning) { console.warn('Could not decode desktop frame:', error); decodeWarning = true }; continue }
           if (disposed) { bmp.close(); return }
-          if (canvas.width !== bmp.width || canvas.height !== bmp.height) { canvas.width = bmp.width; canvas.height = bmp.height }
+          if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+            canvas.width = bmp.width; canvas.height = bmp.height
+            ctx.imageSmoothingEnabled = false
+            cachedRect = null
+          }
           ctx.drawImage(bmp, 0, 0); bmp.close()
           S.decSum += performance.now() - t0; S.decN++; S.frames++
           if (!receivedFrame) { receivedFrame = true; setHasFrame(true); setConnectionState('connected') }
@@ -195,10 +207,13 @@ export default function Remote() {
       } finally { decoding = false }
     }
 
+    let cachedRect: DOMRect | null = null
+    const invalidateRect = () => { cachedRect = null }
     const norm = (e: MouseEvent): [number, number] => {
-      const rr = canvas.getBoundingClientRect()
-      const x = Math.max(0, Math.min(65535, Math.round(((e.clientX - rr.left) / rr.width) * 65535)))
-      const y = Math.max(0, Math.min(65535, Math.round(((e.clientY - rr.top) / rr.height) * 65535)))
+      const rr = cachedRect ?? (cachedRect = canvas.getBoundingClientRect())
+      const w = rr.width || 1, h = rr.height || 1
+      const x = Math.max(0, Math.min(65535, Math.round(((e.clientX - rr.left) / w) * 65535)))
+      const y = Math.max(0, Math.min(65535, Math.round(((e.clientY - rr.top) / h) * 65535)))
       return [x, y]
     }
     const send = (buf: ArrayBuffer) => {
@@ -206,10 +221,39 @@ export default function Remote() {
       if (routeRef.current === 'wisp') wispRef.current?.sendInput(new Uint8Array(buf))
       else if (ch && ch.readyState === 'open') ch.send(buf)
     }
-    const onMove = (e: MouseEvent) => { const [x, y] = norm(e); const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 1); d.setUint16(1, x); d.setUint16(3, y); send(d.buffer) }
-    const onBtn = (e: MouseEvent) => { canvas.focus(); const down = e.type === 'mousedown'; if (down) pointerDown |= 1 << e.button; else pointerDown &= ~(1 << e.button); const [x, y] = norm(e); const d = new DataView(new ArrayBuffer(7)); d.setUint8(0, 2); d.setUint8(1, e.button); d.setUint8(2, down ? 1 : 0); d.setUint16(3, x); d.setUint16(5, y); send(d.buffer); e.preventDefault() }
+    const moveBuf = new ArrayBuffer(5)
+    const moveView = new DataView(moveBuf)
+    moveView.setUint8(0, 1)
+    let pendingMove: [number, number] | null = null
+    let lastSentX = -1, lastSentY = -1
+    let moveRaf = 0
+    const flushMove = () => {
+      if (moveRaf) { window.cancelAnimationFrame(moveRaf); moveRaf = 0 }
+      if (!pendingMove) return
+      const [x, y] = pendingMove
+      pendingMove = null
+      if (x === lastSentX && y === lastSentY) return
+      lastSentX = x; lastSentY = y
+      moveView.setUint16(1, x); moveView.setUint16(3, y)
+      send(moveBuf)
+    }
+    const onMove = (e: MouseEvent) => {
+      pendingMove = norm(e)
+      if (!moveRaf) moveRaf = window.requestAnimationFrame(flushMove)
+    }
+    const onBtn = (e: MouseEvent) => {
+      canvas.focus()
+      const down = e.type === 'mousedown'
+      if (down) pointerDown |= 1 << e.button; else pointerDown &= ~(1 << e.button)
+      const [x, y] = norm(e)
+      pendingMove = null
+      if (moveRaf) { window.cancelAnimationFrame(moveRaf); moveRaf = 0 }
+      lastSentX = x; lastSentY = y
+      const d = new DataView(new ArrayBuffer(7)); d.setUint8(0, 2); d.setUint8(1, e.button); d.setUint8(2, down ? 1 : 0); d.setUint16(3, x); d.setUint16(5, y); send(d.buffer)
+      e.preventDefault()
+    }
     const onCtx = (e: Event) => e.preventDefault()
-    const onWheel = (e: WheelEvent) => { const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 3); d.setInt16(1, -Math.sign(e.deltaX)); d.setInt16(3, -Math.sign(e.deltaY)); send(d.buffer); e.preventDefault() }
+    const onWheel = (e: WheelEvent) => { flushMove(); const d = new DataView(new ArrayBuffer(5)); d.setUint8(0, 3); d.setInt16(1, -Math.sign(e.deltaX)); d.setInt16(3, -Math.sign(e.deltaY)); send(d.buffer); e.preventDefault() }
     const onKey = (e: KeyboardEvent) => { const i = keyIndex[e.code]; if (i === undefined) return; const down = e.type === 'keydown'; if (down) pressedKeys.add(i); else pressedKeys.delete(i); const d = new DataView(new ArrayBuffer(6)); d.setUint8(0, 4); d.setUint8(1, down ? 1 : 0); d.setUint32(2, i); send(d.buffer); e.preventDefault() }
     let pointerDown = 0
     const pressedKeys = new Set<number>()
@@ -245,6 +289,9 @@ export default function Remote() {
       canvas.addEventListener('keydown', onKey)
       canvas.addEventListener('keyup', onKey)
       window.addEventListener('blur', releaseInput)
+      window.addEventListener('resize', invalidateRect)
+      window.addEventListener('scroll', invalidateRect, true)
+      document.addEventListener('fullscreenchange', invalidateRect)
       document.addEventListener('visibilitychange', releaseInput)
       canvas.focus()
     }
@@ -267,6 +314,7 @@ export default function Remote() {
             window.clearTimeout(waitingTimeout)
             setNotice(`Using the secure relay on this network (${relay?.transport ?? 'WebTransport'}).`)
             wire(); sendControl(CTRL_QUALITY, settings.quality); sendControl(CTRL_FPS, settings.fps)
+            relay?.ping()
           },
           onError: fail,
         })
@@ -299,6 +347,7 @@ export default function Remote() {
             relay?.close(); relay = undefined; wispRef.current = null
           }
           sendControl(CTRL_QUALITY, settings.quality); sendControl(CTRL_FPS, settings.fps)
+          send(roundTrip.packet().buffer as ArrayBuffer)
         }
         wire()
       }
@@ -388,11 +437,17 @@ export default function Remote() {
       window.clearTimeout(waitingTimeout)
       window.clearInterval(timer)
       window.clearInterval(signalingKeepalive)
+      if (moveRaf) { window.cancelAnimationFrame(moveRaf); moveRaf = 0 }
+      pendingMove = null
       canvas.removeEventListener('mousemove', onMove); canvas.removeEventListener('mousedown', onBtn); canvas.removeEventListener('mouseup', onBtn)
       releaseInput()
       canvas.removeEventListener('mouseleave', releaseInput)
       canvas.removeEventListener('contextmenu', onCtx); canvas.removeEventListener('wheel', onWheel); canvas.removeEventListener('keydown', onKey); canvas.removeEventListener('keyup', onKey)
-      window.removeEventListener('blur', releaseInput); document.removeEventListener('visibilitychange', releaseInput)
+      window.removeEventListener('blur', releaseInput)
+      window.removeEventListener('resize', invalidateRect)
+      window.removeEventListener('scroll', invalidateRect, true)
+      document.removeEventListener('fullscreenchange', invalidateRect)
+      document.removeEventListener('visibilitychange', releaseInput)
       roundTrip.clear()
       pc.onconnectionstatechange = null; pc.onicecandidate = null; pc.ondatachannel = null
       ws.onmessage = null; ws.onclose = null; ws.onerror = null; ws.onopen = null

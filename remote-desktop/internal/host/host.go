@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"remote-desktop/internal/relay"
 	"remote-desktop/internal/wisp"
 
 	"github.com/gorilla/websocket"
@@ -40,7 +42,8 @@ func (c Config) emit(phase, detail string) {
 }
 
 const chunkSize = 16 * 1024
-const maxBuffered = 256 * 1024
+const wispChunkSize = relay.MaxDatagram - videoHeaderLen
+const maxBuffered = 48 * 1024
 
 type sigMsg struct {
 	Type  string          `json:"type"`
@@ -84,6 +87,16 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	cfg.emit("connecting", cfg.SignalURL)
 	dialer := *websocket.DefaultDialer
 	dialer.HandshakeTimeout = 15 * time.Second
+	netDialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	dialer.NetDialContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := netDialer.DialContext(dctx, network, addr)
+		if err == nil {
+			if tc, ok := c.(*net.TCPConn); ok {
+				_ = tc.SetNoDelay(true)
+			}
+		}
+		return c, err
+	}
 	ws, _, err := dialer.DialContext(ctx, signal, nil)
 	if err != nil {
 		cfg.emit("error", err.Error())
@@ -197,8 +210,11 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 		}
 		return nil
 	}
-	startRelay := func() {
-		if !canStartRelay(cfg, relayStarted) {
+	startRelay := func(preAuthorized bool) {
+		if relayStarted || cfg.Relay == nil {
+			return
+		}
+		if !preAuthorized && !canStartRelay(cfg, relayStarted) {
 			return
 		}
 		relayStarted = true
@@ -209,14 +225,20 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			defer relayWG.Done()
 			relayCtx, cancelRelay := context.WithCancel(captureCtx)
 			defer cancelRelay()
-			frames := newFrameAssembler()
+			pending := make(chan [][]byte, 1)
+			dropFrame := func() {
+				select {
+				case <-pending:
+				default:
+				}
+			}
 			var captureDone chan struct{}
-			err := wisp.Run(relayCtx, description, frames.pending, frames.drop, func(data []byte) { acceptInput(data) }, func() {
+			err := wisp.Run(relayCtx, description, pending, dropFrame, func(data []byte) { acceptInput(data) }, func() {
 				done := make(chan struct{})
 				captureDone = done
 				go func() {
 					defer close(done)
-					captureFrames(relayCtx, relayCfg, &qual, &fps, 1000, frames.add)
+					captureRelayFrames(relayCtx, relayCfg, &qual, &fps, wispChunkSize, pending)
 				}()
 				relayCfg.emit("connected", wisp.TransportName(description))
 			}, handleControl)
@@ -311,7 +333,7 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 				cfg.Relay = &relay
 				if cfg.PreferRelay {
 					authorized.Store(true)
-					startRelay()
+					startRelay(true)
 				}
 			} else {
 				return fmt.Errorf("invalid relay description")
@@ -400,15 +422,36 @@ func handleInput(inj Injector, qual, fps *atomic.Int32, data []byte) {
 	}
 }
 
-// captureFrames emits whole frames into a size-one queue. A slow relay always
-// receives the newest frame instead of accumulating presentation delay.
-func captureFrames(ctx context.Context, cfg Config, qual, fps *atomic.Int32, size int, send func([]byte) error) {
+// buildFrameChunks splits an encoded JPEG into independently owned wire chunks
+// with a single contiguous backing allocation so the sender can transmit them
+// concurrently while the next frame is being captured.
+func buildFrameChunks(frameID uint32, size int, jpg []byte) [][]byte {
+	total := uint16((len(jpg) + size - 1) / size)
+	chunks := make([][]byte, total)
+	backing := make([]byte, len(jpg)+int(total)*videoHeaderLen)
+	off := 0
+	for i := uint16(0); i < total; i++ {
+		lo := int(i) * size
+		hi := min(lo+size, len(jpg))
+		chunkLen := videoHeaderLen + (hi - lo)
+		chunk := backing[off : off+chunkLen : off+chunkLen]
+		encodeChunk(chunk[:0], frameID, total, i, jpg[lo:hi])
+		chunks[i] = chunk
+		off += chunkLen
+	}
+	return chunks
+}
+
+// captureRelayFrames captures and encodes frames, handing complete pre-chunked
+// frames into a size-one latest-frame slot so the relay sender never blocks
+// capture and never accumulates stale frames.
+func captureRelayFrames(ctx context.Context, cfg Config, qual, fps *atomic.Int32, size int, pending chan [][]byte) {
 	g := newGrabber(cfg.Display, int(qual.Load()))
+	defer g.Close()
 	curFPS := fps.Load()
 	ticker := time.NewTicker(time.Second / time.Duration(curFPS))
 	defer ticker.Stop()
 	var frameID uint32
-	chunk := make([]byte, 0, size+videoHeaderLen)
 	for {
 		select {
 		case <-ctx.Done():
@@ -425,24 +468,106 @@ func captureFrames(ctx context.Context, cfg Config, qual, fps *atomic.Int32, siz
 			log.Printf("capture: %v", err)
 			continue
 		}
+		if len(jpg) == 0 {
+			continue
+		}
 		frameID++
-		total := uint16((len(jpg) + size - 1) / size)
-		for i := uint16(0); i < total; i++ {
-			lo := int(i) * size
-			hi := min(lo+size, len(jpg))
-			chunk = encodeChunk(chunk, frameID, total, i, jpg[lo:hi])
-			if err := send(chunk); err != nil {
-				return
+		chunks := buildFrameChunks(frameID, size, jpg)
+		select {
+		case pending <- chunks:
+		default:
+			// Receiver busy: replace any waiting stale frame with the newest one.
+			select {
+			case <-pending:
+			default:
+			}
+			select {
+			case pending <- chunks:
+			default:
 			}
 		}
 	}
 }
 
+// captureLoop pipelines capture/encode with direct WebRTC DataChannel sends and
+// checks BufferedAmount once per complete frame (never mid-frame) so partial
+// corrupt frames are never transmitted and SCTP buffer latency stays minimal.
 func captureLoop(ctx context.Context, cfg Config, video *webrtc.DataChannel, qual, fps *atomic.Int32) {
-	captureFrames(ctx, cfg, qual, fps, chunkSize, func(data []byte) error {
-		if video.BufferedAmount() > maxBuffered {
-			return nil
+	latest := make(chan []byte, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		var frameID uint32
+		chunk := make([]byte, 0, chunkSize+videoHeaderLen)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case jpg, ok := <-latest:
+				if !ok {
+					return
+				}
+				if video.BufferedAmount() > maxBuffered {
+					continue
+				}
+				frameID++
+				total := uint16((len(jpg) + chunkSize - 1) / chunkSize)
+				for i := uint16(0); i < total; i++ {
+					lo := int(i) * chunkSize
+					hi := min(lo+chunkSize, len(jpg))
+					chunk = encodeChunk(chunk, frameID, total, i, jpg[lo:hi])
+					if err := video.Send(chunk); err != nil {
+						return
+					}
+				}
+			}
 		}
-		return video.Send(data)
-	})
+	}()
+
+	g := newGrabber(cfg.Display, int(qual.Load()))
+	defer g.Close()
+	curFPS := fps.Load()
+	ticker := time.NewTicker(time.Second / time.Duration(curFPS))
+	defer ticker.Stop()
+	defer func() {
+		close(latest)
+		wg.Wait()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		g.quality = int(qual.Load())
+		if f := fps.Load(); f != curFPS && f > 0 {
+			curFPS = f
+			ticker.Reset(time.Second / time.Duration(f))
+		}
+		// Skip capture/encode completely if the transport queue is already backed up.
+		if video.BufferedAmount() > maxBuffered {
+			continue
+		}
+		jpg, _, err := g.frame()
+		if err != nil {
+			log.Printf("capture: %v", err)
+			continue
+		}
+		if len(jpg) == 0 {
+			continue
+		}
+		select {
+		case latest <- jpg:
+		default:
+			select {
+			case <-latest:
+			default:
+			}
+			select {
+			case latest <- jpg:
+			default:
+			}
+		}
+	}
 }

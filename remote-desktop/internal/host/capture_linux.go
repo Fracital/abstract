@@ -25,6 +25,7 @@ type linuxScreenCapture struct {
 	segmentID int
 	data      []byte
 	size      int
+	frame     *image.RGBA
 }
 
 func newScreenCapture(display int) screenCapture { return &linuxScreenCapture{} }
@@ -76,15 +77,20 @@ func (c *linuxScreenCapture) Capture(bounds image.Rectangle) (*image.RGBA, error
 		c.releaseSegment()
 		return nil, err
 	}
-	frame := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
-	for y := 0; y < bounds.Dy(); y++ {
-		source := c.data[y*bounds.Dx()*4 : (y+1)*bounds.Dx()*4]
+	w, h := bounds.Dx(), bounds.Dy()
+	if c.frame == nil || c.frame.Bounds().Dx() != w || c.frame.Bounds().Dy() != h {
+		c.frame = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	frame := c.frame
+	for y := 0; y < h; y++ {
+		source := c.data[y*w*4 : (y+1)*w*4]
 		destination := frame.Pix[y*frame.Stride : (y+1)*frame.Stride]
-		for x := 0; x < bounds.Dx(); x++ {
-			destination[x*4] = source[x*4+2]
-			destination[x*4+1] = source[x*4+1]
-			destination[x*4+2] = source[x*4]
-			destination[x*4+3] = 255
+		for x := 0; x < w; x++ {
+			off := x * 4
+			destination[off] = source[off+2]
+			destination[off+1] = source[off+1]
+			destination[off+2] = source[off]
+			destination[off+3] = 255
 		}
 	}
 	return frame, nil

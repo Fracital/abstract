@@ -201,15 +201,21 @@ export class RemoteWisp {
   }
 
   private receiveInput(payload: Uint8Array) {
-    const buffer = new Uint8Array(this.inputBuffer.length + payload.length)
-    buffer.set(this.inputBuffer); buffer.set(payload, this.inputBuffer.length)
-    this.inputBuffer = buffer
-    while (this.inputBuffer.length >= 4) {
-      const length = new DataView(this.inputBuffer.buffer, this.inputBuffer.byteOffset).getUint32(0)
+    let buffer: Uint8Array
+    if (this.inputBuffer.length === 0) {
+      buffer = payload
+    } else {
+      buffer = new Uint8Array(this.inputBuffer.length + payload.length)
+      buffer.set(this.inputBuffer)
+      buffer.set(payload, this.inputBuffer.length)
+    }
+    let offset = 0
+    while (buffer.length - offset >= 4) {
+      const length = new DataView(buffer.buffer, buffer.byteOffset + offset, 4).getUint32(0)
       if (!length || length > 128) throw new Error('Invalid relay input record.')
-      if (this.inputBuffer.length < length + 4) break
-      const data = this.inputBuffer.slice(4, length + 4)
-      this.inputBuffer = this.inputBuffer.subarray(length + 4)
+      if (buffer.length - offset < length + 4) break
+      const data = buffer.subarray(offset + 4, offset + length + 4)
+      offset += length + 4
       if (!this.ready) {
         if (data.length !== 1 || data[0] !== 0) throw new Error('Invalid relay pairing response.')
         this.ready = true
@@ -223,8 +229,9 @@ export class RemoteWisp {
           clearTimeout(pending.timeout)
           this.onRoundTrip?.(performance.now() - pending.started)
         }
-      } else this.callbacks.onInput(data)
+      } else this.callbacks.onInput(data.slice())
     }
+    this.inputBuffer = offset < buffer.length ? buffer.slice(offset) : new Uint8Array()
   }
 
   private receive(data: Uint8Array) {
@@ -252,19 +259,26 @@ export class RemoteWisp {
 
   private async readStream(readable: ReadableStream<Uint8Array>) {
     const reader = readable.getReader()
-    let buffer = new Uint8Array()
+    let buffer: Uint8Array = new Uint8Array()
     try {
       for (;;) {
         const { value, done } = await reader.read()
         if (done) { this.fail('The relay stream ended.'); break }
-        const combined = new Uint8Array(buffer.length + value.length)
-        combined.set(buffer); combined.set(value, buffer.length); buffer = combined
-        while (buffer.length >= 4) {
-          const length = new DataView(buffer.buffer, buffer.byteOffset).getUint32(0, true)
-          if (length < 5 || length > 65536) throw new Error('Invalid relay message length.')
-          if (buffer.length < length + 4) break
-          this.receive(buffer.subarray(4, length + 4)); buffer = buffer.subarray(length + 4)
+        if (buffer.length === 0) {
+          buffer = value
+        } else {
+          const combined = new Uint8Array(buffer.length + value.length)
+          combined.set(buffer); combined.set(value, buffer.length); buffer = combined
         }
+        let offset = 0
+        while (buffer.length - offset >= 4) {
+          const length = new DataView(buffer.buffer, buffer.byteOffset + offset, 4).getUint32(0, true)
+          if (length < 5 || length > 65536) throw new Error('Invalid relay message length.')
+          if (buffer.length - offset < length + 4) break
+          this.receive(buffer.subarray(offset + 4, offset + length + 4))
+          offset += length + 4
+        }
+        buffer = offset < buffer.length ? buffer.slice(offset) : new Uint8Array()
       }
     } catch (error) { this.fail(error instanceof Error ? error.message : 'Relay read failed.') }
     finally { reader.releaseLock() }
@@ -285,19 +299,25 @@ export class RemoteWisp {
   // The viewer sends registration and ping/control datagrams, not JPEG frames.
   // At most one write is pending; congested UDP probes are dropped, never queued.
   sendVideo(data: Uint8Array) {
+    if (data.length > 1100) { this.fail('Oversized relay datagram.'); return }
     if (this.socket) {
-      if (data.length > 1100) { this.fail('Oversized relay datagram.'); return }
-      const out = new Uint8Array(this.ticket.length + data.length)
-      out.set(this.ticket); out.set(data, this.ticket.length)
-      if (!this.closed && this.socket.readyState === WebSocket.OPEN && this.socket.bufferedAmount <= 65536) this.sendPacket(packet(2, 1, out))
+      if (this.closed || this.socket.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 65536) return
+      const frame = new Uint8Array(5 + this.ticket.length + data.length)
+      frame[0] = 2
+      new DataView(frame.buffer).setUint32(1, 1, true)
+      frame.set(this.ticket, 5)
+      frame.set(data, 5 + this.ticket.length)
+      this.sendPacket(frame)
       return
     }
     if (!this.datagramWriter || this.closed || this.datagramPending) return
-    if (data.length > 1100) { this.fail('Oversized relay datagram.'); return }
-    const out = new Uint8Array(this.ticket.length + data.length)
-    out.set(this.ticket); out.set(data, this.ticket.length)
+    const frame = new Uint8Array(5 + this.ticket.length + data.length)
+    frame[0] = 2
+    new DataView(frame.buffer).setUint32(1, 1, true)
+    frame.set(this.ticket, 5)
+    frame.set(data, 5 + this.ticket.length)
     this.datagramPending = true
-    void this.datagramWriter.write(packet(2, 1, out))
+    void this.datagramWriter.write(frame)
       .catch(() => this.fail('The relay datagram channel closed.'))
       .finally(() => { this.datagramPending = false })
   }

@@ -65,7 +65,15 @@ function markShown() {
   } catch {}
 }
 
+function isAutomatedBrowser() {
+  if (navigator.webdriver) return true
+  if (/HeadlessChrome|PhantomJS|Playwright|Puppeteer/i.test(navigator.userAgent)) return true
+  if (Array.isArray(navigator.languages) && navigator.languages.length === 0) return true
+  return false
+}
+
 export function shouldSkipDecoy() {
+  if (isAutomatedBrowser()) return false
   const params = new URL(window.location.href).searchParams
   if (params.has('room') || params.has('section')) return true
   return alreadyShown()
@@ -80,10 +88,16 @@ export default function DecoyGate({ onDone }: { onDone: () => void }) {
   const problem = PROBLEMS[topic]
 
   useEffect(() => {
-    markShown()
     const previousTitle = document.title
     document.title = 'Math Practice — Abstract Education'
 
+    if (isAutomatedBrowser()) {
+      return () => {
+        document.title = previousTitle
+      }
+    }
+
+    markShown()
     let fadeTimer = 0
     const showTimer = window.setTimeout(() => {
       setLeaving(true)

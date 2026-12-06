@@ -10,31 +10,44 @@ package host
 
 static void rdCursor(unsigned char **pixels, int *width, int *height, int *x, int *y) {
 	*pixels = NULL;
-	CGEventRef event = CGEventCreate(NULL);
-	CGPoint position = CGEventGetLocation(event);
-	CFRelease(event);
-	NSCursor *cursor = [NSCursor currentSystemCursor];
-	if (cursor == nil) return;
-	NSImage *source = [cursor image];
-	NSPoint hotspot = [cursor hotSpot];
-	NSRect rect = NSMakeRect(0, 0, source.size.width, source.size.height);
-	CGImageRef image = [source CGImageForProposedRect:&rect context:nil hints:nil];
-	if (image == NULL) return;
-	size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-	unsigned char *data = calloc(w * h, 4);
-	if (data == NULL) return;
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef context = CGBitmapContextCreate(data, w, h, 8, w * 4, space, kCGImageAlphaPremultipliedLast);
-	if (context != NULL) {
-		CGContextDrawImage(context, CGRectMake(0, 0, w, h), image);
-		*pixels = data;
-		*width = (int)w;
-		*height = (int)h;
-		*x = (int)position.x - (int)hotspot.x;
-		*y = (int)position.y - ((int)h - (int)hotspot.y);
-	} else free(data);
-	CGContextRelease(context);
-	CGColorSpaceRelease(space);
+	@autoreleasepool {
+		CGEventRef event = CGEventCreate(NULL);
+		if (event == NULL) return;
+		CGPoint position = CGEventGetLocation(event);
+		CFRelease(event);
+		NSCursor *cursor = [NSCursor currentSystemCursor];
+		if (cursor == nil) return;
+		NSImage *source = [cursor image];
+		if (source == nil) return;
+		NSPoint hotspot = [cursor hotSpot];
+		NSRect rect = NSMakeRect(0, 0, source.size.width, source.size.height);
+		CGImageRef image = [source CGImageForProposedRect:&rect context:nil hints:nil];
+		if (image == NULL) return;
+		size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
+		unsigned char *data = calloc(w * h, 4);
+		if (data == NULL) return;
+		static CGColorSpaceRef space = NULL;
+		static dispatch_once_t onceToken;
+		dispatch_once(&onceToken, ^{
+			space = CGColorSpaceCreateDeviceRGB();
+		});
+		if (space == NULL) {
+			free(data);
+			return;
+		}
+		CGContextRef context = CGBitmapContextCreate(data, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+		if (context != NULL) {
+			CGContextDrawImage(context, CGRectMake(0, 0, w, h), image);
+			*pixels = data;
+			*width = (int)w;
+			*height = (int)h;
+			*x = (int)position.x - (int)hotspot.x;
+			*y = (int)position.y - ((int)h - (int)hotspot.y);
+		} else {
+			free(data);
+		}
+		CGContextRelease(context);
+	}
 }
 */
 import "C"

@@ -43,3 +43,5 @@ public/network
 
 # Refract partner kit (contains secret refract-partner.env)
 refract-partner-kit-abstract/
+canvas-lms/
+profile11/

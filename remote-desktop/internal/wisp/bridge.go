@@ -4,6 +4,7 @@ package wisp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -19,13 +20,14 @@ import (
 type Description = relay.Description
 
 type bridge struct {
-	command *exec.Cmd
-	input   io.WriteCloser
-	output  io.ReadCloser
-	done    chan struct{}
-	err     error
-	once    sync.Once
-	mu      sync.Mutex
+	command  *exec.Cmd
+	input    io.WriteCloser
+	output   io.ReadCloser
+	done     chan struct{}
+	err      error
+	once     sync.Once
+	mu       sync.Mutex
+	writeBuf []byte
 }
 
 func startBridge(ctx context.Context, description Description, target int, mode string) (*bridge, error) {
@@ -71,6 +73,10 @@ func startBridge(ctx context.Context, description Description, target int, mode 
 }
 
 func (b *bridge) send(data []byte) error {
+	return b.sendPrefixed(nil, data)
+}
+
+func (b *bridge) sendPrefixed(prefix, data []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	select {
@@ -78,7 +84,30 @@ func (b *bridge) send(data []byte) error {
 		return fmt.Errorf("relay helper has stopped: %v", b.err)
 	default:
 	}
-	return relay.WritePacket(b.input, data)
+	payloadLen := len(prefix) + len(data)
+	total := 4 + payloadLen
+	if cap(b.writeBuf) < total {
+		b.writeBuf = make([]byte, total)
+	}
+	frame := b.writeBuf[:total]
+	binary.BigEndian.PutUint32(frame[:4], uint32(payloadLen))
+	offset := 4
+	if len(prefix) > 0 {
+		copy(frame[offset:], prefix)
+		offset += len(prefix)
+	}
+	copy(frame[offset:], data)
+	for len(frame) > 0 {
+		n, err := b.input.Write(frame)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		frame = frame[n:]
+	}
+	return nil
 }
 
 func (b *bridge) close() {
@@ -87,6 +116,7 @@ func (b *bridge) close() {
 
 type streamBridge interface {
 	send([]byte) error
+	sendPrefixed(prefix, data []byte) error
 	readPacket(limit uint32) ([]byte, error)
 	close()
 }
@@ -157,7 +187,7 @@ func run(ctx context.Context, description Description, frames <-chan [][]byte, d
 		default:
 		}
 	}
-	sendVideo := func(data []byte) error { return video.send(append(append([]byte(nil), ticket...), data...)) }
+	sendVideo := func(data []byte) error { return video.sendPrefixed(ticket, data) }
 	if err := input.send(ticket); err != nil {
 		return err
 	}

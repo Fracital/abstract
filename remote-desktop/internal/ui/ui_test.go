@@ -24,8 +24,8 @@ func TestPairingLinkAndClipboard(t *testing.T) {
 	if u.Query().Has("code") || strings.Contains(link, cfg.Token) {
 		t.Fatal("pairing link exposes the access code in browser history and referrers")
 	}
-	if u.Query().Has("transport") {
-		t.Fatal("direct mode pairing link opted into a relay")
+	if u.Query().Get("transport") != "direct" {
+		t.Fatalf("direct mode pairing link did not select direct transport: %s", link)
 	}
 	var copied string
 	stopped := false
