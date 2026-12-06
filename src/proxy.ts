@@ -17,7 +17,7 @@ export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOri
 export const wispUrl = () => {
   const settings = getSettings()
   if (settings.wispServer) return settings.wispServer
-  if (!settings.mullvad) return sameOrigin(wispPath)
+  if (!settings.mullvad) return DEFAULT_WISP_URL
   if (settings.mullvadLocation && settings.mullvadLocation !== 'auto') {
     return sameOrigin(mwispPath(encodeURIComponent(settings.mullvadLocation)))
   }

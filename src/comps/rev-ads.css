@@ -1,32 +1,49 @@
-/* A fixed right rail of three ad slots. Hidden where there isn't room, so it
-   never covers content or breaks small screens. */
 .rev-ads {
   position: fixed;
+  z-index: 40;
   top: 50%;
-  right: 14px;
+  right: 12px;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  z-index: 4;
-  pointer-events: none;
+  gap: 12px;
+  width: 300px;
 }
 
-.rev-ads:has(.rev-ads__slot:empty) {
-  display: none;
+.rev-ads__unit {
+  flex: none;
+  color: #a6a6aa;
+  font-size: 10px;
+  text-align: center;
 }
 
 .rev-ads__slot {
   width: 300px;
   height: 250px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  pointer-events: auto;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: 8px;
 }
 
-/* Needs ~788px of height for three 250px slots + gaps, and enough width. */
-@media (max-width: 1400px), (max-height: 840px) {
+@media (min-width: 1050px) and (min-height: 580px) {
+  .app:has(> .rev-ads) { width: calc(100% - 324px); }
+  .app .browser { right: 324px; }
+}
+
+@media (max-width: 1049px), (max-height: 579px) {
+  .app:has(> .rev-ads) { height: calc(100dvh - 280px); min-height: 0; overflow: auto; }
+  .app .browser { bottom: 280px; }
   .rev-ads {
-    display: none;
+    top: auto;
+    bottom: 0;
+    right: 0;
+    transform: none;
+    width: 100%;
+    flex-direction: row;
+    justify-content: safe center;
+    gap: 12px;
+    overflow-x: auto;
+    background: #09090a;
+    padding: 4px 12px;
   }
 }
