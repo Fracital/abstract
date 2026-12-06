@@ -56,32 +56,5 @@
 /* Rev.iq may insert a separate full-screen rewarded-video unit. */
 ins[id*="REWARD"], iframe[id*="REWARD"] { display: none !important; }
 
-/* Hide Rev.iq sticky/display overlays on popunder-only sections. */
+/* Hide Rev.iq sticky/display overlays everywhere (popunder-only site). */
 html[data-popunder-only] [data-reviq-sticky-ad] { display: none !important; }
-
-.s3-ad-dock {
-  position: fixed;
-  left: 72px;
-  right: 0;
-  bottom: 8px;
-  z-index: 5;
-  display: flex;
-  justify-content: center;
-  padding: 0 12px;
-  box-sizing: border-box;
-  pointer-events: none;
-}
-
-.s3-ad-dock[hidden] { display: none; }
-
-.s3-ad-dock .ad-banner {
-  margin: 0;
-  pointer-events: auto;
-}
-
-@media (max-width: 540px) {
-  .s3-ad-dock {
-    left: 60px;
-    padding: 0 8px;
-  }
-}

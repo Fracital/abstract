@@ -13,6 +13,9 @@ import {
 import { AdminAi } from './admin-ai'
 import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
+// Admin reuses the shared `.settings*` layout (page padding + card chrome); import
+// its stylesheet so Admin renders correctly even when Settings was never opened.
+import './settings.css'
 import './admin.css'
 
 type LoginLog = { ip: string; device: string; country: string; agent: string; at: number; count: number }

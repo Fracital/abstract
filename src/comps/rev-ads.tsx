@@ -1,14 +1,11 @@
 import { useEffect } from 'react'
 import { usePrivacyChoices } from '../privacy'
-import AdBanner from './ad-banner'
 import './rev-ads.css'
 
 const REV_SCRIPT_RE = /^(?:https?:)?\/\/js\.rev\.iq\/[a-z0-9.-]+$/i
 const ADCASH_SCRIPT_ID = 'aclib'
 const ADCASH_SCRIPT_SRC = 'https://acscdn.com/script/aclib.js'
 const ADCASH_ZONE_ID = 'o5w2dd4z75'
-
-const POPUNDER_ONLY_SECTIONS = new Set(['games', 'profile', 'ai', 'music', 'chat'])
 
 type AdWindow = Window & {
   __reviqRewardedGate?: boolean
@@ -46,15 +43,7 @@ function getRevScriptElement(): HTMLScriptElement | null {
   return document.querySelector<HTMLScriptElement>('script[src*="js.rev.iq/"]')
 }
 
-function getSlotStatus(name: string) {
-  const el = document.querySelector<HTMLElement>(`.rev-ads__slot[data-ad="${name}"]`)
-  return Object.freeze({
-    present: Boolean(el),
-    populated: Boolean(el && el.childElementCount > 0),
-  })
-}
-
-function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAds: boolean) {
+function registerAdStatus(publisherAds: boolean) {
   const getStatus = () => {
     const win = window as AdWindow
     const revScript = getRevScriptElement()
@@ -63,16 +52,10 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAd
     )
     const adcashLoaded = Boolean(document.getElementById(ADCASH_SCRIPT_ID) && win.aclib?.runAutoTag)
     return Object.freeze({
-      mode,
+      format: 'popunder+interstitial',
       publisherAds,
       revScriptLoaded,
       adcashLoaded,
-      slots: Object.freeze({
-        'left-rail-1': getSlotStatus('left-rail-1'),
-        'right-rail-1': getSlotStatus('right-rail-1'),
-        s3Dock: Boolean(document.querySelector('.s3-ad-dock')),
-        s3Banner: Boolean(document.querySelector('.s3-ad-dock .ad-banner_frame')),
-      }),
     })
   }
   Object.defineProperty(window, '__abstractAdStatus', {
@@ -83,31 +66,22 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAd
   })
 }
 
-// The provider recognizes these two existing ad units across the application.
-function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: string }) {
+// Ads are popunder + interstitial only — no on-page display/banner units anywhere.
+// Adcash AutoTag delivers the popunder/interstitial formats; rev.iq's own popunder
+// runs on main domains while its sticky/display overlays stay hidden via CSS.
+function RevAds({ hidden }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
   const s3Embed = isS3Embed()
-  const isHome = section === 'home'
-  const popunderOnly = POPUNDER_ONLY_SECTIONS.has(section)
   const hasRevConfig = !s3Embed && Boolean(getRevScriptElement() || getRevMetaSrc())
-  const mode: 's3' | 'reviq' | 'popunder' | 'off' = !publisherAds
-    ? 'off'
-    : popunderOnly
-      ? 'popunder'
-      : s3Embed
-        ? 's3'
-        : hasRevConfig
-          ? 'reviq'
-          : 'off'
 
+  // Keep rev.iq sticky/display overlays suppressed everywhere (popunder-only site).
   useEffect(() => {
-    document.documentElement.toggleAttribute('data-popunder-only', popunderOnly || isHome)
+    document.documentElement.toggleAttribute('data-popunder-only', true)
     return () => document.documentElement.removeAttribute('data-popunder-only')
-  }, [popunderOnly, isHome])
+  }, [])
 
-  // Run Adcash (anti-adblock inline aclib preferred) on main domains, S3, and popunder sections.
   useEffect(() => {
-    registerAdStatus(mode, publisherAds)
+    registerAdStatus(publisherAds)
     if (!publisherAds || hidden) return
 
     let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
@@ -136,7 +110,7 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
       startAutoTag()
     }
 
-    if (s3Embed || popunderOnly || isHome || !hasRevConfig) return
+    if (s3Embed || !hasRevConfig) return
 
     Object.assign(window, { __reviqRewardedGate: true })
     if (!getRevScriptElement()) {
@@ -152,6 +126,8 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
       }
     }
 
+    // rev.iq may inject a full-screen rewarded unit or display slots; strip them so
+    // only its popunder remains.
     const removeRewarded = () => {
       document.querySelectorAll<HTMLElement>('ins[id*="REWARD"], iframe[id*="REWARD"]').forEach((node) => node.remove())
     }
@@ -159,19 +135,9 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
     const observer = new MutationObserver(removeRewarded)
     observer.observe(document.documentElement, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [mode, publisherAds, isHome, s3Embed, popunderOnly, hidden, hasRevConfig])
+  }, [publisherAds, hidden, s3Embed, hasRevConfig])
 
-  if (mode === 'off' || mode === 'popunder') return null
-
-  // Show Adsterra banner dock on S3 embeds and main domains (except home & popunder-only sections).
-  if (mode === 's3' || (mode === 'reviq' && !isHome)) {
-    return (
-      <div className="s3-ad-dock" hidden={hidden}>
-        <AdBanner />
-      </div>
-    )
-  }
-
+  // No rendered ad surface — popunders/interstitials are script-driven only.
   return null
 }
 
