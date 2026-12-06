@@ -1,7 +1,7 @@
 .updates {
   position: fixed;
   inset: 0;
-  z-index: 220;
+  z-index: 2147483000;
   display: grid;
   place-items: center;
   padding: 20px;
