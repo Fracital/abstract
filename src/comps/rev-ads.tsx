@@ -87,6 +87,7 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAd
 function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
   const [adblockDetected, setAdblockDetected] = useState(false)
+  const [modalKey, setModalKey] = useState(0)
   const s3Embed = isS3Embed()
   const isHome = section === 'home'
   const popunderOnly = POPUNDER_ONLY_SECTIONS.has(section)
@@ -200,8 +201,39 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
     return () => observer.disconnect()
   }, [mode, publisherAds, isHome, s3Embed, popunderOnly, hidden, hasRevConfig])
 
+  // Tamper guard: if a user deletes or hides .adblock-modal via DevTools, immediately re-mount it.
+  useEffect(() => {
+    if (!adblockDetected) return
+    const check = () => {
+      const el = document.querySelector<HTMLElement>('.adblock-modal')
+      if (!el || !el.isConnected) {
+        setModalKey((k) => k + 1)
+        return
+      }
+      const style = getComputedStyle(el)
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        Number(style.opacity) < 0.9 ||
+        el.offsetWidth === 0 ||
+        el.offsetHeight === 0
+      ) {
+        el.removeAttribute('style')
+        el.hidden = false
+        setModalKey((k) => k + 1)
+      }
+    }
+    const observer = new MutationObserver(check)
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] })
+    const timer = window.setInterval(check, 500)
+    return () => {
+      observer.disconnect()
+      window.clearInterval(timer)
+    }
+  }, [adblockDetected])
+
   const adblockPopup = adblockDetected ? (
-    <div className="adblock-modal" role="dialog" aria-modal="true" aria-labelledby="adblock-title">
+    <div key={modalKey} className="adblock-modal" role="dialog" aria-modal="true" aria-labelledby="adblock-title">
       <div className="adblock-modal__card">
         <h2 id="adblock-title" className="adblock-modal__title">Ad blocker detected</h2>
         <p className="adblock-modal__text">
