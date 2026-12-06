@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { usePrivacyChoices } from '../privacy'
 import AdBanner from './ad-banner'
 import './rev-ads.css'
@@ -86,8 +86,6 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAd
 // The provider recognizes these two existing ad units across the application.
 function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
-  const [adblockDetected, setAdblockDetected] = useState(false)
-  const [modalKey, setModalKey] = useState(0)
   const s3Embed = isS3Embed()
   const isHome = section === 'home'
   const popunderOnly = POPUNDER_ONLY_SECTIONS.has(section)
@@ -101,46 +99,6 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
         : hasRevConfig
           ? 'reviq'
           : 'off'
-
-  // Detect adblocker via DOM bait + network probes; require strong signal to avoid false positives when disabled.
-  useEffect(() => {
-    if (!publisherAds) return
-    let alive = true
-    const bait = document.createElement('div')
-    bait.className = 'adsbox ad-banner pub_300x250'
-    bait.style.cssText = 'position:fixed;left:-9999px;top:0;width:300px;height:250px;pointer-events:none;opacity:0'
-    document.body.append(bait)
-    const timer = window.setTimeout(() => {
-      const style = getComputedStyle(bait)
-      const blocked =
-        !bait.isConnected ||
-        bait.offsetHeight === 0 ||
-        bait.getBoundingClientRect().height === 0 ||
-        style.display === 'none' ||
-        style.visibility === 'hidden'
-      if (alive && blocked) setAdblockDetected(true)
-      bait.remove()
-    }, 1200)
-    // Require ALL probed ad networks to fail before flagging, so a single unreachable CDN never false-positives.
-    const probeUrls = [
-      ADCASH_SCRIPT_SRC,
-      'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
-    ]
-    const revSrc = getRevMetaSrc()
-    if (revSrc) probeUrls.push(revSrc)
-    void Promise.allSettled(
-      probeUrls.map((url) => fetch(url, { mode: 'no-cors', cache: 'no-store' })),
-    ).then((results) => {
-      if (!alive) return
-      const failed = results.filter((r) => r.status === 'rejected').length
-      if (failed >= 2) setAdblockDetected(true)
-    })
-    return () => {
-      alive = false
-      window.clearTimeout(timer)
-      bait.remove()
-    }
-  }, [publisherAds])
 
   useEffect(() => {
     document.documentElement.toggleAttribute('data-popunder-only', popunderOnly || isHome)
@@ -203,66 +161,18 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
     return () => observer.disconnect()
   }, [mode, publisherAds, isHome, s3Embed, popunderOnly, hidden, hasRevConfig])
 
-  // Tamper guard: if a user deletes or hides .adblock-modal via DevTools, immediately re-mount it.
-  useEffect(() => {
-    if (!adblockDetected) return
-    const check = () => {
-      const el = document.querySelector<HTMLElement>('.adblock-modal')
-      if (!el || !el.isConnected) {
-        setModalKey((k) => k + 1)
-        return
-      }
-      const style = getComputedStyle(el)
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        Number(style.opacity) < 0.9 ||
-        el.offsetWidth === 0 ||
-        el.offsetHeight === 0
-      ) {
-        el.removeAttribute('style')
-        el.hidden = false
-        setModalKey((k) => k + 1)
-      }
-    }
-    const observer = new MutationObserver(check)
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] })
-    const timer = window.setInterval(check, 500)
-    return () => {
-      observer.disconnect()
-      window.clearInterval(timer)
-    }
-  }, [adblockDetected])
-
-  const adblockPopup = adblockDetected ? (
-    <div key={modalKey} className="adblock-modal" role="dialog" aria-modal="true" aria-labelledby="adblock-title">
-      <div className="adblock-modal__card">
-        <h2 id="adblock-title" className="adblock-modal__title">Ad blocker detected</h2>
-        <p className="adblock-modal__text">
-          Please disable your ad blocker for this site to keep Abstract free, then reload.
-        </p>
-        <button type="button" className="adblock-modal__btn" onClick={() => window.location.reload()}>
-          Reload
-        </button>
-      </div>
-    </div>
-  ) : null
-
-  if (mode === 'off' || mode === 'popunder') return adblockPopup
+  if (mode === 'off' || mode === 'popunder') return null
 
   // Show Adsterra banner dock on S3 embeds and main domains (except home & popunder-only sections).
   if (mode === 's3' || (mode === 'reviq' && !isHome)) {
     return (
-      <>
-        {adblockPopup}
-        <div className="s3-ad-dock" hidden={hidden}>
-          <AdBanner />
-        </div>
-      </>
+      <div className="s3-ad-dock" hidden={hidden}>
+        <AdBanner />
+      </div>
     )
   }
 
-  return adblockPopup
+  return null
 }
 
 export default RevAds
