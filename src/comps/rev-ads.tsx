@@ -8,9 +8,14 @@ const ADCASH_SCRIPT_ID = 'aclib'
 const ADCASH_SCRIPT_SRC = 'https://acscdn.com/script/aclib.js'
 const ADCASH_ZONE_ID = 'o5w2dd4z75'
 
+const POPUNDER_ONLY_SECTIONS = new Set(['games', 'profile', 'ai', 'music', 'chat'])
+
 type AdWindow = Window & {
   __reviqRewardedGate?: boolean
-  aclib?: { runAutoTag?: (options: { zoneId: string }) => void }
+  aclib?: {
+    runAutoTag?: (options: { zoneId: string }) => void
+    runPop?: (options: { zoneId: string }) => void
+  }
 }
 
 function isFramed(): boolean {
@@ -49,7 +54,7 @@ function getSlotStatus(name: string) {
   })
 }
 
-function registerAdStatus(mode: 's3' | 'reviq' | 'off', publisherAds: boolean) {
+function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAds: boolean) {
   const getStatus = () => {
     const win = window as AdWindow
     const revScript = getRevScriptElement()
@@ -79,17 +84,32 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'off', publisherAds: boolean) {
 }
 
 // The provider recognizes these two existing ad units across the application.
-function RevAds({ hidden }: { hidden: boolean }) {
+function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
   const s3Embed = isS3Embed()
+  const isHome = section === 'home'
+  const popunderOnly = POPUNDER_ONLY_SECTIONS.has(section)
   const hasRevConfig = !s3Embed && Boolean(getRevScriptElement() || getRevMetaSrc())
-  const mode: 's3' | 'reviq' | 'off' = !publisherAds ? 'off' : s3Embed ? 's3' : hasRevConfig ? 'reviq' : 'off'
+  const mode: 's3' | 'reviq' | 'popunder' | 'off' = !publisherAds || isHome
+    ? 'off'
+    : popunderOnly
+      ? 'popunder'
+      : s3Embed
+        ? 's3'
+        : hasRevConfig
+          ? 'reviq'
+          : 'off'
+
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-popunder-only', popunderOnly || isHome)
+    return () => document.documentElement.removeAttribute('data-popunder-only')
+  }, [popunderOnly, isHome])
 
   useEffect(() => {
     registerAdStatus(mode, publisherAds)
-    if (!publisherAds) return
+    if (!publisherAds || isHome) return
 
-    if (s3Embed) {
+    if (s3Embed || popunderOnly) {
       if (hidden) return
       let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
       const startAutoTag = () => {
@@ -141,9 +161,9 @@ function RevAds({ hidden }: { hidden: boolean }) {
     const observer = new MutationObserver(removeRewarded)
     observer.observe(document.documentElement, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [mode, publisherAds, s3Embed, hidden, hasRevConfig])
+  }, [mode, publisherAds, isHome, s3Embed, popunderOnly, hidden, hasRevConfig])
 
-  if (mode === 'off') return null
+  if (mode === 'off' || mode === 'popunder') return null
 
   if (mode === 's3') {
     return (

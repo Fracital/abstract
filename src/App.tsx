@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { chatApi } from './chat-api'
 import { usePlayer } from './music-player'
 import type { BrowserLaunch } from './comps/browser'
-import DecoyGate from './comps/decoy-gate'
+import DecoyGate, { shouldSkipDecoy } from './comps/decoy-gate'
 import Home from './comps/home'
 import Pet from './comps/pet'
 import RevAds from './comps/rev-ads'
@@ -39,7 +39,7 @@ const LAZY_SECTIONS = new Set([
   'plans',
 ])
 
-function App() {
+function AppShell() {
   const { interactiveBackground } = useSettings()
   const backgroundSrc = useBackgroundSrc()
   const backgroundRef = useRef<HTMLIFrameElement>(null)
@@ -84,6 +84,9 @@ function App() {
 
   const [canReport, setCanReport] = useState(false)
   useEffect(() => {
+    document.title = 'abstract'
+  }, [])
+  useEffect(() => {
     chatApi.me().then(({ profile }) => setCanReport(Boolean(profile))).catch(() => {})
   }, [])
   useEffect(() => {
@@ -98,7 +101,6 @@ function App() {
 
   return (
     <div className="app">
-      <DecoyGate />
       <Sidebar active={browserShown ? 'browser' : section} onSelect={openSection} />
 
       <iframe
@@ -146,11 +148,17 @@ function App() {
           <MiniPlayer onOpen={() => openSection('music')} />
         </Suspense>
       )}
-      <RevAds hidden={browserShown} />
+      <RevAds hidden={browserShown} section={section} />
       <Updates />
       {section !== 'remote' && <Pet />}
     </div>
   )
+}
+
+function App() {
+  const [ready, setReady] = useState(shouldSkipDecoy)
+  if (!ready) return <DecoyGate onDone={() => setReady(true)} />
+  return <AppShell />
 }
 
 export default App

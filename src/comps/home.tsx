@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { searchUrl } from '../proxy'
 import { useSettings } from '../settings-store'
-import AdBanner from './ad-banner'
-import { usePrivacyChoices } from '../privacy'
 import Bookmarks from './bookmarks'
 import { CloseIcon, SearchIcon } from './icons'
 import './home.css'
@@ -43,7 +41,6 @@ type HomeProps = {
 }
 
 function Home({ onOpen, onNavigate }: HomeProps) {
-  const { ads } = usePrivacyChoices()
   const { quotes, showBookmarks } = useSettings()
   const [quote, setQuote] = useState(() => Math.floor(Math.random() * QUOTES.length))
   const [fading, setFading] = useState(false)
@@ -163,7 +160,6 @@ function Home({ onOpen, onNavigate }: HomeProps) {
 
       {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
 
-      {ads && <AdBanner />}
       <footer className="home__policies">
         <a href="/terms.html">Terms of Service</a>
         <a href="/privacy.html">Privacy &amp; cookie choices</a>
