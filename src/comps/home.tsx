@@ -95,7 +95,7 @@ function Home({ onOpen, onNavigate }: HomeProps) {
           type="text"
           enterKeyHint="search"
           autoComplete="off"
-          placeholder={quotes ? QUOTES[quote] : 'search or type a url'}
+          placeholder={quotes ? QUOTES[quote] : 'Enter website address'}
           aria-label="Search"
         />
       </form>

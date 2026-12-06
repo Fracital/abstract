@@ -81,7 +81,7 @@ function Roblox() {
         {!loaded && (
           <div className={`roblox__loading ${error ? '' : 'roblox__loading--busy'}`} role={error ? 'alert' : undefined}>
             <img className="roblox__loading-logo" src="/logo.png" alt="" />
-            {error ? <span className="roblox__error">couldn't start the proxy: {error}</span> : <span>loading roblox…</span>}
+            {error ? <span className="roblox__error">couldn't start secure connection: {error}</span> : <span>loading roblox…</span>}
           </div>
         )}
       </div>

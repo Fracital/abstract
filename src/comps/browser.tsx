@@ -339,6 +339,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [engine, setEngine] = useState<ProxyEngine | null>(null)
+  const [interacted, setInteracted] = useState(() => Boolean(firstUrl))
   const [railOpen, setRailOpen] = useState(loadRail)
   const [menuOpen, setMenuOpen] = useState(false)
   const [popup, setPopup] = useState<PopupRequest | null>(null)
@@ -356,6 +357,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
   }, [tabs, activeId])
 
   useEffect(() => {
+    if (!interacted) return
     let alive = true
     startProxy().then(
       (started) => alive && setEngine(started),
@@ -364,7 +366,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
     return () => {
       alive = false
     }
-  }, [])
+  }, [interacted])
 
   const changeTab = useCallback<ChangeTab>((id, change) => {
     setTabs((current) => {
@@ -402,6 +404,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
         return
       }
       pages.current.delete(id)
+      setInteracted(true)
       changeTab(id, { url: target, title: null, favicon: null, loading: true })
       targets.current.set(id, target)
       frames.current.get(id)?.go(target)
@@ -460,7 +463,10 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
       const id = nextId.current++
       const tab = newTab(id, target)
       if (target && isInternal(target)) pages.current.set(id, { stack: [target], index: 0 })
-      else if (target) targets.current.set(id, target)
+      else if (target) {
+        targets.current.set(id, target)
+        setInteracted(true)
+      }
       tabsRef.current = [...tabsRef.current, tab]
       setTabs((current) => [...current, tab])
       if (activate) selectTab(id)
@@ -640,7 +646,13 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
   useForwardPointer(ntpBackgroundRef, interactiveBackground && visible && onNtp, backgroundSrc, true)
 
   return (
-    <div ref={rootRef} className={`browser ${railOpen ? 'browser--rail-open' : ''}`} hidden={!visible}>
+    <div
+      ref={rootRef}
+      className={`browser ${railOpen ? 'browser--rail-open' : ''}`}
+      hidden={!visible}
+      onPointerDown={() => setInteracted(true)}
+      onKeyDown={() => setInteracted(true)}
+    >
       <header className="browser__bar">
         <button
           type="button"
@@ -679,7 +691,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
             onChange={(event) => setDraft(event.target.value)}
             onFocus={(event) => event.target.select()}
             onBlur={() => setDraft(null)}
-            placeholder="Search or type a URL"
+            placeholder="Enter website address"
             aria-label="address"
             autoComplete="off"
             spellCheck={false}
@@ -763,7 +775,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
                 onClick={() => setMenuOpen(false)}
               >
                 <ExternalIcon className="browser__menu-icon" />
-                Open without the proxy
+                Open directly
               </a>
             </div>
           )}
@@ -856,9 +868,9 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
 
           {error && active.url && !internalUrl && (
             <div className="browser__error" role="alert">
-              <p>couldn't start the proxy: {error}</p>
+              <p>couldn't start secure connection: {error}</p>
               <a href={active.url} target="_blank" rel="noreferrer">
-                open {hostOf(active.url)} without it
+                open {hostOf(active.url)} directly
               </a>
             </div>
           )}

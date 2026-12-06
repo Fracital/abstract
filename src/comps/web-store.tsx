@@ -575,7 +575,7 @@ function WebStore({ extensions, url, installed, onNavigate, onOpenTab, onTitle }
     body = (
       <div className="store-empty">
         <PuzzleIcon className="store-empty__icon" />
-        <p>The web store needs the Scramjet engine. Switch the proxy engine in Settings to use it.</p>
+        <p>The web store needs the Standard engine. Switch the browser engine in Settings to use it.</p>
       </div>
     )
   } else if (error) {

@@ -17,10 +17,10 @@ import { CheckIcon, ChevronDownIcon, LinkIcon, SearchIcon } from './icons'
 import './settings.css'
 
 const CREDITS = [
-  { name: 'Scramjet', role: 'Web proxy, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop/scramjet' },
-  { name: 'Stomp', role: 'Second proxy engine (PowerMouse), by sysce', href: 'https://github.com/Fracital/powerMouse' },
-  { name: 'wisp-js', role: 'Wisp server, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop/wisp-js' },
-  { name: 'bare-mux, libcurl.js and epoxy', role: 'Proxy transports, by Mercury Workshop', href: 'https://github.com/MercuryWorkshop' },
+  { name: 'Core Engine', role: 'Advanced browser runtime', href: 'https://github.com/MercuryWorkshop/scramjet' },
+  { name: 'Messaging Engine', role: 'Alternate browser runtime', href: 'https://github.com/Fracital/powerMouse' },
+  { name: 'Relay Server', role: 'Secure connection relay', href: 'https://github.com/MercuryWorkshop/wisp-js' },
+  { name: 'Network Transports', role: 'Encrypted transport layer', href: 'https://github.com/MercuryWorkshop' },
   { name: 'React Bits', role: 'Backgrounds, by David Haz', href: 'https://reactbits.dev' },
   { name: 'three.js and OGL', role: 'WebGL behind the backgrounds', href: 'https://threejs.org' },
   { name: 'GmShelf', role: 'Game collections', href: 'https://github.com/gmshelf' },
@@ -280,7 +280,7 @@ function WispServerField({ value }: { value: string }) {
             if (event.key === 'Enter') event.currentTarget.blur()
           }}
           placeholder={DEFAULT_WISP_URL}
-          aria-label="Wisp server"
+          aria-label="Relay server"
           aria-invalid={error !== ''}
           autoComplete="off"
           spellCheck={false}
@@ -422,9 +422,9 @@ function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
               onChange={(searchEngine) => updateSettings({ searchEngine })}
             />
           </Row>
-          <Row title="Proxy" subtext="The engine that loads sites. New tabs use the one picked here.">
+          <Row title="Browser engine" subtext="The engine that loads sites. New tabs use the one picked here.">
             <Select
-              label="Proxy"
+              label="Browser engine"
               value={settings.proxy}
               options={optionsOf(PROXIES)}
               onChange={(proxy) => updateSettings({ proxy })}
@@ -432,8 +432,8 @@ function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
           </Row>
           <MullvadControls on={settings.mullvad} location={settings.mullvadLocation} />
           <Row
-            title="Wisp server"
-            subtext="Relays the proxy's traffic. Leave empty to use this site's own server."
+            title="Relay server"
+            subtext="Relays your secure connection traffic. Leave empty to use this site's own server."
           >
             <WispServerField value={settings.wispServer} />
           </Row>
@@ -443,7 +443,7 @@ function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
           <h2 className="settings__card-header">Data</h2>
           <Row
             title="Clear all data"
-            subtext="Removes your bookmarks, settings, and the cookies of sites you opened through the proxy, on this device."
+            subtext="Removes your bookmarks, settings, and the cookies of sites you opened in the browser, on this device."
           >
             <ClearDataButton />
           </Row>

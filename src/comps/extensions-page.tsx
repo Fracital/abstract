@@ -69,11 +69,11 @@ function ExtensionsPage({ onOpenInBrowser }: ExtensionsPageProps) {
 
   let content
   if (error) {
-    content = <Empty text={`Couldn't start the proxy: ${error}`} />
+    content = <Empty text={`Couldn't start secure connection: ${error}`} />
   } else if (!engine) {
     content = <Empty text="Starting the extension engine…" loading />
   } else if (!extensions) {
-    content = <Empty text="Extensions only work with the Scramjet proxy engine. Switch the engine in Settings to use them." />
+    content = <Empty text="Extensions only work with the Standard browser engine. Switch the engine in Settings to use them." />
   } else if (shown.length === 0) {
     content = <Empty text={needle ? 'No extensions match your search' : 'No extensions yet. Find some in the web store.'} />
   } else {

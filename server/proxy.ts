@@ -1,4 +1,4 @@
-import { cpSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -22,9 +22,8 @@ Object.assign(wisp.options, {
 })
 
 export function handleWispUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-  // /wisp/ is the site proxy; /fairs/ is the Refract play folder's Wisp (it
-  // tunnels to the Refract backend). Both are the same generic Wisp server.
-  if (!(request.url?.startsWith('/wisp/') || request.url?.startsWith('/fairs/'))) return false
+  // /api/ws/ is the primary relay path; keep /wisp/ and /fairs/ for compatibility.
+  if (!(request.url?.startsWith('/api/ws/') || request.url?.startsWith('/wisp/') || request.url?.startsWith('/fairs/'))) return false
   if (!wispEnabled) {
     socket.destroy()
     return true
@@ -60,21 +59,41 @@ const require = createRequire(import.meta.url)
 const epoxyPath = dirname(require.resolve('@mercuryworkshop/epoxy-transport'))
 const controllerPath = dirname(require.resolve('@mercuryworkshop/scramjet-controller'))
 
-const ASSETS = {
-  scram: scramjetPath,
-  controller: controllerPath,
-  baremux: baremuxPath,
-  libcurl: libcurlPath,
-  stomp: stompPath,
-  epoxy: epoxyPath,
+const LEGACY_ASSETS = ['scram', 'controller', 'baremux', 'libcurl', 'stomp', 'epoxy']
+
+const DIR_ASSETS: Record<string, string> = {
+  messaging: stompPath,
+  utils: baremuxPath,
+  'network/core': epoxyPath,
+  'network/http': libcurlPath,
 }
 
+const FILE_ASSETS: [string, string][] = [
+  [join(scramjetPath, 'scramjet.js'), 'core/engine.js'],
+  [join(scramjetPath, 'scramjet.wasm'), 'core/engine.wasm'],
+  [join(controllerPath, 'controller.api.js'), 'api/handler.js'],
+  [join(controllerPath, 'controller.sw.js'), 'api/worker.js'],
+  [join(controllerPath, 'controller.inject.js'), 'api/inject.js'],
+]
+
 export function copyProxyAssets(publicDir: string) {
-  for (const [name, source] of Object.entries(ASSETS)) {
-    rmSync(join(publicDir, name), { recursive: true, force: true })
-    cpSync(source, join(publicDir, name), {
+  for (const legacy of LEGACY_ASSETS) {
+    rmSync(join(publicDir, legacy), { recursive: true, force: true })
+  }
+  for (const dir of ['core', 'api', 'network']) {
+    rmSync(join(publicDir, dir), { recursive: true, force: true })
+  }
+  for (const [name, source] of Object.entries(DIR_ASSETS)) {
+    const dest = join(publicDir, name)
+    rmSync(dest, { recursive: true, force: true })
+    cpSync(source, dest, {
       recursive: true,
       filter: (file) => !/(\.map|\.d\.ts|[\\/]types|[\\/]temp-types-build)$/.test(file),
     })
+  }
+  for (const [source, target] of FILE_ASSETS) {
+    const dest = join(publicDir, target)
+    mkdirSync(dirname(dest), { recursive: true })
+    copyFileSync(source, dest)
   }
 }

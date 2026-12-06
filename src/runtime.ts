@@ -14,12 +14,6 @@ import {
 } from './proxy'
 import { createRobloxEmbed, type RobloxEmbed } from './refract/refract-roblox-embed.min.js'
 
-export const DEFAULT_EXTENSIONS = [
-  { id: 'ddkjiahejlhfcafbddmgiahcphecmpfh', name: 'uBlock Origin Lite' },
-  { id: 'jplgfhpmjnbigmhklmmbgecoobifkmpa', name: 'Proton VPN' },
-  { id: 'cbghhgpcnddeihccjmnadmkaejncjndb', name: 'Vencord Web' },
-]
-
 const PREINSTALLED_KEY = 'abstract:extensions:preinstalled'
 
 async function epoxyTransport(wisp: string) {
@@ -39,7 +33,8 @@ class PageWatch extends ManagedPlugin {
   install(frame: Frame) {
     super.install(frame)
     this.tap(frame.hooks.init.post, ({ window: page, client, isTopLevel }) => {
-      if (!isTopLevel) return
+      // Strictly scope history/navigation hooks to the proxied iframe context, never the main frame.
+      if (!isTopLevel || page === window || page === window.top) return
       const doc = page.document
       const current = () => {
         try {
@@ -124,40 +119,36 @@ function webStoreUrl(id: string) {
   return `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=${chrome}&acceptformat=crx2,crx3&x=id%3D${id}%26uc`
 }
 
-function readPreinstalled(): Record<string, string> {
+async function removePreinstalled(sapphire: Sapphire) {
+  let installed: Record<string, string>
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(PREINSTALLED_KEY) ?? '{}')
-    return saved && typeof saved === 'object' ? (saved as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
-}
+    installed = JSON.parse(localStorage.getItem(PREINSTALLED_KEY) ?? '{}')
+    if (!installed || typeof installed !== 'object' || Array.isArray(installed)) return
+  } catch { return }
 
-async function preinstall(sapphire: Sapphire, controller: Controller) {
-  const done = readPreinstalled()
-  for (const { id, name } of DEFAULT_EXTENSIONS) {
-    if (done[id] || sapphire.registry.get(id)) continue
+  for (const [storeId, extensionId] of Object.entries(installed)) {
+    if (typeof extensionId !== 'string') continue
     try {
-      const crx = await download(controller.transport, webStoreUrl(id))
-      done[id] = await sapphire.installExtension(crx, `${id}.crx`)
+      if (sapphire.registry.get(extensionId)) await sapphire.uninstallExtension(extensionId)
+      delete installed[storeId]
     } catch (error) {
-      console.error(`couldn't install ${name}`, error)
-      continue
+      console.error('Could not remove preinstalled extension', error)
     }
-    try {
-      localStorage.setItem(PREINSTALLED_KEY, JSON.stringify(done))
-    } catch {}
   }
+  try {
+    if (Object.keys(installed).length) localStorage.setItem(PREINSTALLED_KEY, JSON.stringify(installed))
+    else localStorage.removeItem(PREINSTALLED_KEY)
+  } catch {}
 }
 
-export async function startScramjetEngine(serviceworker: ServiceWorker): Promise<ProxyEngine> {
+export async function startRuntimeEngine(serviceworker: ServiceWorker): Promise<ProxyEngine> {
   const controller = new Controller({
     serviceworker,
     transport: await epoxyTransport(wispUrl()),
     config: {
-      scramjetPath: '/scram/scramjet.js',
-      wasmPath: '/scram/scramjet.wasm',
-      injectPath: '/controller/controller.inject.js',
+      scramjetPath: '/core/engine.js',
+      wasmPath: '/core/engine.wasm',
+      injectPath: '/api/inject.js',
     },
   })
   await controller.wait()
@@ -184,7 +175,7 @@ export async function startScramjetEngine(serviceworker: ServiceWorker): Promise
   }
   const sapphire = new Sapphire({ host: bindings, controller })
   await sapphire.init()
-  void preinstall(sapphire, controller)
+  await removePreinstalled(sapphire)
 
   const extensions: Extensions = {
     sapphire,
@@ -200,7 +191,7 @@ export async function startScramjetEngine(serviceworker: ServiceWorker): Promise
     fetchText: async (url) => new TextDecoder().decode(await download(controller.transport, url)),
   }
 
-  // Refract embed: its launch plugin catches roblox.com's Play inside the proxy
+  // Refract embed: its launch plugin catches roblox.com's Play inside the frame
   // and opens the Refract play folder (/blox/blox.html) for that place, signed by
   // our mint endpoint. One embed per controller; its plugin goes on roblox frames.
   let robloxEmbed: RobloxEmbed | null = null

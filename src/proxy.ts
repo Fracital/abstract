@@ -4,13 +4,11 @@ import { getSettings, onSettingsChange, SEARCH_ENGINES, type Settings } from './
 const sameOrigin = (path: string) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
 
-// The edge only lets the relay through on the keyed path /wisp/<key>/ (and
-// /mwisp/<key>/<location>/); plain /wisp/ is 403'd. The key is build-time public
-// (it ends up in every client's URL — it's the relay's only access gate).
+// Generic WebSocket relay paths (/api/ws/ and /api/stream/) with optional build-time key.
 const WISP_KEY = import.meta.env.VITE_WISP_KEY || ''
-const wispPath = WISP_KEY ? `/wisp/${WISP_KEY}/` : '/wisp/'
+const wispPath = WISP_KEY ? `/api/ws/${WISP_KEY}/` : '/api/ws/'
 const mwispPath = (location: string) =>
-  WISP_KEY ? `/mwisp/${WISP_KEY}/${location}/` : `/mwisp/${location}/`
+  WISP_KEY ? `/api/stream/${WISP_KEY}/${location}/` : `/api/stream/${location}/`
 
 export const DEFAULT_WISP_URL: string = import.meta.env.VITE_WISP_URL || sameOrigin(wispPath)
 
@@ -93,7 +91,7 @@ export function loadScript(src: string) {
 
 function requireServiceWorker() {
   if (!('serviceWorker' in navigator)) {
-    throw new Error('the proxy only runs over https (or on localhost)')
+    throw new Error('secure browsing only runs over https (or on localhost)')
   }
 }
 
@@ -127,29 +125,29 @@ async function currentServiceWorker(path: string) {
     })
   }
   const ready = await navigator.serviceWorker.ready
-  if (!ready.active) throw new Error('the proxy service worker did not start')
+  if (!ready.active) throw new Error('the browser service worker did not start')
   return ready.active
 }
 
 async function startScramjet(): Promise<ProxyEngine> {
   requireServiceWorker()
   const worker = await currentServiceWorker('/sw.js')
-  await loadScript('/scram/scramjet.js')
-  await loadScript('/controller/controller.api.js')
-  const { startScramjetEngine } = await import('./scramjet-engine')
-  return startScramjetEngine(worker)
+  await loadScript('/core/engine.js')
+  await loadScript('/api/handler.js')
+  const { startRuntimeEngine } = await import('./runtime')
+  return startRuntimeEngine(worker)
 }
 
 async function startPowerMouse(): Promise<ProxyEngine> {
   requireServiceWorker()
   const { StompController } = await import('@sysce/stomp')
-  const registration = await StompController.register('/stomp/')
+  const registration = await StompController.register('/messaging/')
 
-  const transport = (wisp: string) => ({ module: '/epoxy/index.mjs', options: [{ wisp }] })
+  const transport = (wisp: string) => ({ module: '/network/core/index.mjs', options: [{ wisp }] })
   const controller = new StompController({
     serviceworker: registration,
     transport: transport(wispUrl()),
-    directory: '/stomp/',
+    directory: '/messaging/',
     codec: 'xor',
   })
   await controller.wait()

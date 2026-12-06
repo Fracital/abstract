@@ -35,8 +35,8 @@ export const SEARCH_ENGINES = {
 }
 
 export const PROXIES = {
-  scramjet: { name: 'Scramjet' },
-  powermouse: { name: 'Stomp' },
+  scramjet: { name: 'Standard Engine' },
+  powermouse: { name: 'Compatibility Engine' },
 }
 
 export const isWispUrl = (value: string) => {

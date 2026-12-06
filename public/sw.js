@@ -1,4 +1,4 @@
-importScripts('/controller/controller.sw.js')
+importScripts('/api/worker.js')
 
 self.addEventListener('fetch', (event) => {
   if ($scramjetController.shouldRoute(event)) event.respondWith($scramjetController.route(event))

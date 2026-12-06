@@ -25,6 +25,11 @@ public/baremux
 public/libcurl
 public/stomp
 public/epoxy
+public/core
+public/api
+public/messaging
+public/utils
+public/network
 
 .vscode/*
 !.vscode/extensions.json

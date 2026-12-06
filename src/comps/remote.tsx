@@ -265,7 +265,7 @@ export default function Remote() {
             routeRef.current = 'wisp'
             hostJoined = true
             window.clearTimeout(waitingTimeout)
-            setNotice(`Using the Wisp relay on this network (${relay?.transport ?? 'WebTransport'}).`)
+            setNotice(`Using the secure relay on this network (${relay?.transport ?? 'WebTransport'}).`)
             wire(); sendControl(CTRL_QUALITY, settings.quality); sendControl(CTRL_FPS, settings.fps)
           },
           onError: fail,
@@ -274,7 +274,7 @@ export default function Remote() {
         wispRef.current = relay
         await relay.connect()
       } catch (error) {
-        fail(error instanceof Error ? error.message : 'Wisp relay could not start.')
+        fail(error instanceof Error ? error.message : 'Secure relay could not start.')
       }
     }
 
@@ -363,7 +363,7 @@ export default function Remote() {
         rttMs = relayRtt
         bps = relayBytes * 8 / Math.max(dt, 0.001)
         relayBytes = 0
-        path = `Wisp (${relay?.transport ?? 'WebTransport'})`
+        path = `Relay (${relay?.transport ?? 'WebTransport'})`
         relay?.ping()
       } else try {
         rttMs = directRtt
@@ -646,7 +646,7 @@ export default function Remote() {
                     <label>Room<input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. mydesk" autoComplete="off" autoCapitalize="none" spellCheck={false} required autoFocus /></label>
                     <label>Access code<div className="rd-code-input"><input value={code} type={showCode ? 'text' : 'password'} onChange={(e) => setCode(e.target.value)} placeholder="Code from the app" autoComplete="off" spellCheck={false} required /><button type="button" className="rd-icon" aria-label={showCode ? 'Hide access code' : 'Show access code'} onClick={() => setShowCode(!showCode)}>{showCode ? <EyeOff /> : <Eye />}</button></div></label>
                   </div>
-                  <label className="rd-row rd-row--toggle"><span id="rd-relay-label">Use Wisp relay</span><button type="button" role="switch" aria-checked={useRelay} aria-labelledby="rd-relay-label" className={`rd-toggle ${useRelay ? 'on' : ''}`} onClick={() => setUseRelay((current) => !current)}><span /></button></label>
+                  <label className="rd-row rd-row--toggle"><span id="rd-relay-label">Use secure relay</span><button type="button" role="switch" aria-checked={useRelay} aria-labelledby="rd-relay-label" className={`rd-toggle ${useRelay ? 'on' : ''}`} onClick={() => setUseRelay((current) => !current)}><span /></button></label>
                   <label>Computer name <span className="rd-optional">Optional</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="My desktop" maxLength={80} /></label>
                   <div className="rd-panel__footer"><button type="button" className="rd-ghost" onClick={() => setStep(0)}><ArrowLeft aria-hidden="true" /> Back</button><button className="rd-primary" disabled={!room.trim() || !code.trim()}>Review connection <ArrowRight aria-hidden="true" /></button></div>
                 </form>

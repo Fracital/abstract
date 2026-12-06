@@ -224,11 +224,14 @@ type RouteRequest = (
 ) => void
 
 export function handleMullvadUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
-  if (!request.url?.startsWith('/mwisp/')) return false
-  // Path is /mwisp/<location>/ or, through the keyed edge, /mwisp/<key>/<location>/.
-  // Skip a leading 64-hex key segment so the location is read from the right spot.
-  const segs = request.url.split('?')[0].split('/').filter(Boolean) // ['mwisp', key?, location?]
-  const loc = (/^[0-9a-f]{64}$/.test(segs[1] ?? '') ? segs[2] : segs[1]) ?? ''
+  const pathname = (request.url ?? '').split('?')[0]
+  let rest = ''
+  if (pathname.startsWith('/api/stream/')) rest = pathname.slice('/api/stream/'.length)
+  else if (pathname.startsWith('/mwisp/')) rest = pathname.slice('/mwisp/'.length)
+  else return false
+  // Path is /api/stream/<location>/ (or legacy /mwisp/<location>/) with an optional leading 64-hex key segment.
+  const segs = rest.split('/').filter(Boolean)
+  const loc = (/^[0-9a-f]{64}$/.test(segs[0] ?? '') ? segs[1] : segs[0]) ?? ''
   const safe = LOC_RE.test(loc) ? loc : ''
   ;(wisp.routeRequest as RouteRequest)(request, socket, head, { TCPSocket: mullvadSocketClass(safe) })
   return true

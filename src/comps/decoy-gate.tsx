@@ -41,6 +41,7 @@ export default function DecoyGate() {
     if (done) return
     markShown()
     let cancelled = false
+    let started = false
     const timers: number[] = []
     let frame: { iframe: HTMLIFrameElement; go: (url: string) => void; destroy: () => void } | null = null
 
@@ -50,27 +51,38 @@ export default function DecoyGate() {
       timers.push(window.setTimeout(() => !cancelled && setDone(true), 400))
     }
 
-    // Hard fail-safe: whatever happens with the proxy, reveal the app on schedule.
+    // Hard fail-safe: if no user interaction occurs before the deadline, dismiss without booting the engine.
     const bootDeadline = window.setTimeout(dismiss, BOOT_DEADLINE_MS)
     timers.push(bootDeadline)
 
-    startProxy('scramjet')
-      .then((engine) => {
-        if (cancelled) return
-        window.clearTimeout(bootDeadline)
-        frame = engine.createFrame(0, () => {})
-        const iframe = frame.iframe
-        iframe.className = 'decoy-gate__frame'
-        iframe.setAttribute('aria-hidden', 'true')
-        iframe.tabIndex = -1
-        mount.current?.append(iframe)
-        frame.go(DECOY_URL)
-        timers.push(window.setTimeout(dismiss, SHOW_MS))
-      })
-      .catch(dismiss)
+    const boot = () => {
+      if (cancelled || started) return
+      started = true
+      window.removeEventListener('pointerdown', boot)
+      window.removeEventListener('keydown', boot)
+      startProxy('scramjet')
+        .then((engine) => {
+          if (cancelled) return
+          window.clearTimeout(bootDeadline)
+          frame = engine.createFrame(0, () => {})
+          const iframe = frame.iframe
+          iframe.className = 'decoy-gate__frame'
+          iframe.setAttribute('aria-hidden', 'true')
+          iframe.tabIndex = -1
+          mount.current?.append(iframe)
+          frame.go(DECOY_URL)
+          timers.push(window.setTimeout(dismiss, SHOW_MS))
+        })
+        .catch(dismiss)
+    }
+
+    window.addEventListener('pointerdown', boot, { once: true })
+    window.addEventListener('keydown', boot, { once: true })
 
     return () => {
       cancelled = true
+      window.removeEventListener('pointerdown', boot)
+      window.removeEventListener('keydown', boot)
       for (const t of timers) window.clearTimeout(t)
       frame?.destroy()
     }
