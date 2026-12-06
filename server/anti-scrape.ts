@@ -187,11 +187,20 @@ export function verifyChallenge(proofHeader: string | undefined, ip: string): bo
   return true
 }
 
-export async function checkAntiScrape(request: IncomingMessage): Promise<{ blocked: boolean; reason?: string; ip: string }> {
+export async function checkAntiScrape(
+  request: IncomingMessage,
+  options: { skipIpIntel?: boolean } = {},
+): Promise<{ blocked: boolean; reason?: string; ip: string }> {
   const ip = extractClientIp(request)
   const headerError = checkBrowserHeaders(request, ip)
   if (headerError) return { blocked: true, reason: headerError, ip }
   if (isPrivateOrLocalIp(ip)) return { blocked: false, ip }
+
+  // Trusted contexts (sign-in, or AI requests from a signed-in account) skip the
+  // VPN/datacenter/proxy block so VPN users are allowed through. The browser
+  // header/bot checks above, the proof-of-work challenge, and the hCaptcha check
+  // at the call site all still apply.
+  if (options.skipIpIntel) return { blocked: false, ip }
 
   const intel = await lookupIpIntel(ip)
   if (intel.blocked) return { blocked: true, reason: intel.reason, ip }

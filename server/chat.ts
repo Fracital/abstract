@@ -2026,7 +2026,8 @@ export function createChat(
     }
 
     if (method === 'POST' && path[0] === 'register') {
-      const scrape = await checkAntiScrape(request)
+      // Allow VPN/datacenter IPs for sign-up; captcha below still applies.
+      const scrape = await checkAntiScrape(request, { skipIpIntel: true })
       if (scrape.blocked) throw new ChatError(403, scrape.reason || 'request blocked')
       if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrape.ip)) {
         throw new ChatError(403, 'browser verification required')
@@ -2063,7 +2064,8 @@ export function createChat(
     }
 
     if (method === 'POST' && path[0] === 'login') {
-      const scrape = await checkAntiScrape(request)
+      // Allow VPN/datacenter IPs for sign-in; captcha below still applies.
+      const scrape = await checkAntiScrape(request, { skipIpIntel: true })
       if (scrape.blocked) throw new ChatError(403, scrape.reason || 'request blocked')
       if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrape.ip)) {
         throw new ChatError(403, 'browser verification required')

@@ -221,13 +221,15 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     response.end(JSON.stringify(body))
   }
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
-  const scrapeCheck = await checkAntiScrape(request)
+  // Signed-in users may make AI requests from VPN/datacenter IPs; anonymous users
+  // are still VPN-blocked. Captcha, proof-of-work, and bot/header checks all remain.
+  const userId = config.getUserId?.(request) ?? null
+  const scrapeCheck = await checkAntiScrape(request, { skipIpIntel: Boolean(userId) })
   if (scrapeCheck.blocked) return send(403, { error: scrapeCheck.reason || 'request blocked' })
   if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrapeCheck.ip)) {
     return send(403, { error: 'browser verification required' })
   }
 
-  const userId = config.getUserId?.(request) ?? null
   const identity = userId ? `u:${userId}` : `ip:${scrapeCheck.ip}`
   const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
   // Rate-limit per authenticated user so School NATs don't collide; fall back to IP for anonymous users.
