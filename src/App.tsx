@@ -7,7 +7,6 @@ import Home from './comps/home'
 import Pet from './comps/pet'
 import RevAds from './comps/rev-ads'
 import Sidebar from './comps/sidebar'
-import Updates from './comps/updates'
 import { useForwardPointer } from './forward-pointer'
 import { useBackgroundSrc } from './background-src'
 import { useSettings } from './settings-store'
@@ -149,7 +148,6 @@ function AppShell() {
         </Suspense>
       )}
       <RevAds hidden={browserShown} section={section} />
-      <Updates />
       <Pet />
     </div>
   )
