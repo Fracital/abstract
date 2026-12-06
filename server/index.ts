@@ -9,6 +9,7 @@ import { BLOX_PREFIX, createBloxHandler } from './blox.ts'
 import { createChat } from './chat.ts'
 import { createMintHandler, toNodeListener } from './refract-roblox-mint.js'
 import { handleGameProxy } from './games.ts'
+import { handleLunaApi } from './luna.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
@@ -22,9 +23,10 @@ try {
 } catch {}
 
 const ai: AiConfig = {
+  apiBase: process.env.ai_base,
   apiKey: process.env.ai_key,
-  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 250_000,
-  maxOutputTokens: Number(process.env.ai_max_output_tokens) || 1024,
+  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 15_000,
+  maxOutputTokens: Number(process.env.ai_max_output_tokens) || 384,
   usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
@@ -184,6 +186,7 @@ createServer((request, response) => {
   if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
   if (pathname.startsWith('/api/gm/')) return void handleGameProxy(request, response)
+  if (pathname === '/api/luna' || pathname.startsWith('/api/luna/')) return void handleLunaApi(request, response)
   if (pathname === '/api/refract-mint') {
     if (!handleMint) {
       response.statusCode = 503

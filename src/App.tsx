@@ -19,6 +19,7 @@ const Browser = lazy(() => import('./comps/browser'))
 const Chat = lazy(() => import('./comps/chat'))
 const ExtensionsPage = lazy(() => import('./comps/extensions-page'))
 const Games = lazy(() => import('./comps/games'))
+const Luna = lazy(() => import('./comps/luna'))
 const Music = lazy(() => import('./comps/music'))
 const MiniPlayer = lazy(() => import('./comps/music').then((mod) => ({ default: mod.MiniPlayer })))
 const Plans = lazy(() => import('./comps/plans'))
@@ -30,6 +31,7 @@ const LAZY_SECTIONS = new Set([
   'settings',
   'admin',
   'games',
+  'cloud',
   'ai',
   'chat',
   'profile',
@@ -122,6 +124,7 @@ function AppShell() {
           {section === 'settings' && <Settings onOpenPlans={() => setSection('plans')} />}
           {section === 'admin' && <Admin />}
           {section === 'games' && <Games />}
+          {section === 'cloud' && <Luna />}
           {section === 'ai' && <Ai onNavigate={openBrowser} />}
           {section === 'chat' && <Chat onNavigate={openBrowser} onOpenProfile={() => setSection('profile')} />}
           {section === 'profile' && <Profile />}

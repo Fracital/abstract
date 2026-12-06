@@ -15,9 +15,11 @@ import {
   type Provider,
 } from './ai-models.ts'
 import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
+import { checkAntiScrape } from './anti-scrape.ts'
 import { mullvadFetch } from './mullvad.ts'
 
 export type AiConfig = {
+  apiBase?: string
   apiKey?: string
   userDailyTokenLimit?: number
   maxOutputTokens?: number
@@ -32,13 +34,14 @@ type Budget = { limit: number; spent: number; remaining: number; resetAt: string
 type UsageEntry = { day: string; spent: number }
 type Ledger = { users: Record<string, UsageEntry> }
 
-const DEFAULT_DAILY_LIMIT = 250_000
-const DEFAULT_MAX_OUTPUT = 1024
-const MAX_OUTPUT_CAP = 8192
-const MAX_INPUT_CHARS = 24_000
+const DEFAULT_DAILY_LIMIT = 15_000
+const DEFAULT_GLOBAL_DAILY_LIMIT = 300_000
+const DEFAULT_MAX_OUTPUT = 384
+const MAX_OUTPUT_CAP = 2048
+const MAX_INPUT_CHARS = 6_000
 const MAX_BODY_BYTES = 8_000_000
 const MAX_IMAGES = 6
-const RATE_LIMITS = { minute: { max: 15, ms: 60_000 }, day: { max: 400, ms: 86_400_000 } }
+const RATE_LIMITS = { minute: { max: 5, ms: 60_000 }, day: { max: 40, ms: 86_400_000 } }
 const hits = new Map<string, number[]>()
 const inFlight = new Map<string, number>()
 
@@ -138,6 +141,18 @@ function reserveUsage(config: AiConfig, id: string, tokens: number) {
   const budget = budgetFor(config, id)
   if (tokens > budget.remaining) return null
   const day = dayKey()
+  const globalLimit = boundedInteger(
+    Number(process.env.ai_global_daily_token_limit) || undefined,
+    DEFAULT_GLOBAL_DAILY_LIMIT,
+    5_000,
+    50_000_000,
+  )
+  const ledger = readLedger(config)
+  const globalSpent = Object.values(ledger.users).reduce(
+    (sum, entry) => (entry?.day === day && Number.isSafeInteger(entry.spent) ? sum + Math.max(0, entry.spent) : sum),
+    0,
+  )
+  if (globalSpent + tokens > globalLimit) return null
   changeUsage(config, id, day, tokens)
   return { day, tokens }
 }
@@ -213,15 +228,19 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     response.end(JSON.stringify(body))
   }
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
+  const scrapeCheck = await checkAntiScrape(request)
+  if (scrapeCheck.blocked) return send(403, { error: scrapeCheck.reason || 'request blocked' })
+
   const userId = config.getUserId?.(request) ?? null
-  const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
+  const identity = userId ? `u:${userId}` : `ip:${scrapeCheck.ip}`
   const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
-  const limited = rateLimit([clientIp(request), identity])
+  // Rate-limit per authenticated user so School NATs don't collide; fall back to IP for anonymous users.
+  const limited = rateLimit([identity])
   if (limited) {
     response.setHeader('retry-after', '60')
     return send(429, { error: limited })
   }
-  if ((inFlight.get(identity) ?? 0) >= 3) return send(429, { error: 'you already have three ai requests running' })
+  if ((inFlight.get(identity) ?? 0) >= 1) return send(429, { error: 'wait for your current ai request to finish' })
 
   if (needCaptcha) {
     const captchaToken = request.headers['x-hcaptcha-token']?.toString() ?? ''
@@ -264,27 +283,31 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     const stream = body.stream === true
     const history = messages
       .filter((message) => message.role !== 'system')
-      .slice(-20)
+      .slice(-8)
       .map((message) => ({ role: message.role, content: plainText(message.content) }))
     if (history[0]?.role === 'user') history[0] = { role: 'user', content: `${systemPrompt}\n\n${history[0].content}` }
     else history.unshift({ role: 'user', content: systemPrompt })
-    const apiKey = config.apiKey || 'tryit-'
+    const apiBase = (config.apiBase || process.env.ai_base || '').trim().replace(/\/+$/, '')
+    const apiKey = (config.apiKey || '').trim() || 'tryit-'
 
-    // Experiential Labs gateway: an OpenAI-compatible endpoint. A key with the
-    // `xpl_` prefix switches the AI path to the gateway; any other key uses the
-    // default (DeepAI) upstream below, so this is additive and reversible. The
-    // gateway's SSE/JSON shapes already match what the client expects, so we reuse
-    // the same brand-scrub, holdback, and budget accounting.
-    if (apiKey.startsWith('xpl_')) {
-      const gwModel = process.env.ai_gateway_model || 'deepseek-v4.1-flash:free'
+    // OpenAI-compatible gateway (e.g. routera.one via ai_base + ai_key, or Experiential Labs via xpl_ key).
+    if ((apiBase && apiKey !== 'tryit-') || apiKey.startsWith('xpl_')) {
+      const endpoint = apiBase
+        ? (apiBase.endsWith('/chat/completions') ? apiBase : `${apiBase}/chat/completions`)
+        : 'https://api.experientiallabs.ai/v1/chat/completions'
+      const gwModel = process.env.ai_gateway_model || (apiBase ? 'openai/gpt-6-luna' : 'deepseek-v4.1-flash:free')
       type GwChunk = { choices?: Array<{ delta?: { content?: unknown }; message?: { content?: unknown } }> }
       let upstream: Response
       try {
-        upstream = await fetch('https://api.experientiallabs.ai/v1/chat/completions', {
+        upstream = await fetch(endpoint, {
           method: 'POST',
           headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-          // Minimal body (model + messages + stream) only: extra sampling params make some gateway models 502.
-          body: JSON.stringify({ model: gwModel, messages: history, stream }),
+          body: JSON.stringify({
+            model: gwModel,
+            messages: history,
+            stream,
+            ...(apiBase ? { max_tokens: outputLimit(config) } : {}),
+          }),
           signal: upstreamAbort.signal,
         })
       } catch {

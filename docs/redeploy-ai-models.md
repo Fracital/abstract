@@ -227,11 +227,12 @@ ssh abstract 'cp /opt/abstract/.env.local.bak-XXXX /opt/abstract/.env.local && s
 
 ---
 
-## 8. Discord deploy announcements (required after every redeploy)
+## 8. Discord deploy announcements (ask before pinging)
 
-After **every** production redeploy (frontend `dist/` or `server/*.ts`), post a short summary of the changes to the Discord updates webhook configured in local `.env.local` under `webhook=`:
+After a production redeploy (frontend `dist/` or `server/*.ts`), **always ask the user first** whether they want to post an announcement and ping the Discord role before sending to the webhook configured in local `.env.local` under `webhook=`:
 
-- **Ping role:** `<@&1552313034960011264>` (include `"allowed_mentions": { "roles": ["1552313034960011264"] }`).
+- **Ask first:** Never auto-ping the role on a redeploy without user confirmation.
+- **Ping role (when approved):** `<@&1552313034960011264>` (include `"allowed_mentions": { "roles": ["1552313034960011264"] }`).
 - **Formatting rule:** Do **not** include double dashes (`--`) anywhere in the announcement text.
 - **Secret hygiene:** Always read `webhook=` from `.env.local` at runtime; never print or hardcode the webhook URL.
 
