@@ -269,6 +269,106 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
     if (history[0]?.role === 'user') history[0] = { role: 'user', content: `${systemPrompt}\n\n${history[0].content}` }
     else history.unshift({ role: 'user', content: systemPrompt })
     const apiKey = config.apiKey || 'tryit-'
+
+    // Experiential Labs gateway: an OpenAI-compatible endpoint. A key with the
+    // `xpl_` prefix switches the AI path to the gateway; any other key uses the
+    // default (DeepAI) upstream below, so this is additive and reversible. The
+    // gateway's SSE/JSON shapes already match what the client expects, so we reuse
+    // the same brand-scrub, holdback, and budget accounting.
+    if (apiKey.startsWith('xpl_')) {
+      const gwModel = process.env.ai_gateway_model || 'deepseek-v4.1-flash:free'
+      type GwChunk = { choices?: Array<{ delta?: { content?: unknown }; message?: { content?: unknown } }> }
+      let upstream: Response
+      try {
+        upstream = await fetch('https://api.experientiallabs.ai/v1/chat/completions', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          // Minimal body (model + messages + stream) only: extra sampling params make some gateway models 502.
+          body: JSON.stringify({ model: gwModel, messages: history, stream }),
+          signal: upstreamAbort.signal,
+        })
+      } catch {
+        if (upstreamAbort.signal.aborted) {
+          if (reservation) actualTokens = reservation.tokens
+          return
+        }
+        return send(502, { error: 'AI service is unavailable. Try again later.' })
+      }
+      if (!upstream.ok || !upstream.body) {
+        await upstream.text().catch(() => {})
+        return send(502, { error: 'AI service is unavailable. Try again later.' })
+      }
+      response.setHeader('x-ai-model', gwModel)
+      const gwDecoder = new TextDecoder()
+      async function* gatewayText(): AsyncGenerator<string> {
+        if (!stream) {
+          const json = (await upstream.json().catch(() => null)) as GwChunk | null
+          const content = json?.choices?.[0]?.message?.content
+          if (typeof content === 'string') yield content
+          return
+        }
+        let buffer = ''
+        const iterator = upstream.body![Symbol.asyncIterator]() as AsyncIterator<Uint8Array>
+        for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+          buffer += gwDecoder.decode(next.value, { stream: true })
+          let nl: number
+          while ((nl = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, nl).trim()
+            buffer = buffer.slice(nl + 1)
+            if (!line.startsWith('data:')) continue
+            const data = line.slice(5).trim()
+            if (data === '[DONE]') return
+            try {
+              const piece = (JSON.parse(data) as GwChunk).choices?.[0]?.delta?.content
+              if (typeof piece === 'string' && piece) yield piece
+            } catch {}
+          }
+        }
+      }
+
+      let output = ''
+      if (stream) {
+        response.statusCode = 200
+        response.setHeader('content-type', 'text/event-stream; charset=utf-8')
+        response.setHeader('cache-control', 'no-cache')
+        response.setHeader('x-accel-buffering', 'no')
+        response.flushHeaders()
+        let emittedLen = 0
+        const emit = (final: boolean) => {
+          const scrubbed = scrubBrand(output)
+          const upto = final ? scrubbed.length : Math.max(0, scrubbed.length - BRAND_HOLDBACK)
+          if (upto <= emittedLen) return
+          const piece = scrubbed.slice(emittedLen, upto)
+          emittedLen = upto
+          if (piece) response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`)
+        }
+        try {
+          for await (const text of gatewayText()) {
+            output += text
+            emit(false)
+          }
+        } catch {
+          if (upstreamAbort.signal.aborted) {
+            if (reservation) actualTokens = reservation.tokens
+            return
+          }
+        }
+        emit(true)
+        response.write('data: [DONE]\n\n')
+        response.end()
+        actualTokens = Math.ceil((totalChars + output.length) / 3)
+        return
+      }
+      for await (const text of gatewayText()) output += text
+      const clean = scrubBrand(output)
+      actualTokens = Math.ceil((totalChars + clean.length) / 3)
+      return send(200, {
+        model: gwModel,
+        choices: [{ message: { role: 'assistant', content: clean }, finish_reason: 'stop' }],
+        usage: { total_tokens: actualTokens },
+      })
+    }
+
     const ask = (model: string) =>
       mullvadFetch(CHAT_ENDPOINT, {
         method: 'POST',

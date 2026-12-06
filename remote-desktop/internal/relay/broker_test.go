@@ -105,6 +105,11 @@ func TestBrokerPairsIsolatedSessionsAndRevokesTickets(t *testing.T) {
 		}
 	}
 	expectPacket(t, host.tcp, event)
+	pong := []byte{6, 1, 1, 0, 0, 0, 2, 0, 0, 0}
+	WritePacket(host.tcp, pong)
+	expectPacket(t, viewer.tcp, pong)
+	WritePacket(viewer.tcp, []byte{4, 1, 0, 0, 0, 1})
+	expectPacket(t, host.tcp, []byte{4, 1, 0, 0, 0, 1})
 	otherHost.tcp.SetReadDeadline(time.Now().Add(30 * time.Millisecond))
 	if _, err := ReadPacket(otherHost.tcp, MaxInput); err == nil {
 		t.Fatal("input leaked to another room")

@@ -18,8 +18,8 @@ browser viewer  ──WebRTC (DTLS, P2P)──►  native host (capture + inject
 
 | Folder | What it is |
 |---|---|
-| `macos-server/`   | Host for macOS — ScreenCapture + CGEvent input. Verified build. |
-| `windows-server/` | Host for Windows — GDI capture + SendInput. Pure-Go, cross-compiles. |
+| `macos-server/`   | Host for macOS — ScreenCapture + CGEvent input. |
+| `windows-server/` | Host for Windows — GDI capture + SendInput and the shared Abstract pairing window. |
 | `linux-server/`   | Host for Linux — X11 capture + `/dev/uinput` input. |
 | `internal/host/`  | Shared core: WebRTC, capture loop, framing, input dispatch. |
 | `signaling/`      | The one piece on your site — pairs host↔viewer by room + token. |
@@ -56,7 +56,8 @@ its top-right HUD.
   interval`), not a measurement of glass-to-glass latency. It omits actual
   capture/encode time, display presentation, and asymmetric network delay.
 - **path** — `LAN (direct)`, `P2P (STUN)`, or `relay (TURN)`, from the selected
-  ICE candidate types, or `Wisp (WebTransport)` when explicitly selected.
+  ICE candidate types, or `Wisp (WebTransport)` / `Wisp (WebSocket)` when
+  explicitly selected.
 
 ### Lowest latency (the real win — next step)
 The MVP ships JPEG frames over a datachannel: dependency-free, works everywhere,
@@ -70,16 +71,19 @@ the pipeline is a true low-latency video path (think ~16–40ms on LAN):
 The `grabber` in `internal/host/capture.go` and the datachannel send loop are the
 only pieces that change; the signaling, input, and viewer stay as-is.
 
-### Experimental Wisp / WebTransport relay
+### Experimental Wisp relay
 
 Direct WebRTC remains the default. The opt-in Wisp v2 route carries JPEG video
-as UDP datagrams and ordered binary input over TCP. WebTransport itself requires
-reachable UDP; it cannot bypass a VPN or firewall that blocks the relay's UDP
-port. The native `rd-wisp` helper uses holyWisp 0.5.4 with a certificate pin.
+as UDP datagrams and ordered binary input over TCP. Encrypted WebSocket transport
+uses the normal TCP/443 web path; WebTransport remains available when its UDP
+port is reachable. When `RD_WISP_WS_URL` is configured, both native and browser
+clients select WebSocket rather than silently falling back to WebTransport.
+The native WebSocket client is built in; the WebTransport `rd-wisp` helper uses
+holyWisp 0.5.4 with a certificate pin.
 
 ```text
-desktop host -- native pipe helpers -- Wisp/WebTransport -- VPS pairing broker
-browser viewer ---------------------- Wisp/WebTransport -- VPS pairing broker
+desktop host -- native Wisp client -- TLS WebSocket/WebTransport -- VPS pairing broker
+browser viewer -------------------- TLS WebSocket/WebTransport -- VPS pairing broker
 ```
 
 Wisp proxies outbound sockets; it does not pair two desktop peers by itself.
@@ -100,11 +104,13 @@ Place `rd-wisp` beside the host executable or on `PATH`. Configure signaling:
 |---|---|
 | `RD_WISP_HOST`, `RD_WISP_PORT` | Reachable relay address and UDP port for the native host. |
 | `RD_WISP_URL` | Browser-reachable `https://host:port/` WebTransport URL. |
+| `RD_WISP_WS_URL` | Browser-reachable `wss://host/scoped/path` WebSocket URL; selects WebSocket when set. |
 | `RD_WISP_PASSWORD` | Dedicated Wisp password for user `rd`; keep in the service environment. |
 | `RD_WISP_DISCOVERY` | Server-side certificate metadata URL; defaults to `http://127.0.0.1:6092/webtransport.json`. |
 
 The password is supplied to paired clients at runtime, not embedded in browser
-source. Each room additionally receives independent random 32-byte host/viewer
+source. Relay descriptions are withheld until both host and viewer are present.
+Each room additionally receives independent random 32-byte host/viewer
 bearer tickets. Both peers must use the same nonempty pairing code and transport.
 Tickets are revoked when either signaling peer or authenticated input stream
 disconnects. Reconnecting creates a new pair, not reusable old tickets.
@@ -118,22 +124,31 @@ is little-endian and independent of these application records.
 
 The viewer opts in with `?transport=wisp`; the desktop app opts in with
 `-relay`. Host QR/copy links include `transport=wisp` when that flag is enabled.
-The browser connects directly to the relay's WebTransport URL and
-uses the supplied password and certificate pin. Use the in-app viewer; the
-standalone `web/index.html` remains direct-only. Pairing errors and unsupported
-WebTransport browsers are shown explicitly. Relay mode never silently falls
-back to direct WebRTC. Capture and browser decoding keep only the newest pending
+The browser connects directly to the selected relay URL and uses the supplied
+password and, for WebTransport, certificate pin. Reverse proxies must preserve
+the WebSocket URL's scoped path and support long-lived upgraded connections.
+Use the in-app viewer; the standalone `web/index.html` remains direct-only.
+Pairing errors and unsupported transports are shown explicitly. Relay mode never
+silently falls back to direct WebRTC. Capture and browser decoding keep only the newest pending
 frame; unsent ping probes are dropped rather than queued.
 
 This is **hop-by-hop encryption**, not peer-to-peer end-to-end encryption: the
 trusted VPS can inspect screen data and input. Room tickets isolate sessions but
 do not change that trust boundary. Never log the password, tickets, or access code.
 
+The viewer does not persist access codes, and QR/copy links contain only the
+room. Every new viewer must be explicitly approved in the native host window;
+capture and input remain blocked until Allow. Denial closes the connection.
+Auto-generated codes use 12 cryptographically random characters without modulo
+bias. Signaling requires codes of at least eight characters, uses constant-time
+comparison, bounds room/message sizes and counts, checks browser origins, and
+requires TLS except for loopback development.
+
 Focused regression tests:
 
 ```sh
-go test -race ./internal/relay ./internal/wisp ./internal/host ./signaling
-node --test web/wisp.test.mjs
+go test -race ./internal/relay ./internal/wisp ./internal/host ./internal/ui ./signaling
+node --experimental-strip-types --test web/wisp.test.mjs
 ```
 
 `TestRunNativeWebTransport` additionally accepts `RD_WISP_TEST_HELPER`,
@@ -154,15 +169,13 @@ injects OS input. The associated signaling/Wisp services must use the same test
 configuration above. Check the displayed image, FPS, and RTT before clicking the
 canvas and pressing/releasing A.
 
-Local native-to-native and real browser-to-native tests pass, including JPEG
-rendering, mouse/key events, and live FPS/RTT. These use a synthetic screen and
-do not validate OS input injection or internet latency.
-
-This path has not passed an end-to-end external test. Direct probes from the
-current Mac to `172.16.5.3:8443` do not reach the VPS; its packet capture sees
-zero UDP packets. The path traverses the divide WireGuard VPN (`utun8`), while
-TCP/SSH works. UDP forwarding through that VPN/edge must be fixed before relay
-latency can be measured. This is a network blocker, not a holyWisp response.
+Local native-to-native and the deployed Mac-to-VPS WebSocket tests pass,
+including JPEG rendering, mouse/key events, stream settings, and live FPS/RTT.
+The browser fixture used the deployed staging frontend and public TLS relay;
+observed values were approximately 30 FPS and 49–96 ms browser RTT. These use a
+synthetic screen and do not validate OS desktop capture or input injection.
+Observed RTT varies with the current network route and is not a performance
+guarantee. Cloudflare Access still requires a signed-in staging browser.
 
 ### Isolated staging deployment
 
@@ -174,9 +187,11 @@ an interactive Cloudflare Access URL.
 
 The staging vhost proxies `/rd-signal` to `8779`. Include
 `deploy/rd-staging-native.conf` in the existing edge-fed and direct-origin TLS
-servers to expose
-`wss://abstracteducation.loan/rd-signal/staging` for native hosts. This is a
-separate room namespace; it does not change the existing production endpoint.
+servers to expose `wss://abstracteducation.loan/rd-signal/staging` for native
+hosts. Include `deploy/rd-staging-websocket.conf` in those TLS servers to expose
+`wss://abstracteducation.loan/rd-wisp/staging`, preserving the exact path and
+WebSocket upgrade headers. Allow only trusted site origins on holyWisp. These
+are separate staging routes; they do not change production or BYOD endpoints.
 The staging website remains behind Cloudflare Access.
 
 Release sources, native packages, protection logs, and the rollback snapshot are
@@ -192,11 +207,29 @@ at runtime):
 go build -ldflags '-s -w -X main.defaultSignalURL=wss://abstracteducation.loan/rd-signal/staging' -o rd ./macos-server
 ```
 
-For Linux use `./linux-server`. Package `rd-wisp` beside the host executable and
+For Linux use `./linux-server`; for Windows use `./windows-server`. All three
+share the Abstract-themed Lexend pairing window. Windows opens it by default;
+use `-headless` for CLI-only operation. Windows GUI builds require CGo and a
+MinGW-w64 cross-compiler when building on another OS.
+
+The staging packages are `downloads/rd-macos.dmg`, `downloads/rd-windows.zip`,
+and `downloads/rd-linux.tar.gz`. Lexend is bundled under its SIL Open Font
+License, included beside the font and in the Windows/Linux packages.
+
+Package `rd-wisp` beside the host executable and
 include holyWisp's ISC license. Both builds still default to direct WebRTC;
 `-relay` opts into Wisp and adds `transport=wisp` to the viewer link. Preserve
 old asset URLs and native downloads in a rollback backup when publishing a
 fresh protected frontend release.
+
+## Xbox viewer
+
+`xbox-viewer/` is an x64 UWP/WinUI 2 WebView2 viewer project for Windows and
+Xbox. It reuses the React viewer, restricts navigation to the staging origin,
+and supports controller-driven remote pointer/input. It cannot capture or
+inject into the retail Xbox dashboard; use a PC as the host. Build and hardware
+validation require Windows/UWP tooling and an Xbox. See its README for the
+security model, controls, build steps, and current validation limitations.
 
 ## Run
 
@@ -220,13 +253,16 @@ fresh protected frontend release.
 ### Desktop app and in-app viewer
 
 - Launch the macOS app bundle, or run `./rd -gui` on macOS/Linux, for the pairing
-  window. `-headless` keeps the command-line workflow.
+  window. `-headless` refuses to share by default. For a private, physically
+  secured host, explicitly add `-allow-unattended` to bypass the Allow/Deny prompt.
 - The resizable desktop window shows sharing status, room/code copy buttons, a
   QR code, and a copyable connection link. Closing it or choosing **Stop sharing**
-  ends the host session. QR links open `/?section=remote` with pairing details.
+  ends the host session. QR links open the Remote viewer with the room only;
+  the access code must be entered separately.
 - In the web app, open **Remote desktop**, download the host, and continue through
-  **Pair** and **Start**. Saved computers and their access codes are stored in this
-  browser only; remove them on shared devices. They do not sync between devices.
+  **Pair** and **Start**. Saved computer names and rooms are stored in this
+  browser only, never access codes. Remove saved computers on shared devices.
+  They do not sync between devices.
 - The viewer toolbar contains special keys, fullscreen and stream settings.
   Quality/FPS controls apply live; fit, cursor and the expandable metrics display
   remain local preferences. Connection failures show an explicit retry action.

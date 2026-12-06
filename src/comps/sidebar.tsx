@@ -62,6 +62,14 @@ const NAV_ITEMS: NavItem[] = [
   },
 ]
 
+// Remote Desktop is not ready for the public yet: show it only on staging and on
+// local dev, and hide it on the production domains.
+function remoteVisible() {
+  if (typeof location === 'undefined') return false
+  const host = location.hostname.toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local') || host.startsWith('staging.')
+}
+
 const order = (index: number) => ({ '--order': index }) as CSSProperties
 
 type SidebarProps = {
@@ -91,9 +99,10 @@ function Sidebar({ active, onSelect }: SidebarProps) {
     }
   }, [])
 
+  const base = remoteVisible() ? NAV_ITEMS : NAV_ITEMS.filter((item) => item.id !== 'remote')
   const items = canAdmin
-    ? [...NAV_ITEMS, { id: 'admin', label: 'Admin', icon: <AdminIcon className="nav__icon" /> }]
-    : NAV_ITEMS
+    ? [...base, { id: 'admin', label: 'Admin', icon: <AdminIcon className="nav__icon" /> }]
+    : base
 
   return (
     <aside className="nav">

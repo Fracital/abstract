@@ -5,6 +5,7 @@ import Ai from './comps/ai'
 import Admin from './comps/admin'
 import Browser, { type BrowserLaunch } from './comps/browser'
 import Chat from './comps/chat'
+import DecoyGate from './comps/decoy-gate'
 import ExtensionsPage from './comps/extensions-page'
 import Games from './comps/games'
 import Home from './comps/home'
@@ -81,6 +82,7 @@ function App() {
 
   return (
     <div className="app">
+      <DecoyGate />
       <Sidebar active={browserShown ? 'browser' : section} onSelect={openSection} />
 
       <iframe

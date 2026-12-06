@@ -85,9 +85,39 @@ func (b *bridge) close() {
 	b.once.Do(func() { b.input.Close(); _ = b.command.Process.Kill(); <-b.done; b.output.Close() })
 }
 
+type streamBridge interface {
+	send([]byte) error
+	readPacket(limit uint32) ([]byte, error)
+	close()
+}
+
+func (b *bridge) readPacket(limit uint32) ([]byte, error) {
+	return relay.ReadPacket(b.output, limit)
+}
+
+func (b *webSocketBridge) readPacket(limit uint32) ([]byte, error) {
+	return relay.ReadPacket(b.output, limit)
+}
+
+// TransportName identifies the actual relay connection for host status text.
+func TransportName(description Description) string {
+	if description.WSURL != "" {
+		return "Wisp secure WebSocket relay"
+	}
+	return "Wisp WebTransport relay"
+}
+
 // Run starts capture only after the broker confirms both authenticated peers and
 // both UDP endpoints. No desktop-side listener or local echo connection is needed.
-func Run(ctx context.Context, description Description, frames <-chan [][]byte, dropFrame func(), onInput func([]byte), onReady func()) error {
+func Run(ctx context.Context, description Description, frames <-chan [][]byte, dropFrame func(), onInput func([]byte), onReady func(), onControl ...func([]byte) []byte) error {
+	var control func([]byte) []byte
+	if len(onControl) > 0 {
+		control = onControl[0]
+	}
+	return run(ctx, description, frames, dropFrame, onInput, onReady, control)
+}
+
+func run(ctx context.Context, description Description, frames <-chan [][]byte, dropFrame func(), onInput func([]byte), onReady func(), onControl func([]byte) []byte) error {
 	ticket, err := base64.RawURLEncoding.DecodeString(description.Ticket)
 	if err != nil || len(ticket) != relay.TicketSize {
 		return fmt.Errorf("invalid relay session ticket")
@@ -97,17 +127,29 @@ func Run(ctx context.Context, description Description, frames <-chan [][]byte, d
 	}
 	bridgeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	video, err := startBridge(bridgeCtx, description, description.VideoPort, "udp")
+	var video streamBridge
+	if description.WSURL != "" {
+		video, err = startWebSocketBridge(bridgeCtx, description, description.VideoPort, "udp")
+	} else {
+		video, err = startBridge(bridgeCtx, description, description.VideoPort, "udp")
+	}
 	if err != nil {
 		return err
 	}
-	input, err := startBridge(bridgeCtx, description, description.InputPort, "tcp")
+	var input streamBridge
+	if description.WSURL != "" {
+		input, err = startWebSocketBridge(bridgeCtx, description, description.InputPort, "tcp")
+	} else {
+		input, err = startBridge(bridgeCtx, description, description.InputPort, "tcp")
+	}
 	if err != nil {
 		video.close()
 		return err
 	}
 	var wg sync.WaitGroup
 	defer func() { cancel(); video.close(); input.close(); wg.Wait() }()
+	answers := make(chan []byte, 16)
+	defer close(answers)
 	errors := make(chan error, 4)
 	report := func(err error) {
 		select {
@@ -123,7 +165,7 @@ func Run(ctx context.Context, description Description, frames <-chan [][]byte, d
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		data, err := relay.ReadPacket(input.output, relay.MaxInput)
+		data, err := input.readPacket(relay.MaxInput)
 		if err != nil {
 			report(fmt.Errorf("relay pairing: %w", err))
 			return
@@ -134,10 +176,20 @@ func Run(ctx context.Context, description Description, frames <-chan [][]byte, d
 		}
 		close(ready)
 		for {
-			data, err := relay.ReadPacket(input.output, relay.MaxInput)
+			data, err := input.readPacket(relay.MaxInput)
 			if err != nil {
 				report(fmt.Errorf("relay input: %w", err))
 				return
+			}
+			if onControl != nil {
+				if answer := onControl(data); answer != nil {
+					select {
+					case answers <- answer:
+					case <-bridgeCtx.Done():
+						return
+					}
+					continue
+				}
 			}
 			onInput(data)
 		}
@@ -145,7 +197,7 @@ func Run(ctx context.Context, description Description, frames <-chan [][]byte, d
 	go func() {
 		defer wg.Done()
 		for {
-			data, err := relay.ReadPacket(video.output, relay.MaxDatagram)
+			data, err := video.readPacket(relay.MaxDatagram)
 			if err != nil {
 				report(fmt.Errorf("relay datagrams: %w", err))
 				return
@@ -209,6 +261,10 @@ func Run(ctx context.Context, description Description, frames <-chan [][]byte, d
 	readyNotice := ready
 	for {
 		select {
+		case answer := <-answers:
+			if err := input.send(answer); err != nil {
+				return err
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-errors:

@@ -113,8 +113,11 @@ func TestBrowserWebTransport(t *testing.T) {
 	}()
 	select {
 	case <-ready:
+	case err := <-done:
+		t.Fatalf("browser fixture host stopped before pairing: %v", err)
 	case <-ctx.Done():
-		t.Fatal("browser did not pair")
+		t.Error("browser did not pair")
+		return
 	}
 	ticker := time.NewTicker(time.Second / 30)
 	defer ticker.Stop()
@@ -186,11 +189,13 @@ func TestRunNativeWebTransport(t *testing.T) {
 	if helper == "" {
 		t.Skip("set RD_WISP_TEST_HELPER, RD_WISP_TEST_PORT and RD_WISP_TEST_PIN for a local holyWisp relay")
 	}
-	dir := t.TempDir()
-	if err := os.Symlink(helper, filepath.Join(dir, "rd-wisp")); err != nil {
-		t.Fatal(err)
+	if os.Getenv("RD_WISP_TEST_SIGNAL") == "" {
+		dir := t.TempDir()
+		if err := os.Symlink(helper, filepath.Join(dir, "rd-wisp")); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	d := testDescription()
 	var viewerTicket string
 	if signalURL := os.Getenv("RD_WISP_TEST_SIGNAL"); signalURL != "" {
@@ -260,7 +265,13 @@ func TestRunNativeWebTransport(t *testing.T) {
 	ready := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, d, frames, func() {}, func(data []byte) { inputEvents <- data }, func() { close(ready) })
+		done <- Run(ctx, d, frames, func() {}, func(data []byte) { inputEvents <- data }, func() { close(ready) }, func(data []byte) []byte {
+			if len(data) == 10 && data[0] == 6 && data[1] == 0 {
+				data[1] = 1
+				return data
+			}
+			return nil
+		})
 	}()
 	defer func() {
 		cancel()
@@ -270,12 +281,31 @@ func TestRunNativeWebTransport(t *testing.T) {
 			t.Error("host did not terminate")
 		}
 	}()
-	viewerInput, err := startBridge(ctx, d, d.InputPort, "tcp")
-	if err != nil {
-		t.Fatal(err)
+	newTestStream := func(description Description, target int, mode string) streamBridge {
+		t.Helper()
+		if description.WSURL != "" {
+			stream, err := startWebSocketBridge(ctx, description, target, mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return stream
+		}
+		stream, err := startBridge(ctx, description, target, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stream
 	}
+	viewerDescription := d
+	viewerDescription.Ticket = viewerTicket
+	viewerInput := newTestStream(viewerDescription, d.InputPort, "tcp")
 	defer viewerInput.close()
-	viewerVideo, err := startBridge(ctx, d, d.VideoPort, "udp")
+	var viewerVideo streamBridge
+	var err error
+	viewerVideo, err = startWebSocketBridge(ctx, viewerDescription, d.VideoPort, "udp")
+	if d.WSURL == "" {
+		viewerVideo, err = startBridge(ctx, viewerDescription, d.VideoPort, "udp")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +335,7 @@ func TestRunNativeWebTransport(t *testing.T) {
 		}
 	}()
 	defer close(registered)
-	packet, err := relay.ReadPacket(viewerInput.output, relay.MaxInput)
+	packet, err := viewerInput.readPacket(relay.MaxInput)
 	if err != nil || !bytes.Equal(packet, []byte{0}) {
 		t.Fatalf("viewer readiness: %x %v", packet, err)
 	}
@@ -332,7 +362,7 @@ func TestRunNativeWebTransport(t *testing.T) {
 	readVideo := func(want []byte) {
 		t.Helper()
 		for {
-			got, err := relay.ReadPacket(viewerVideo.output, relay.MaxDatagram)
+			got, err := viewerVideo.readPacket(relay.MaxDatagram)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -347,6 +377,17 @@ func TestRunNativeWebTransport(t *testing.T) {
 	}
 	readVideo(want)
 	ping := []byte{255, 0, 12, 34}
+	measurement := []byte{6, 0, 1, 0, 0, 0, 2, 0, 0, 0}
+	if err := viewerInput.send(measurement); err != nil {
+		t.Fatal(err)
+	}
+	pong, err := viewerInput.readPacket(relay.MaxInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pong) != len(measurement) || pong[1] != 1 || !bytes.Equal(pong[2:], measurement[2:]) {
+		t.Fatalf("host RTT echo changed the nonce: %x", pong)
+	}
 	start := time.Now()
 	if err := viewerVideo.send(append(append([]byte(nil), ticket...), ping...)); err != nil {
 		t.Fatal(err)

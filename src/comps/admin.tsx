@@ -62,6 +62,9 @@ const ADMIN_TABS: { id: 'overview' | 'messages' | 'ai' | 'updates' | AdminOpsTab
   { id: 'cloudflare', label: 'Cloudflare' },
   { id: 'spaceship', label: 'Spaceship' },
   { id: 'wisp', label: 'Wisp' },
+  { id: 'rev', label: 'Rev.iq' },
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'demo', label: 'Demo' },
   { id: 'logs', label: 'Logs' },
 ]
 

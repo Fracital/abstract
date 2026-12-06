@@ -49,6 +49,8 @@ export type SpaceshipDomain = {
   nameservers?: { hosts?: string[]; provider?: string }
 }
 
+export type RevPublisher = { host: string; tag: string; adsTxt: string; dashboard: string }
+
 export type SpaceshipRecord = {
   type: string
   name: string
@@ -74,6 +76,7 @@ const encode = (value: string) => encodeURIComponent(value)
 
 export const adminOps = {
   overview: () => call<OperationsOverview>('overview'),
+  revPublishers: () => call<{ publishers: RevPublisher[] }>('rev/publishers'),
   logs: (limit = 250) => call<{ logs: OperationsLog[] }>(`logs?limit=${limit}`),
   wisp: (enabled: boolean) => call<{ wisp: WispStatus }>('wisp', { method: 'PATCH', body: JSON.stringify({ enabled }) }),
   cloudflareZones: () => call<{ zones: CloudflareZone[] }>('cloudflare/zones'),

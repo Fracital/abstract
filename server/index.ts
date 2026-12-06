@@ -10,6 +10,8 @@ import { handleGameProxy } from './games.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
+import { PUBLISHERS } from './publishers.ts'
+import { handleTerminal } from './terminal.ts'
 import { handleWispUpgrade } from './proxy.ts'
 import { handleUpdates, handleUpdatesAdmin } from './updates.ts'
 
@@ -90,16 +92,6 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-const PUBLISHERS = new Set([
-  'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
-  'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
-  'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
-  'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org', 'honestmechanic.org',
-  'joininghandsfoundation.org', 'legacyhealthfoundation.org', 'levylovefoundation.com', 'livehealthfoundation.org',
-  'magicbridgecommunity.org', 'mailfriends.org', 'mathewteachesalgebra.site', 'oneinsurancesolutions.org',
-  'suki-is.best',
-])
-
 function hostOf(request: IncomingMessage) {
   const raw = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '')
   return raw.split(',')[0].split(':')[0].trim().toLowerCase().replace(/^www\./, '')
@@ -136,6 +128,12 @@ createServer((request, response) => {
   if (pathname === '/api/admin/updates') return void handleAdminUpdates(request, response)
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)
   if (pathname === '/api/ai/models') return void handleAiModels(request, response, ai)
+  if (pathname.startsWith('/api/admin/ops/terminal')) {
+    return void handleTerminal(request, response, {
+      isOwner: (incoming) => handleChat.isOwner(incoming),
+      userId: (incoming) => handleChat.getUserId(incoming),
+    })
+  }
   if (pathname === '/api/admin/ops' || pathname.startsWith('/api/admin/ops/')) return void handleOps(request, response)
   if (pathname === '/api/admin/ai' || pathname.startsWith('/api/admin/ai/')) return void handleAdminAi(request, response)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)

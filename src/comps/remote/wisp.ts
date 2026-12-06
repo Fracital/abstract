@@ -1,5 +1,6 @@
 export type WispDescription = {
   url: string
+  wsUrl?: string
   hashes: { algorithm: 'sha-256'; value: string }[]
   password: string
   ticket: string
@@ -32,6 +33,7 @@ const extension = (id: number, data: Uint8Array = new Uint8Array()) => {
 
 export class RemoteWisp {
   private wt?: WebTransport
+  private socket?: WebSocket
   private writer?: WritableStreamDefaultWriter<Uint8Array>
   private datagramWriter?: WritableStreamDefaultWriter<Uint8Array>
   private closed = false
@@ -40,6 +42,7 @@ export class RemoteWisp {
   private ready = false
   private opened = false
   private datagramPending = false
+  transport = 'WebTransport'
   private ticket = new Uint8Array()
   private inputBuffer = new Uint8Array()
   private inputWindow = 0
@@ -49,6 +52,9 @@ export class RemoteWisp {
   private timeout?: ReturnType<typeof setTimeout>
   private description: WispDescription
   private callbacks: Callbacks
+  private pingSequence = 0
+  private pings = new Map<number, { started: number; timeout: ReturnType<typeof setTimeout> }>()
+  onRoundTrip: ((milliseconds: number) => void) | undefined
 
   constructor(description: WispDescription, callbacks: Callbacks) {
     this.description = description
@@ -56,6 +62,10 @@ export class RemoteWisp {
   }
 
   async connect() {
+    if (this.description.wsUrl) {
+      await this.connectWebSocket(this.description.wsUrl)
+      return
+    }
     this.ticket = Uint8Array.from(atob(this.description.ticket.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
     if (this.ticket.length !== 32 || !this.description.hashes?.length) throw new Error('Relay credentials are incomplete.')
     for (const port of [this.description.videoPort, this.description.inputPort]) {
@@ -85,7 +95,44 @@ export class RemoteWisp {
     }
   }
 
+  private async connectWebSocket(url: string) {
+    const address = new URL(url)
+    if (address.protocol !== 'wss:' || address.username || address.password || address.search || address.hash) {
+      throw new Error('The relay requires an encrypted WebSocket URL.')
+    }
+    this.ticket = Uint8Array.from(atob(this.description.ticket.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+    if (this.ticket.length !== 32) throw new Error('Relay credentials are incomplete.')
+    for (const port of [this.description.videoPort, this.description.inputPort]) {
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid relay destination port.')
+    }
+    const socket = new WebSocket(address.href, ['wisp-v2'])
+    socket.binaryType = 'arraybuffer'
+    this.socket = socket
+    this.transport = 'WebSocket'
+    this.timeout = setTimeout(() => this.fail('Relay pairing timed out. Start the desktop app with -relay.'), 15000)
+    socket.onerror = () => this.fail('The encrypted relay connection failed.')
+    socket.onclose = () => this.fail('The relay connection closed.')
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (socket.readyState === WebSocket.OPEN) { resolve(); return }
+        socket.addEventListener('open', () => resolve(), { once: true })
+        socket.addEventListener('error', () => reject(new Error('The encrypted relay connection failed.')), { once: true })
+      })
+      if (this.closed) return
+      socket.onmessage = (event) => {
+        if (!(event.data instanceof ArrayBuffer)) { this.fail('Invalid relay message.'); return }
+        try { this.receive(new Uint8Array(event.data)) } catch (error) { this.fail(error instanceof Error ? error.message : 'Relay read failed.') }
+      }
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : 'Relay connection failed.')
+    }
+  }
+
   private sendPacket(data: Uint8Array) {
+    if (this.socket) {
+      if (this.socket.readyState === WebSocket.OPEN && !this.closed) this.socket.send(data as Uint8Array<ArrayBuffer>)
+      return
+    }
     if (!this.writer || this.closed) return
     const frame = new Uint8Array(data.length + 4)
     new DataView(frame.buffer).setUint32(0, data.length, true)
@@ -123,7 +170,11 @@ export class RemoteWisp {
     }
     if (!passwordRequired) throw new Error('The relay did not require authentication.')
     const password = new TextEncoder().encode(this.description.password)
-    const parts = [new Uint8Array([2, 0]), extension(1), extension(2, new Uint8Array([2, 114, 100, ...password]))]
+    const auth = new Uint8Array(3 + password.length)
+    auth[0] = 2
+    auth.set([114, 100], 1)
+    auth.set(password, 3)
+    const parts = [new Uint8Array([2, 1]), extension(1), extension(2, auth)]
     const data = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
     let offset = 0
     for (const part of parts) { data.set(part, offset); offset += part.length }
@@ -164,6 +215,14 @@ export class RemoteWisp {
         this.ready = true
         clearTimeout(this.timeout)
         this.callbacks.onOpen()
+      } else if (data.length === 10 && data[0] === 6 && data[1] === 1) {
+        const sequence = new DataView(data.buffer, data.byteOffset + 2, 4).getUint32(0)
+        const pending = this.pings.get(sequence)
+        if (pending) {
+          this.pings.delete(sequence)
+          clearTimeout(pending.timeout)
+          this.onRoundTrip?.(performance.now() - pending.started)
+        }
       } else this.callbacks.onInput(data)
     }
   }
@@ -226,6 +285,13 @@ export class RemoteWisp {
   // The viewer sends registration and ping/control datagrams, not JPEG frames.
   // At most one write is pending; congested UDP probes are dropped, never queued.
   sendVideo(data: Uint8Array) {
+    if (this.socket) {
+      if (data.length > 1100) { this.fail('Oversized relay datagram.'); return }
+      const out = new Uint8Array(this.ticket.length + data.length)
+      out.set(this.ticket); out.set(data, this.ticket.length)
+      if (!this.closed && this.socket.readyState === WebSocket.OPEN && this.socket.bufferedAmount <= 65536) this.sendPacket(packet(2, 1, out))
+      return
+    }
     if (!this.datagramWriter || this.closed || this.datagramPending) return
     if (data.length > 1100) { this.fail('Oversized relay datagram.'); return }
     const out = new Uint8Array(this.ticket.length + data.length)
@@ -234,6 +300,19 @@ export class RemoteWisp {
     void this.datagramWriter.write(packet(2, 1, out))
       .catch(() => this.fail('The relay datagram channel closed.'))
       .finally(() => { this.datagramPending = false })
+  }
+
+  ping() {
+    if (!this.ready || this.closed || this.pings.size >= 4) return
+    const sequence = ++this.pingSequence >>> 0
+    const data = new Uint8Array(10)
+    data[0] = 6
+    const view = new DataView(data.buffer)
+    view.setUint32(2, sequence)
+    view.setUint32(6, Math.floor(performance.now() * 1000) >>> 0)
+    const timeout = setTimeout(() => this.pings.delete(sequence), 5000)
+    this.pings.set(sequence, { started: performance.now(), timeout })
+    this.sendInput(data)
   }
 
   sendInput(data: Uint8Array) {
@@ -250,7 +329,10 @@ export class RemoteWisp {
   close() {
     this.closed = true
     clearInterval(this.registration); clearTimeout(this.timeout)
+    for (const pending of this.pings.values()) clearTimeout(pending.timeout)
+    this.pings.clear()
     this.inputs = []; this.inputBytes = 0
     this.wt?.close(); this.wt = undefined
+    if (this.socket) { this.socket.onmessage = null; this.socket.onclose = null; this.socket.onerror = null; this.socket.close(); this.socket = undefined }
   }
 }

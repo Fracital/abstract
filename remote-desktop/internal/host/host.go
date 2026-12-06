@@ -3,8 +3,10 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,15 +20,17 @@ import (
 type RelaySession = wisp.Description
 
 type Config struct {
-	SignalURL   string
-	Room        string
-	Token       string // shared secret checked by the signaling server
-	Display     int    // which monitor (0 = primary)
-	Quality     int    // JPEG quality 1..100
-	FPS         int    // frame cap; the loop also drops frames under backpressure
-	Relay       *RelaySession
-	PreferRelay bool
-	OnEvent     func(phase, detail string)
+	SignalURL       string
+	Room            string
+	Token           string // shared secret checked by the signaling server
+	Display         int    // which monitor (0 = primary)
+	Quality         int    // JPEG quality 1..100
+	FPS             int    // frame cap; the loop also drops frames under backpressure
+	Relay           *RelaySession
+	PreferRelay     bool
+	AllowUnattended bool
+	Authorize       func(context.Context) error
+	OnEvent         func(phase, detail string)
 }
 
 func (c Config) emit(phase, detail string) {
@@ -49,6 +53,9 @@ type sigMsg struct {
 
 // Run connects to the signaling server and serves one viewer at a time.
 func Run(ctx context.Context, cfg Config, inj Injector) error {
+	if cfg.Authorize == nil && !cfg.AllowUnattended {
+		return errors.New("viewer authorization is required; use the graphical app or explicitly opt into -allow-unattended")
+	}
 	if cfg.FPS <= 0 {
 		cfg.FPS = 60
 	}
@@ -69,13 +76,25 @@ func Run(ctx context.Context, cfg Config, inj Injector) error {
 }
 
 func serve(ctx context.Context, cfg Config, inj Injector) error {
+	signal, err := signalingURL(cfg.SignalURL)
+	if err != nil {
+		cfg.emit("error", err.Error())
+		return err
+	}
 	cfg.emit("connecting", cfg.SignalURL)
-	ws, _, err := websocket.DefaultDialer.DialContext(ctx, cfg.SignalURL, nil)
+	dialer := *websocket.DefaultDialer
+	dialer.HandshakeTimeout = 15 * time.Second
+	ws, _, err := dialer.DialContext(ctx, signal, nil)
 	if err != nil {
 		cfg.emit("error", err.Error())
 		return err
 	}
 	defer ws.Close()
+	ws.SetReadLimit(65536)
+	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+	keepalive := func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) }
+	ws.SetPingHandler(keepalive)
+	ws.SetPongHandler(keepalive)
 	stopOnCancel := context.AfterFunc(ctx, func() { ws.Close() })
 	defer stopOnCancel()
 
@@ -108,13 +127,39 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	if err != nil {
 		return err
 	}
+	var authorized atomic.Bool
+	var qual, fps atomic.Int32
+	var inputCount atomic.Uint64
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var previous uint64
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				count := inputCount.Load()
+				if count != previous {
+					log.Printf("input: %d packets received in the last second", count-previous)
+					previous = count
+				}
+			}
+		}
+	}()
+	acceptInput := func(data []byte) {
+		if authorized.Load() {
+			inputCount.Add(1)
+			handleInput(inj, &qual, &fps, data)
+		}
+	}
+
 	// Reliable input channel.
 	input, err := pc.CreateDataChannel("input", nil)
 	if err != nil {
 		return err
 	}
 	// Live-tunable capture params, adjustable by the viewer at runtime.
-	var qual, fps atomic.Int32
 	if cfg.Quality <= 0 || cfg.Quality > 100 {
 		cfg.Quality = 70
 	}
@@ -125,7 +170,13 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	fps.Store(int32(cfg.FPS))
 
 	input.OnMessage(func(m webrtc.DataChannelMessage) {
-		handleInput(inj, &qual, &fps, m.Data)
+		if answer := roundTripReply(m.Data); answer != nil {
+			if err := input.Send(answer); err != nil {
+				log.Printf("round-trip reply: %v", err)
+			}
+			return
+		}
+		acceptInput(m.Data)
 	})
 
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
@@ -140,8 +191,14 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	var relayWG sync.WaitGroup
 	defer func() { stopCapture(); relayWG.Wait() }()
 	relayStarted := false
+	handleControl := func(data []byte) []byte {
+		if answer := roundTripReply(data); answer != nil {
+			return answer
+		}
+		return nil
+	}
 	startRelay := func() {
-		if cfg.Relay == nil || relayStarted {
+		if !canStartRelay(cfg, relayStarted) {
 			return
 		}
 		relayStarted = true
@@ -154,15 +211,15 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			defer cancelRelay()
 			frames := newFrameAssembler()
 			var captureDone chan struct{}
-			err := wisp.Run(relayCtx, description, frames.pending, frames.drop, func(data []byte) { handleInput(inj, &qual, &fps, data) }, func() {
+			err := wisp.Run(relayCtx, description, frames.pending, frames.drop, func(data []byte) { acceptInput(data) }, func() {
 				done := make(chan struct{})
 				captureDone = done
 				go func() {
 					defer close(done)
 					captureFrames(relayCtx, relayCfg, &qual, &fps, 1000, frames.add)
 				}()
-				relayCfg.emit("connected", "Wisp WebTransport relay")
-			})
+				relayCfg.emit("connected", wisp.TransportName(description))
+			}, handleControl)
 			cancelRelay()
 			if captureDone != nil {
 				<-captureDone
@@ -176,7 +233,14 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 	}
 	video.OnOpen(func() {
 		if !cfg.PreferRelay {
-			go captureLoop(captureCtx, cfg, video, &qual, &fps)
+			go func() {
+				if !authorize(captureCtx, cfg) {
+					pc.Close()
+					return
+				}
+				authorized.Store(true)
+				captureLoop(captureCtx, cfg, video, &qual, &fps)
+			}()
 		}
 	})
 	connClosed := make(chan struct{})
@@ -194,17 +258,24 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 		}
 	})
 
-	// The host is the offerer (it owns the channels).
-	offer, err := pc.CreateOffer(nil)
-	if err != nil {
-		return err
-	}
-	if err := pc.SetLocalDescription(offer); err != nil {
-		return err
-	}
-	data, _ := json.Marshal(offer)
-	if err := send(sigMsg{Type: "offer", Data: data}); err != nil {
-		return err
+	// Wait until a viewer joins before offering; signaling discards an offer sent
+	// before the viewer exists and the server explicitly announces their arrival.
+	offerViewer := func() error {
+		if pc.SignalingState() != webrtc.SignalingStateStable {
+			return nil
+		}
+		offer, err := pc.CreateOffer(nil)
+		if err != nil {
+			return err
+		}
+		if err := pc.SetLocalDescription(offer); err != nil {
+			return err
+		}
+		data, err := json.Marshal(offer)
+		if err != nil {
+			return err
+		}
+		return send(sigMsg{Type: "offer", Data: data})
 	}
 	cfg.emit("waiting", cfg.Room)
 
@@ -222,14 +293,24 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			return err
 		}
 		switch msg.Type {
+		case "peer-joined":
+			if !cfg.PreferRelay {
+				if err := offerViewer(); err != nil {
+					return err
+				}
+			}
 		case "relay":
 			if !cfg.PreferRelay {
 				return fmt.Errorf("unexpected relay description in direct mode")
+			}
+			if !authorize(captureCtx, cfg) {
+				return fmt.Errorf("viewer denied by host; screen and input were not shared")
 			}
 			var relay RelaySession
 			if json.Unmarshal(msg.Data, &relay) == nil && relay.Host != "" && relay.Port > 0 && relay.Password != "" && relay.Ticket != "" {
 				cfg.Relay = &relay
 				if cfg.PreferRelay {
+					authorized.Store(true)
 					startRelay()
 				}
 			} else {
@@ -256,6 +337,46 @@ func serve(ctx context.Context, cfg Config, inj Injector) error {
 			return nil
 		}
 	}
+}
+
+func canStartRelay(cfg Config, alreadyStarted bool) bool {
+	return cfg.Relay != nil && !alreadyStarted && authorize(context.Background(), cfg)
+}
+
+func authorize(ctx context.Context, cfg Config) bool {
+	if cfg.Authorize == nil {
+		return cfg.AllowUnattended
+	}
+	cfg.emit("approval", "")
+	if err := cfg.Authorize(ctx); err != nil {
+		cfg.emit("denied", err.Error())
+		return false
+	}
+	return true
+}
+
+func signalingURL(raw string) (string, error) {
+	address, err := url.Parse(raw)
+	if err != nil || address.Host == "" || address.User != nil || address.RawQuery != "" || address.Fragment != "" {
+		return "", fmt.Errorf("invalid signaling URL")
+	}
+	if address.Scheme != "wss" && address.Scheme != "ws" {
+		return "", fmt.Errorf("signaling URL must use wss")
+	}
+	hostname := address.Hostname()
+	if address.Scheme == "ws" && hostname != "127.0.0.1" && hostname != "localhost" && hostname != "::1" {
+		return "", fmt.Errorf("unencrypted signaling is only allowed on loopback")
+	}
+	return address.String(), nil
+}
+
+func roundTripReply(data []byte) []byte {
+	if len(data) != 10 || data[0] != 6 || data[1] != 0 {
+		return nil
+	}
+	answer := append([]byte(nil), data...)
+	answer[1] = 1
+	return answer
 }
 
 func handleInput(inj Injector, qual, fps *atomic.Int32, data []byte) {

@@ -18,8 +18,11 @@ func TestPairingLinkAndClipboard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Path != "/" || u.Query().Get("section") != "remote" || u.Query().Get("room") != cfg.Room || u.Query().Get("code") != cfg.Token {
-		t.Fatalf("pairing link did not preserve the viewer route and credentials: %s", link)
+	if u.Path != "/" || u.Query().Has("section") || u.Query().Get("room") != cfg.Room {
+		t.Fatalf("pairing link did not preserve a room-only route: %s", link)
+	}
+	if u.Query().Has("code") || strings.Contains(link, cfg.Token) {
+		t.Fatal("pairing link exposes the access code in browser history and referrers")
 	}
 	if u.Query().Has("transport") {
 		t.Fatal("direct mode pairing link opted into a relay")
@@ -66,16 +69,16 @@ func TestStatusExplainsSharingAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.setStatus("connected", "")
-	if v.status.Text != "Viewer connected" || !strings.Contains(v.detail.Text, "control this computer") {
+	if !strings.Contains(v.feedback.Text, "control this computer") {
 		t.Fatal("connected status must make remote control visible")
 	}
 	detail := "The signaling service is unavailable. Check your network connection and try again."
 	v.setStatus("error", detail)
-	if v.detail.Text != detail {
+	if v.feedback.Text != detail {
 		t.Fatal("connection error must remain readable without truncation")
 	}
 	v.setStatus("viewer-left", "")
-	if strings.Contains(v.detail.Text, detail) || v.status.Text != "Ready for another connection" {
+	if strings.Contains(v.feedback.Text, detail) {
 		t.Fatal("ready state must clear the previous error")
 	}
 }

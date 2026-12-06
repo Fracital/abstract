@@ -6,7 +6,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: 28px;
   min-height: 100vh;
   padding: 40px 76px;
   animation: page-enter 0.32s cubic-bezier(0.32, 0.72, 0, 1);
@@ -21,18 +21,11 @@
 }
 
 .home__logo {
-  width: 96px;
-  height: 96px;
+  width: 76px;
+  height: 76px;
   image-rendering: pixelated;
   translate: -3.125% 0;
   filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.8));
-  animation: float 4s ease-in-out infinite;
-  transition: rotate 0.5s var(--spring), scale 0.5s var(--spring);
-}
-
-.home__logo:hover {
-  rotate: -10deg;
-  scale: 1.12;
 }
 
 .home__logo-button {
@@ -66,37 +59,34 @@
   width: min(var(--column-width), 100%);
   height: 52px;
   padding: 0 20px;
-  border-radius: 999px;
-  background: rgba(18, 18, 20, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  background: rgba(18, 18, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   color: #7d8287;
   animation: rise 0.6s var(--ease-out) 80ms backwards;
-  transition: border-color 0.16s ease, box-shadow 0.3s ease, scale 0.35s var(--spring);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .home__search:hover {
-  scale: 1.01;
+  border-color: rgba(182, 165, 250, 0.45);
 }
 
 .home__search:focus-within {
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05), 0 16px 40px rgba(0, 0, 0, 0.35);
-  scale: 1.02;
+  border-color: #b6a5fa;
+  box-shadow: 0 0 0 3px rgba(182, 165, 250, 0.1);
 }
 
 .home__search-icon {
   flex: none;
   width: 20px;
   height: 20px;
-  transition: color 0.2s ease, rotate 0.4s var(--spring), scale 0.4s var(--spring);
+  transition: color 0.2s ease;
 }
 
 .home__search:focus-within .home__search-icon {
   color: #f4f5f6;
-  rotate: -12deg;
-  scale: 1.15;
 }
 
 .home__search input {
@@ -134,6 +124,7 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 1rem;
-  font-size: 0.95rem;
+  font-size: 0.75rem;
+  color: #b2afbe;
 }
 .home__policies a, .auth_hint a, .chat-composer a { color: inherit; text-decoration: underline; }

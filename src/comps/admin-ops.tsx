@@ -6,13 +6,18 @@ import {
   type OperationsLog,
   type OperationsOverview,
   type RecordDraft,
+  type RevPublisher,
   type SpaceshipDomain,
   type SpaceshipRecord,
   type WispStatus,
 } from '../admin-ops-api'
 import { messageOf } from '../chat-api'
+import { AdminTerminal } from './admin-terminal'
 
-export type AdminOpsTab = 'system' | 'cloudflare' | 'spaceship' | 'wisp' | 'logs'
+export type AdminOpsTab = 'system' | 'cloudflare' | 'spaceship' | 'wisp' | 'rev' | 'terminal' | 'demo' | 'logs'
+
+const DEMO_SITE = 'https://abstracteducation.loan/'
+const DEMO_SIZES = { Desktop: 0, Tablet: 834, Phone: 390 } as const
 
 function Panel({ title, subtext, children, action }: { title: string; subtext?: string; children: ReactNode; action?: ReactNode }) {
   return (
@@ -439,10 +444,90 @@ function LogsPanel() {
   )
 }
 
+function RevIqPanel() {
+  const [publishers, setPublishers] = useState<RevPublisher[]>([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [copied, setCopied] = useState('')
+  const load = () => {
+    setLoading(true)
+    adminOps.revPublishers().then(({ publishers: value }) => { setPublishers(value); setError('') }).catch((reason) => setError(messageOf(reason))).finally(() => setLoading(false))
+  }
+  useEffect(() => load(), [])
+  const copyTag = (host: string, tag: string) => {
+    navigator.clipboard?.writeText(tag).then(() => { setCopied(host); window.setTimeout(() => setCopied(''), 1500) }, () => {})
+  }
+  return (
+    <div className="admin-ops">
+      <Panel
+        title="Rev.iq publishers"
+        subtext="Domains that serve the rev.iq ad tag. The server injects the script into HTML for these hosts and the edge maps each host's /ads.txt to rev.iq."
+        action={<button type="button" className="admin__chip" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>}
+      >
+        <StateMessage error={error} notice="" />
+        {publishers.length ? (
+          <div className="admin-ops__rev">
+            {publishers.map((p) => (
+              <div className="admin-ops__rev-row" key={p.host}>
+                <div className="admin-ops__rev-host">
+                  <strong>{p.host}</strong>
+                  <code className="admin-ops__rev-tag">{p.tag}</code>
+                </div>
+                <div className="admin__user-actions">
+                  <button type="button" className="admin__chip" onClick={() => copyTag(p.host, p.tag)}>{copied === p.host ? 'Copied' : 'Copy tag'}</button>
+                  <a className="admin__chip" href={p.adsTxt} target="_blank" rel="noreferrer">ads.txt</a>
+                  <a className="admin__chip" href={p.dashboard} target="_blank" rel="noreferrer">rev.iq</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !error && <EmptyState>Loading rev.iq publishers…</EmptyState>}
+        <p className="admin__hint">{publishers.length} enrolled {publishers.length === 1 ? 'domain' : 'domains'}. Enrolling or removing a domain is a server config change (server/publishers.ts) plus the edge ads.txt map.</p>
+      </Panel>
+    </div>
+  )
+}
+
+function DemoPanel() {
+  const [size, setSize] = useState<keyof typeof DEMO_SIZES>('Desktop')
+  const [nonce, setNonce] = useState(0)
+  const width = DEMO_SIZES[size]
+  return (
+    <div className="admin-ops">
+      <Panel
+        title="Demo site"
+        subtext="A live preview of the production site. Use the device presets to check the responsive layout."
+        action={
+          <div className="admin__user-actions">
+            {(Object.keys(DEMO_SIZES) as (keyof typeof DEMO_SIZES)[]).map((key) => (
+              <button key={key} type="button" className={`admin__chip${size === key ? ' admin__chip--active' : ''}`} onClick={() => setSize(key)}>{key}</button>
+            ))}
+            <button type="button" className="admin__chip" onClick={() => setNonce((n) => n + 1)}>Refresh</button>
+            <a className="admin__chip" href={DEMO_SITE} target="_blank" rel="noreferrer">Open</a>
+          </div>
+        }
+      >
+        <div className="admin-demo">
+          <iframe
+            key={`${size}:${nonce}`}
+            className="admin-demo__frame"
+            style={width ? { width, margin: '0 auto' } : undefined}
+            src={DEMO_SITE}
+            title="Demo site preview"
+          />
+        </div>
+      </Panel>
+    </div>
+  )
+}
+
 export function AdminOperations({ tab }: { tab: AdminOpsTab }) {
   if (tab === 'system') return <SystemPanel />
   if (tab === 'cloudflare') return <CloudflarePanel />
   if (tab === 'spaceship') return <SpaceshipPanel />
   if (tab === 'wisp') return <WispPanel />
+  if (tab === 'rev') return <RevIqPanel />
+  if (tab === 'terminal') return <AdminTerminal />
+  if (tab === 'demo') return <DemoPanel />
   return <LogsPanel />
 }

@@ -11,7 +11,8 @@ to block.
 1. The mirror URLs are XOR+base64 obfuscated in the `M` array (key `K`).
 2. On load it decodes them, then CORS-probes each mirror's root in a staggered
    race (1.2s apart, 8s timeout), keeping the first that returns HTML containing
-   `id="root"` (the Abstract app shell).
+   the app shell's root element (`id="root"`, quotes optional, since the
+   production HTML is minified to `id=root`).
 3. It iframes that mirror. The last working mirror is remembered in
    `localStorage` and tried first next time.
 4. The default keeps the SVG URL in the address bar. Cross-site cookie restrictions can affect chat in this embedded mode. `?direct` explicitly opts into top-level navigation.

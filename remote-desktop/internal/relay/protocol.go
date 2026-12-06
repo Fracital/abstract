@@ -17,6 +17,7 @@ const (
 
 type Description struct {
 	URL       string `json:"url"`
+	WSURL     string `json:"wsUrl"`
 	Host      string `json:"host"`
 	Port      int    `json:"port"`
 	Password  string `json:"password"`

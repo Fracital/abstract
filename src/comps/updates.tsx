@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import './updates.css'
 
 const STORAGE_KEY = 'abstract:updates-seen'
@@ -17,6 +18,7 @@ export default function Updates() {
   const [open, setOpen] = useState(false)
   const [version, setVersion] = useState('')
   const [items, setItems] = useState<Update[]>([])
+  const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -39,22 +41,43 @@ export default function Updates() {
     }
   }, [])
 
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_KEY, version)
     } catch {}
     setOpen(false)
-  }
+  }, [version])
+
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeRef.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        dismiss()
+      }
+      if (event.key === 'Tab') {
+        const buttons = [...document.querySelectorAll<HTMLButtonElement>('.updates button')]
+        const first = buttons[0]
+        const last = buttons.at(-1)
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); previous?.focus() }
+  }, [dismiss, open])
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div className="updates" role="dialog" aria-modal="true" aria-label="What's new">
       <div className="updates_backdrop" onClick={dismiss} />
       <div className="updates_card">
         <header className="updates_head">
           <span className="updates_badge">What's new</span>
-          <button type="button" className="updates_x" onClick={dismiss} aria-label="Close">
+          <button ref={closeRef} type="button" className="updates_x" onClick={dismiss} aria-label="Close">
             ✕
           </button>
         </header>
@@ -74,6 +97,7 @@ export default function Updates() {
           Got it
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -86,3 +86,115 @@ test('pair readiness, short UDP pings, input framing, and bounded datagram write
   assert.deepEqual(videos, [ping])
   assert.deepEqual(errors, [])
 })
+
+test('host ping reports only a measured relay round trip', async t => {
+  const original = globalThis.WebSocket
+  let socket
+  class Socket {
+    static OPEN = 1
+    readyState = 0
+    bufferedAmount = 0
+    constructor() { socket = this }
+    addEventListener(kind, fn) { this[kind] = fn }
+    send(data) {
+      const packet = new Uint8Array(data)
+      if (packet[0] === 2 && packet[1] === 2 && packet[5] === 0 && packet[9] === 6) {
+        const length = new DataView(packet.buffer, packet.byteOffset + 5).getUint32(0)
+        const pong = packet.slice(0, 9 + length)
+        pong[10] = 1
+        setImmediate(() => this.onmessage({ data: pong.buffer }))
+      }
+    }
+    close() { this.readyState = 3 }
+    emit(data) { this.onmessage({ data: data.buffer }) }
+  }
+  globalThis.WebSocket = Socket
+  t.mock.method(globalThis, 'setInterval', () => 0)
+  t.after(() => { globalThis.WebSocket = original })
+  const ticket = Buffer.alloc(32)
+  const client = new RemoteWisp({ url: 'https://localhost/', wsUrl: 'wss://localhost/rd-wisp/staging', password: 'test', ticket: ticket.toString('base64url'), videoPort: 6081, inputPort: 6082 }, {
+    onOpen() {}, onError(message) { assert.fail(message) }, onInput() {}, onVideo() {},
+  })
+  t.after(() => client.close())
+  const connecting = client.connect()
+  socket.readyState = Socket.OPEN
+  socket.open()
+  await connecting
+  socket.emit(packet(5, 0, new Uint8Array([2, 0, 2, 1, 0, 0, 0, 1])))
+  socket.emit(packet(3, 0, new Uint8Array([1, 0, 0, 0])))
+  socket.emit(packet(3, 2, new Uint8Array([1, 0, 0, 0])))
+  await tick()
+  socket.emit(packet(2, 2, new Uint8Array([0, 0, 0, 1, 0])))
+  const samples = []
+  client.onRoundTrip = value => samples.push(value)
+  await tick()
+  client.ping()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(samples.length, 1)
+  assert.ok(samples[0] >= 0 && samples[0] < 5000)
+})
+
+test('encrypted WebSocket relay preserves pairing, datagrams, and input framing', async t => {
+  const original = globalThis.WebSocket
+  let socket
+  class Socket {
+    static OPEN = 1
+    readyState = 0
+    binaryType = ''
+    bufferedAmount = 0
+    listeners = new Map()
+    writes = []
+    constructor(url, protocols) {
+      assert.equal(String(url), 'wss://localhost/rd-wisp/staging')
+      assert.deepEqual(protocols, ['wisp-v2'])
+      socket = this
+    }
+    addEventListener(kind, fn) { this.listeners.set(kind, fn) }
+    send(data) { this.writes.push(new Uint8Array(data).slice()) }
+    close() { this.readyState = 3 }
+    emit(data) { this.onmessage({ data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) }) }
+  }
+  globalThis.WebSocket = Socket
+  t.mock.method(globalThis, 'setInterval', () => 0)
+  t.after(() => { globalThis.WebSocket = original })
+  const ticket = new Uint8Array(32).fill(7)
+  const videos = []
+  let opens = 0
+  const errors = []
+  const client = new RemoteWisp({ url: 'https://localhost/', wsUrl: 'wss://localhost/rd-wisp/staging', password: 'test', ticket: Buffer.from(ticket).toString('base64url'), videoPort: 6081, inputPort: 6082 }, {
+    onOpen() { opens++ }, onError(e) { errors.push(e) }, onInput() {}, onVideo(d) { videos.push(d) },
+  })
+  t.after(() => client.close())
+  const connecting = client.connect()
+  socket.readyState = Socket.OPEN
+  socket.listeners.get('open')()
+  await connecting
+  socket.emit(packet(5, 0, new Uint8Array([2, 0, 2, 1, 0, 0, 0, 1])))
+  socket.emit(packet(3, 0, new Uint8Array([1, 0, 0, 0])))
+  socket.emit(packet(3, 1, new Uint8Array([1, 0, 0, 0])))
+  await tick()
+  await tick()
+  const auth = socket.writes.find(w => w[0] === 2 && new DataView(w.buffer, w.byteOffset, w.byteLength).getUint32(1, true) === 2)
+  assert.ok(auth)
+  assert.deepEqual(auth.subarray(9), ticket)
+  const registration = () => socket.writes.find(w => w.length === 37 && w[0] === 2 && new DataView(w.buffer, w.byteOffset, w.byteLength).getUint32(1, true) === 1)
+  for (let i = 0; i < 10 && !registration(); i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.ok(registration())
+  assert.deepEqual(registration().subarray(5), ticket)
+  socket.emit(packet(2, 2, new Uint8Array([0, 0, 0, 1, 0])))
+  assert.equal(opens, 1)
+  const ping = new Uint8Array([255, 0, 12, 34])
+  client.sendVideo(ping)
+  const udp = socket.writes.at(-1)
+  assert.deepEqual(udp.subarray(5, 37), ticket)
+  assert.deepEqual(udp.subarray(37), ping)
+  socket.emit(packet(2, 1, ping))
+  const event = new Uint8Array([1, 0, 42, 0, 0])
+  client.sendInput(event)
+  socket.emit(packet(3, 2, new Uint8Array([1, 0, 0, 0])))
+  const input = socket.writes.at(-1)
+  assert.equal(new DataView(input.buffer).getUint32(5), event.length)
+  assert.deepEqual(input.subarray(9), event)
+  assert.deepEqual(videos, [ping])
+  assert.deepEqual(errors, [])
+})

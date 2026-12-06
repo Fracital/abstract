@@ -205,10 +205,18 @@ func (b *Broker) serve(conn net.Conn) error {
 		b.mu.Lock()
 		paired := e.session.ready && !e.session.closed
 		b.mu.Unlock()
-		if !paired || !e.viewer {
-			return fmt.Errorf("input before pairing or from the host")
+		if !paired {
+			return fmt.Errorf("input before pairing")
 		}
-		if err := e.session.host.send(data); err != nil {
+		destination := e.session.host
+		if !e.viewer {
+			// Host replies are control records only, never desktop input injection.
+			if len(data) != 10 || data[0] != 6 || data[1] != 1 {
+				return fmt.Errorf("invalid host control reply")
+			}
+			destination = e.session.viewer
+		}
+		if err := destination.send(data); err != nil {
 			return err
 		}
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"sync"
 	"unsafe"
 
 	"github.com/kbinani/screenshot"
@@ -75,15 +77,22 @@ type uinputUserDev struct {
 
 type injector struct {
 	fd      int
-	display int
+	width   int
+	height  int
+	errOnce sync.Once
 }
 
 func newInjector(display int) *injector {
+	bounds := screenshot.GetDisplayBounds(display)
 	fd, err := unix.Open("/dev/uinput", unix.O_WRONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		panic("open /dev/uinput (need root or input group): " + err.Error())
 	}
-	set := func(req uintptr, bit int) { unix.IoctlSetInt(fd, uint(req), bit) }
+	set := func(req uintptr, bit int) {
+		if err := unix.IoctlSetInt(fd, uint(req), bit); err != nil {
+			panic("configure uinput: " + err.Error())
+		}
+	}
 	set(uiSetEvBit, evKey)
 	set(uiSetEvBit, evRel)
 	set(uiSetEvBit, evAbs)
@@ -104,27 +113,31 @@ func newInjector(display int) *injector {
 	var dev uinputUserDev
 	copy(dev.name[:], "abstract-remote-desktop")
 	dev.id = inputID{bustype: 0x03, vendor: 0x1234, product: 0x5678, version: 1}
-	dev.absmax[absX] = absRange
-	dev.absmax[absY] = absRange
-	unix.Write(fd, (*[unsafe.Sizeof(dev)]byte)(unsafe.Pointer(&dev))[:])
-	unix.IoctlSetInt(fd, uiDevCreate, 0)
-	return &injector{fd: fd, display: display}
+	dev.absmax[absX] = int32(maxi(bounds.Dx()-1, 1))
+	dev.absmax[absY] = int32(maxi(bounds.Dy()-1, 1))
+	if _, err := unix.Write(fd, (*[unsafe.Sizeof(dev)]byte)(unsafe.Pointer(&dev))[:]); err != nil {
+		panic("write uinput device: " + err.Error())
+	}
+	if err := unix.IoctlSetInt(fd, uiDevCreate, 0); err != nil {
+		panic("create uinput device: " + err.Error())
+	}
+	return &injector{fd: fd, width: bounds.Dx(), height: bounds.Dy()}
 }
 
 func (i *injector) emit(typ, code uint16, value int32) {
 	e := inputEventL{typ: typ, code: code, value: value}
-	unix.Write(i.fd, (*[unsafe.Sizeof(e)]byte)(unsafe.Pointer(&e))[:])
+	if _, err := unix.Write(i.fd, (*[unsafe.Sizeof(e)]byte)(unsafe.Pointer(&e))[:]); err != nil {
+		i.errOnce.Do(func() { log.Printf("input injection: %v", err) })
+	}
 }
 func (i *injector) sync() { i.emit(evSyn, synReport, 0) }
 
 func (i *injector) ScreenSize() (int, int) {
-	b := screenshot.GetDisplayBounds(i.display)
-	return b.Dx(), b.Dy()
+	return i.width, i.height
 }
 func (i *injector) MoveMouse(x, y int) {
-	w, h := i.ScreenSize()
-	i.emit(evAbs, absX, int32(x*absRange/maxi(w-1, 1)))
-	i.emit(evAbs, absY, int32(y*absRange/maxi(h-1, 1)))
+	i.emit(evAbs, absX, int32(x))
+	i.emit(evAbs, absY, int32(y))
 	i.sync()
 }
 func (i *injector) MouseButton(button int, down bool) {

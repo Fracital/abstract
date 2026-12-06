@@ -3,7 +3,9 @@ Abstract Remote - staging Linux host
 Install: sh install.sh
 Direct WebRTC: rd-linux -gui
 Wisp relay: rd-linux -gui -relay
-Headless: rd-linux -headless -room my-pc -token YOUR_PRIVATE_CODE
+Headless: rd-linux -headless -allow-unattended -room my-pc -token YOUR_PRIVATE_CODE
+The unattended flag explicitly bypasses desktop Allow/Deny approval; use only
+on a private, physically secured host. Normal GUI launches require approval.
 
 The window's link and QR open https://staging.abstracteducation.loan/.
 Signaling is isolated at wss://abstracteducation.loan/rd-signal/staging.
