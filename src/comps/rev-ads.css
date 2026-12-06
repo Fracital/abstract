@@ -1,49 +1,59 @@
 .rev-ads {
-  position: fixed;
-  z-index: 40;
-  top: 50%;
-  right: 12px;
-  transform: translateY(-50%);
+  position: relative;
+  z-index: 1;
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 300px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 16px 24px 76px;
 }
 
+.rev-ads[hidden] { display: none; }
+
 .rev-ads__unit {
-  flex: none;
+  flex: 0 1 300px;
+  max-width: 100%;
   color: #a6a6aa;
   font-size: 10px;
   text-align: center;
 }
 
 .rev-ads__slot {
-  width: 300px;
+  width: 100%;
+  max-width: 300px;
   height: 250px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.025);
   border-radius: 8px;
 }
 
-@media (min-width: 1050px) and (min-height: 580px) {
-  .app:has(> .rev-ads) { width: calc(100% - 324px); }
-  .app .browser { right: 324px; }
+/* Rev.iq may insert a separate full-screen rewarded-video unit. */
+ins[id*="REWARD"], iframe[id*="REWARD"] { display: none !important; }
+
+.s3-ad-dock {
+  position: fixed;
+  left: 72px;
+  right: 0;
+  bottom: 8px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
+  box-sizing: border-box;
+  pointer-events: none;
 }
 
-@media (max-width: 1049px), (max-height: 579px) {
-  .app:has(> .rev-ads) { height: calc(100dvh - 280px); min-height: 0; overflow: auto; }
-  .app .browser { bottom: 280px; }
-  .rev-ads {
-    top: auto;
-    bottom: 0;
-    right: 0;
-    transform: none;
-    width: 100%;
-    flex-direction: row;
-    justify-content: safe center;
-    gap: 12px;
-    overflow-x: auto;
-    background: #09090a;
-    padding: 4px 12px;
+.s3-ad-dock[hidden] { display: none; }
+
+.s3-ad-dock .ad-banner {
+  margin: 0;
+  pointer-events: auto;
+}
+
+@media (max-width: 540px) {
+  .s3-ad-dock {
+    left: 60px;
+    padding: 0 8px;
   }
 }

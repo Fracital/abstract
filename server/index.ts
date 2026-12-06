@@ -1,6 +1,8 @@
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { extname, resolve, sep } from 'node:path'
+import { basename, extname, resolve, sep } from 'node:path'
+import { pipeline } from 'node:stream'
+import { brotliCompressSync, constants as zlibConstants, createBrotliCompress, createGzip, gzipSync } from 'node:zlib'
 import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { BLOX_PREFIX, createBloxHandler } from './blox.ts'
@@ -10,7 +12,7 @@ import { handleGameProxy } from './games.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './mullvad.ts'
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './music.ts'
 import { handleOperations, recordServerLog } from './operations.ts'
-import { PUBLISHERS } from './publishers.ts'
+import { ACTIVE_REV_PUBLISHERS } from './publishers.ts'
 import { handleTerminal } from './terminal.ts'
 import { handleWispUpgrade } from './proxy.ts'
 import { handleUpdates, handleUpdatesAdmin } from './updates.ts'
@@ -62,6 +64,7 @@ const handleAdminUpdates = (request: IncomingMessage, response: ServerResponse) 
   handleUpdatesAdmin(request, response, { isAdmin: (incoming) => handleChat.isAdmin(incoming) })
 const root = resolve(import.meta.dirname, '../dist')
 const assets = resolve(root, 'assets')
+const indexHtml = resolve(root, 'index.html')
 const port = Number(process.env.PORT) || 8080
 
 // The Refract play folder (blox/) is served byte-for-byte at /blox/.
@@ -92,14 +95,55 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.wasm'])
+const BROTLI_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } }
+
+function preferredEncoding(request: IncomingMessage): 'br' | 'gzip' | null {
+  const header = request.headers['accept-encoding']
+  if (!header) return null
+  const raw = Array.isArray(header) ? header.join(',') : header
+  let acceptsBr = false
+  let acceptsGzip = false
+  for (const part of raw.toLowerCase().split(',')) {
+    const [name, ...params] = part.trim().split(';')
+    if (!name) continue
+    const qParam = params.find((param) => param.trim().startsWith('q='))
+    if (qParam && Number(qParam.trim().slice(2)) === 0) continue
+    if (name === 'br') acceptsBr = true
+    else if (name === 'gzip') acceptsGzip = true
+  }
+  if (acceptsBr) return 'br'
+  if (acceptsGzip) return 'gzip'
+  return null
+}
+
 function hostOf(request: IncomingMessage) {
   const raw = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '')
   return raw.split(',')[0].split(':')[0].trim().toLowerCase().replace(/^www\./, '')
 }
 
+function publisherOf(host: string) {
+  if (!host || host.startsWith('staging.')) return null
+  if (ACTIVE_REV_PUBLISHERS.has(host)) return host
+  for (const domain of ACTIVE_REV_PUBLISHERS) {
+    if (host.endsWith(`.${domain}`)) return domain
+  }
+  return null
+}
+
 function revTag(request: IncomingMessage) {
-  const host = hostOf(request)
-  return PUBLISHERS.has(host) ? `<script src="//js.rev.iq/${host}" defer></script>` : ''
+  const pub = publisherOf(hostOf(request))
+  return pub ? `<script src="//js.rev.iq/${pub}" defer></script>` : ''
+}
+
+function injectRevTag(html: string, request: IncomingMessage) {
+  const tag = revTag(request)
+  if (!tag) return html.replace('<!--reviq-->', '')
+  if (html.includes('<!--reviq-->')) return html.replace('<!--reviq-->', tag)
+  if (html.includes('js.rev.iq/')) return html
+  if (html.includes('</head>')) return html.replace('</head>', `${tag}</head>`)
+  if (html.includes('<body')) return html.replace('<body', `${tag}<body`)
+  return html
 }
 
 function findFile(pathname: string) {
@@ -149,24 +193,57 @@ createServer((request, response) => {
   }
   if (pathname === '/blox') return void response.writeHead(308, { location: '/blox/' }).end()
   if (pathname.startsWith(BLOX_PREFIX)) return void handleBlox(request, response, pathname)
-  const file = findFile(pathname) ?? resolve(root, 'index.html')
-  response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
+  const file = findFile(pathname) ?? indexHtml
+  const ext = extname(file)
+  const compressible = COMPRESSIBLE.has(ext)
+  const encoding = compressible ? preferredEncoding(request) : null
+  response.setHeader('Content-Type', TYPES[ext] ?? 'application/octet-stream')
   response.setHeader('Access-Control-Allow-Origin', '*')
-  if (extname(file) === '.html') {
+  if (compressible) response.setHeader('Vary', 'Accept-Encoding')
+  if (encoding) response.setHeader('Content-Encoding', encoding)
+
+  if (ext === '.html') {
     response.setHeader('Cache-Control', 'no-cache')
+    if (request.method === 'HEAD') return void response.end()
     try {
-      response.end(readFileSync(file, 'utf8').replace('<!--reviq-->', revTag(request)))
+      const rawHtml = readFileSync(file, 'utf8')
+      const html = file === indexHtml ? injectRevTag(rawHtml, request) : rawHtml
+      const raw = Buffer.from(html)
+      const body =
+        encoding === 'br'
+          ? brotliCompressSync(raw, BROTLI_OPTIONS)
+          : encoding === 'gzip'
+            ? gzipSync(raw)
+            : raw
+      response.setHeader('Content-Length', body.byteLength)
+      response.end(body)
     } catch {
       response.destroy()
     }
     return
   }
+
   if (file.startsWith(assets + sep)) {
     response.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+  } else if (basename(file) === 'sw.js') {
+    response.setHeader('Cache-Control', 'no-cache')
+  } else {
+    response.setHeader('Cache-Control', 'public, max-age=3600')
   }
-  createReadStream(file)
-    .on('error', () => response.destroy())
-    .pipe(response)
+
+  if (request.method === 'HEAD') return void response.end()
+
+  const source = createReadStream(file)
+  if (!encoding) {
+    pipeline(source, response, (error) => {
+      if (error && !response.destroyed) response.destroy()
+    })
+    return
+  }
+  const compressor = encoding === 'br' ? createBrotliCompress(BROTLI_OPTIONS) : createGzip()
+  pipeline(source, compressor, response, (error) => {
+    if (error && !response.destroyed) response.destroy()
+  })
 })
   .on('upgrade', (request, socket, head) => {
     if (handleMullvadUpgrade(request, socket, head)) return

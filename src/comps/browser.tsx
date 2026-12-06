@@ -39,12 +39,13 @@ import './browser.css'
 
 type VpnCity = { code: string; country: string; city: string }
 
-function BrowserVpn() {
+function BrowserVpn({ visible }: { visible: boolean }) {
   const { mullvad, mullvadLocation } = useSettings()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [cities, setCities] = useState<VpnCity[]>([])
   const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -60,18 +61,23 @@ function BrowserVpn() {
   }, [])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !visible) return
     const onDown = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
     }
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [open, visible])
 
   const activeKey = !mullvad ? 'off' : mullvadLocation
   const label = !mullvad
@@ -94,11 +100,12 @@ function BrowserVpn() {
   return (
     <div className="vpn" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`vpn__trigger ${mullvad ? '' : 'vpn__trigger--off'}`}
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={open && visible}
         title="Exit location"
       >
         <GlobeIcon className="vpn__icon" />
@@ -106,7 +113,7 @@ function BrowserVpn() {
         <ChevronDownIcon className="vpn__chevron" />
       </button>
 
-      {open && (
+      {open && visible && (
         <div className="vpn__menu" role="listbox" aria-label="Exit location">
           <div className="vpn__search">
             <SearchIcon className="vpn__search-icon" />
@@ -302,7 +309,13 @@ function RailTab({ tab, active, title, onSelect, onClose }: RailTabProps) {
         {icon}
         <span className="rail-tab__title">{title}</span>
       </button>
-      <button type="button" className="rail-tab__close" onClick={onClose} aria-label={`close ${title}`}>
+      <button
+        type="button"
+        className="rail-tab__close"
+        onClick={onClose}
+        aria-label={`close ${title}`}
+        title={`Close ${title}`}
+      >
         <CloseIcon className="rail-tab__close-icon" />
       </button>
     </li>
@@ -329,6 +342,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
   const viewRef = useRef<HTMLDivElement>(null)
   const addressRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
   const ntpBackgroundRef = useRef<HTMLIFrameElement>(null)
   const anchorRef = useRef<DOMRect | null>(null)
   const launched = useRef(launch.n)
@@ -567,18 +581,64 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
   }, [extensions, activeId])
 
   useEffect(() => {
-    if (!menuOpen) return
+    if (!menuOpen || !visible) return
     const onDown = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false)
     }
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setMenuOpen(false)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setMenuOpen(false)
+      menuButtonRef.current?.focus()
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [menuOpen])
+  }, [menuOpen, visible])
+
+  useEffect(() => {
+    if (!visible) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        setMenuOpen(false)
+        setPopup(null)
+        addressRef.current?.focus()
+        addressRef.current?.select()
+        return
+      }
+
+      if (event.key === 'Escape' && document.activeElement === addressRef.current && !menuOpen && !popup) {
+        event.preventDefault()
+        setDraft(null)
+        addressRef.current?.blur()
+        return
+      }
+
+      const target = event.target as HTMLElement | null
+      const inInput = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable),
+      )
+      if (inInput || !event.altKey || event.metaKey || event.ctrlKey) return
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        goBack(activeRef.current)
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        goForward(activeRef.current)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, menuOpen, popup, goBack, goForward])
 
   const frame = () => frames.current.get(active.id)
 
@@ -631,7 +691,21 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
     extensions.sapphire.clickAction(ext.id, active.id)
   }
 
+  const handleMinimize = () => {
+    setMenuOpen(false)
+    setPopup(null)
+    onMinimize()
+  }
+
+  const handleClose = () => {
+    setMenuOpen(false)
+    setPopup(null)
+    onClose()
+  }
+
   const openSection = (section: string) => {
+    setMenuOpen(false)
+    setPopup(null)
     if (section === 'browser') openTab(null)
     else onOpenSection(section)
   }
@@ -660,14 +734,26 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
           onClick={toggleRail}
           aria-label={railOpen ? 'collapse tabs' : 'expand tabs'}
           aria-pressed={railOpen}
-          title="Tabs"
+          title={railOpen ? 'Collapse tabs' : 'Expand tabs'}
         >
           <PanelIcon className="browser__icon" />
         </button>
-        <button type="button" className="browser__button" onClick={() => goBack(active.id)} aria-label="back">
+        <button
+          type="button"
+          className="browser__button"
+          onClick={() => goBack(active.id)}
+          aria-label="back"
+          title="Back (Alt+←)"
+        >
           <BackIcon className="browser__icon" />
         </button>
-        <button type="button" className="browser__button" onClick={() => goForward(active.id)} aria-label="forward">
+        <button
+          type="button"
+          className="browser__button"
+          onClick={() => goForward(active.id)}
+          aria-label="forward"
+          title="Forward (Alt+→)"
+        >
           <ForwardIcon className="browser__icon" />
         </button>
         <button
@@ -675,6 +761,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
           className="browser__button"
           onClick={reloadOrStop}
           aria-label={active.loading ? 'stop' : 'reload'}
+          title={active.loading ? 'Stop' : 'Reload'}
         >
           {active.loading ? <CloseIcon className="browser__icon" /> : <ReloadIcon className="browser__icon" />}
         </button>
@@ -698,7 +785,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
           />
         </form>
 
-        <BrowserVpn />
+        <BrowserVpn visible={visible} />
 
         {extensions && (
           <ExtensionToolbar
@@ -711,16 +798,18 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
 
         <div className="browser__menu-wrap" ref={menuRef}>
           <button
+            ref={menuButtonRef}
             type="button"
             className="browser__button"
             onClick={() => setMenuOpen((value) => !value)}
             aria-haspopup="menu"
-            aria-expanded={menuOpen}
+            aria-expanded={menuOpen && visible}
             aria-label="menu"
+            title="Menu"
           >
             <MoreIcon className="browser__icon" />
           </button>
-          {menuOpen && (
+          {menuOpen && visible && (
             <div className="browser__menu" role="menu">
               <button
                 type="button"
@@ -782,7 +871,13 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
         </div>
 
         <div className="browser__window">
-          <button type="button" className="browser__window-button" onClick={onMinimize} aria-label="minimize" title="Minimize">
+          <button
+            type="button"
+            className="browser__window-button"
+            onClick={handleMinimize}
+            aria-label="minimize"
+            title="Minimize"
+          >
             <DashIcon className="browser__icon" />
           </button>
           <button
@@ -797,7 +892,7 @@ function Browser({ launch, visible, onMinimize, onClose, onOpenSection }: Browse
           <button
             type="button"
             className="browser__window-button browser__window-button--close"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="close browser"
             title="Close"
           >

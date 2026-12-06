@@ -146,6 +146,16 @@ export default defineConfig(({ mode }) => {
     build: {
       rolldownOptions: {
         input: { main: 'index.html', background: 'background.html' },
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+            ],
+          },
+        },
       },
     },
   }

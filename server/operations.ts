@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { wispStatus, setWispEnabled } from './proxy.ts'
-import { PUBLISHERS } from './publishers.ts'
+import { ACTIVE_REV_PUBLISHERS, PUBLISHERS } from './publishers.ts'
 
 type Level = 'info' | 'warn' | 'error'
 type LogEntry = { at: number; level: Level; source: string; message: string; actorId?: number }
@@ -216,7 +216,8 @@ export async function handleOperations(request: IncomingMessage, response: Serve
     if (path[0] === 'rev' && path[1] === 'publishers' && method === 'GET') {
       const publishers = [...PUBLISHERS].sort().map((host) => ({
         host,
-        tag: `<meta name="abstract-ad-script" content="https://js.rev.iq/${host}">`,
+        active: ACTIVE_REV_PUBLISHERS.has(host),
+        tag: `<script src="//js.rev.iq/${host}" defer></script>`,
         adsTxt: `https://rev.iq/${host}/ads.txt`,
         dashboard: `https://rev.iq/${host}`,
       }))

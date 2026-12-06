@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 const KEY = 'abstract.privacy.v1'
 const trackingRestricted = () => (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true
 function saved() {
-  try { return trackingRestricted() ? '' : localStorage.getItem(KEY) ?? '' } catch { return '' }
+  try { return trackingRestricted() ? 'none' : localStorage.getItem(KEY) ?? '' } catch { return trackingRestricted() ? 'none' : '' }
 }
 function subscribe(notify: () => void) {
   window.addEventListener('storage', notify)
@@ -15,7 +15,11 @@ function subscribe(notify: () => void) {
 }
 export function usePrivacyChoices() {
   const value = useSyncExternalStore(subscribe, saved)
-  return { ads: value === 'ads' || value === 'both' }
+  const restricted = trackingRestricted()
+  return {
+    ads: !restricted && (value === 'ads' || value === 'both'),
+    publisherAds: !restricted && value !== 'none' && value !== 'analytics',
+  }
 }
 
 const measurement = 'G-W120N8M8JD'

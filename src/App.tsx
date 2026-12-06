@@ -1,27 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { chatApi } from './chat-api'
 import { usePlayer } from './music-player'
-import Ai from './comps/ai'
-import Admin from './comps/admin'
-import Browser, { type BrowserLaunch } from './comps/browser'
-import Chat from './comps/chat'
+import type { BrowserLaunch } from './comps/browser'
 import DecoyGate from './comps/decoy-gate'
-import ExtensionsPage from './comps/extensions-page'
-import Games from './comps/games'
 import Home from './comps/home'
-import Music, { MiniPlayer } from './comps/music'
 import Pet from './comps/pet'
-import Plans from './comps/plans'
-import Profile from './comps/profile'
-import Remote from './comps/remote'
 import RevAds from './comps/rev-ads'
-import Settings from './comps/settings'
 import Sidebar from './comps/sidebar'
 import Updates from './comps/updates'
 import { useForwardPointer } from './forward-pointer'
 import { useBackgroundSrc } from './background-src'
 import { useSettings } from './settings-store'
 import './App.css'
+
+const Admin = lazy(() => import('./comps/admin'))
+const Ai = lazy(() => import('./comps/ai'))
+const Browser = lazy(() => import('./comps/browser'))
+const Chat = lazy(() => import('./comps/chat'))
+const ExtensionsPage = lazy(() => import('./comps/extensions-page'))
+const Games = lazy(() => import('./comps/games'))
+const Music = lazy(() => import('./comps/music'))
+const MiniPlayer = lazy(() => import('./comps/music').then((mod) => ({ default: mod.MiniPlayer })))
+const Plans = lazy(() => import('./comps/plans'))
+const Profile = lazy(() => import('./comps/profile'))
+const Remote = lazy(() => import('./comps/remote'))
+const Settings = lazy(() => import('./comps/settings'))
+
+const LAZY_SECTIONS = new Set([
+  'settings',
+  'admin',
+  'games',
+  'ai',
+  'chat',
+  'profile',
+  'music',
+  'extensions',
+  'remote',
+  'plans',
+])
 
 function App() {
   const { interactiveBackground } = useSettings()
@@ -97,31 +113,40 @@ function App() {
       />
       <div className="app_dim" />
 
-      {section === 'settings' && <Settings onOpenPlans={() => setSection('plans')} />}
-      {section === 'admin' && <Admin />}
-      {section === 'games' && <Games />}
-      {section === 'ai' && <Ai onNavigate={openBrowser} />}
-      {section === 'chat' && <Chat onNavigate={openBrowser} onOpenProfile={() => setSection('profile')} />}
-      {section === 'profile' && <Profile />}
-      {section === 'music' && <Music />}
-      {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
-      {section === 'remote' && <Remote />}
-      {section === 'plans' && <Plans />}
-      {!['settings', 'admin', 'games', 'ai', 'chat', 'profile', 'music', 'extensions', 'remote', 'plans'].includes(section) && (
+      {!LAZY_SECTIONS.has(section) ? (
         <Home onOpen={openSection} onNavigate={openBrowser} />
+      ) : (
+        <Suspense fallback={null}>
+          {section === 'settings' && <Settings onOpenPlans={() => setSection('plans')} />}
+          {section === 'admin' && <Admin />}
+          {section === 'games' && <Games />}
+          {section === 'ai' && <Ai onNavigate={openBrowser} />}
+          {section === 'chat' && <Chat onNavigate={openBrowser} onOpenProfile={() => setSection('profile')} />}
+          {section === 'profile' && <Profile />}
+          {section === 'music' && <Music />}
+          {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
+          {section === 'remote' && <Remote />}
+          {section === 'plans' && <Plans />}
+        </Suspense>
       )}
 
       {launch && (
-        <Browser
-          launch={launch}
-          visible={browserShown}
-          onMinimize={minimizeBrowser}
-          onClose={closeBrowser}
-          onOpenSection={openSection}
-        />
+        <Suspense fallback={null}>
+          <Browser
+            launch={launch}
+            visible={browserShown}
+            onMinimize={minimizeBrowser}
+            onClose={closeBrowser}
+            onOpenSection={openSection}
+          />
+        </Suspense>
       )}
-      {section !== 'music' && <MiniPlayer onOpen={() => openSection('music')} />}
-      <RevAds />
+      {section !== 'music' && track && (
+        <Suspense fallback={null}>
+          <MiniPlayer onOpen={() => openSection('music')} />
+        </Suspense>
+      )}
+      <RevAds hidden={browserShown} />
       <Updates />
       {section !== 'remote' && <Pet />}
     </div>

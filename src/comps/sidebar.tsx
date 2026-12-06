@@ -105,8 +105,8 @@ function Sidebar({ active, onSelect }: SidebarProps) {
     : base
 
   return (
-    <aside className="nav">
-      <nav className="nav__items">
+    <aside className="nav" aria-label="Sidebar">
+      <nav className="nav__items" aria-label="Primary">
         {items.map((item, index) => (
           <button
             key={item.id}
@@ -114,6 +114,7 @@ function Sidebar({ active, onSelect }: SidebarProps) {
             className={`nav__item ${active === item.id ? 'nav__item--active' : ''}`}
             style={order(index)}
             onClick={() => onSelect(item.id)}
+            title={item.label}
             aria-label={item.label}
             aria-current={active === item.id ? 'page' : undefined}
           >
@@ -127,6 +128,7 @@ function Sidebar({ active, onSelect }: SidebarProps) {
         className={`nav__item nav__settings ${active === 'settings' ? 'nav__item--active' : ''}`}
         style={order(items.length + 1)}
         onClick={() => onSelect('settings')}
+        title="Settings"
         aria-label="Settings"
         aria-current={active === 'settings' ? 'page' : undefined}
       >

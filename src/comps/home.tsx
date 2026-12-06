@@ -1,10 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { searchUrl } from '../proxy'
 import { useSettings } from '../settings-store'
 import AdBanner from './ad-banner'
 import { usePrivacyChoices } from '../privacy'
 import Bookmarks from './bookmarks'
-import { SearchIcon } from './icons'
+import { CloseIcon, SearchIcon } from './icons'
 import './home.css'
 
 const QUOTES = [
@@ -47,6 +47,44 @@ function Home({ onOpen, onNavigate }: HomeProps) {
   const { quotes, showBookmarks } = useSettings()
   const [quote, setQuote] = useState(() => Math.floor(Math.random() * QUOTES.length))
   const [fading, setFading] = useState(false)
+  const [query, setQuery] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      if (document.querySelector('.browser:not([hidden]), .decoy-gate')) return
+
+      const input = inputRef.current
+      if (!input) return
+
+      if (event.key === 'Escape' && document.activeElement === input) {
+        event.preventDefault()
+        setQuery('')
+        input.blur()
+        return
+      }
+
+      const target = event.target as HTMLElement | null
+      const isTyping = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable),
+      )
+      if (isTyping) return
+
+      const slash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey
+      const cmdK = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k'
+      if (slash || cmdK) {
+        event.preventDefault()
+        input.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     if (!quotes) return
@@ -66,8 +104,8 @@ function Home({ onOpen, onNavigate }: HomeProps) {
 
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const query = String(new FormData(event.currentTarget).get('q') ?? '').trim()
-    if (query) onNavigate(searchUrl(query))
+    const trimmed = query.trim()
+    if (trimmed) onNavigate(searchUrl(trimmed))
   }
 
   return (
@@ -77,6 +115,7 @@ function Home({ onOpen, onNavigate }: HomeProps) {
           type="button"
           className="home__logo-button"
           onClick={() => onNavigate('https://discord.gg/goguardian')}
+          title="Join our Discord"
           aria-label="join our discord"
         >
           <img className="home__logo" src="/logo.png" alt="" />
@@ -91,13 +130,35 @@ function Home({ onOpen, onNavigate }: HomeProps) {
       >
         <SearchIcon className="home__search-icon" />
         <input
+          ref={inputRef}
           name="q"
           type="text"
           enterKeyHint="search"
           autoComplete="off"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
           placeholder={quotes ? QUOTES[quote] : 'Enter website address'}
           aria-label="Search"
         />
+        {!query && (
+          <kbd className="home__search-hint" aria-hidden="true">
+            /
+          </kbd>
+        )}
+        {query && (
+          <button
+            type="button"
+            className="home__search-clear"
+            onClick={() => {
+              setQuery('')
+              inputRef.current?.focus()
+            }}
+            aria-label="Clear search"
+            title="Clear search"
+          >
+            <CloseIcon className="home__search-clear-icon" />
+          </button>
+        )}
       </form>
 
       {showBookmarks && <Bookmarks onOpen={onOpen} onNavigate={onNavigate} />}
