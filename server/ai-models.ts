@@ -4,16 +4,18 @@ export const PROVIDERS: { name: Provider; base: string }[] = [{ name: 'deepai', 
 
 export const CHAT_ENDPOINT = `${PROVIDERS[0].base}/hacking_is_a_serious_crime`
 
-export const DEFAULT_MODEL = 'standard'
+export const DEFAULT_MODEL = 'openai/gpt-5.6-luna'
 
 export const MODELS: { id: string; label: string }[] = [
-  { id: 'standard', label: 'Standard' },
-  { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
-  { id: 'gemma-4', label: 'Gemma 4' },
-  { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash' },
-  { id: 'qwen-3.8-flash', label: 'Qwen 3.8 Flash' },
-  { id: 'tencent-hy3', label: 'Tencent Hy3' },
+  { id: 'openai/gpt-5.6-luna', label: 'GPT-5.6 Luna' },
+  { id: 'openai/gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+  { id: 'openai/gpt-5.6-terra', label: 'GPT-5.6 Terra' },
+  { id: 'openai/gpt-6-luna', label: 'GPT-6 Luna' },
+  { id: 'openai/gpt-6-sol', label: 'GPT-6 Sol' },
+  { id: 'openai/gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+  { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+  { id: 'xai/grok-4.5', label: 'Grok 4.5' },
+  { id: 'xai/grok-4.6', label: 'Grok 4.6' },
 ]
 
 const knownModel = (id: string) => MODELS.some((item) => item.id === id)

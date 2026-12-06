@@ -113,15 +113,21 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
       if (hidden) return
       let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
       const startAutoTag = () => {
-        if (script?.dataset.started === '1') return
-        const runner = (window as AdWindow).aclib?.runAutoTag
+        const win = window as AdWindow & { __aclibStarted?: boolean }
+        if (win.__aclibStarted) return
+        const runner = win.aclib?.runAutoTag
         if (!runner) return
-        if (script) script.dataset.started = '1'
+        win.__aclibStarted = true
         try {
           runner({ zoneId: ADCASH_ZONE_ID })
         } catch {
           // Ignore third-party tag initialization errors
         }
+      }
+      // Prefer the server-injected anti-adblock aclib in <head> when present.
+      if ((window as AdWindow).aclib?.runAutoTag) {
+        startAutoTag()
+        return
       }
       if (!script) {
         script = document.createElement('script')

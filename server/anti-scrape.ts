@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 
 type IpIntel = {
@@ -128,6 +129,62 @@ async function lookupIpIntel(ip: string): Promise<IpIntel> {
   }
   intelCache.set(ip, result)
   return result
+}
+
+const POW_SECRET = randomBytes(32)
+const POW_TTL_MS = 10 * 60 * 1000
+const POW_DIFFICULTY = 14 // ~16k SHA-256 hashes (~10ms in browser WebCrypto)
+const usedProofs = new Map<string, number>()
+
+const sweepProofs = setInterval(() => {
+  const now = Date.now()
+  for (const [k, exp] of usedProofs) if (exp < now) usedProofs.delete(k)
+}, 300_000)
+sweepProofs.unref()
+
+function hasLeadingZeroBits(buf: Buffer, bits: number): boolean {
+  const fullBytes = Math.floor(bits / 8)
+  const remBits = bits % 8
+  for (let i = 0; i < fullBytes; i++) if (buf[i] !== 0) return false
+  if (remBits > 0 && (buf[fullBytes] >> (8 - remBits)) !== 0) return false
+  return true
+}
+
+export function issueChallenge(ip: string): { token: string; difficulty: number } {
+  const exp = Date.now() + POW_TTL_MS
+  const nonce = randomBytes(12).toString('hex')
+  const payload = `${exp}.${nonce}`
+  const sig = createHmac('sha256', POW_SECRET).update(`${payload}.${ip}`).digest('hex').slice(0, 32)
+  return { token: `${payload}.${sig}`, difficulty: POW_DIFFICULTY }
+}
+
+export function verifyChallenge(proofHeader: string | undefined, ip: string): boolean {
+  if (isPrivateOrLocalIp(ip)) return true
+  if (!proofHeader || typeof proofHeader !== 'string') return false
+  const sep = proofHeader.lastIndexOf(':')
+  if (sep <= 0) return false
+  const token = proofHeader.slice(0, sep)
+  const solution = proofHeader.slice(sep + 1)
+  if (!solution || solution.length > 32) return false
+
+  const parts = token.split('.')
+  if (parts.length !== 3) return false
+  const [expStr, nonce, sig] = parts
+  const exp = Number(expStr)
+  if (!Number.isSafeInteger(exp) || exp < Date.now()) return false
+
+  const expected = createHmac('sha256', POW_SECRET).update(`${expStr}.${nonce}.${ip}`).digest('hex').slice(0, 32)
+  if (sig.length !== expected.length) return false
+  if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false
+
+  const replayKey = `${nonce}:${solution}`
+  if (usedProofs.has(replayKey)) return false
+
+  const digest = createHash('sha256').update(`${token}:${solution}`).digest()
+  if (!hasLeadingZeroBits(digest, POW_DIFFICULTY)) return false
+
+  usedProofs.set(replayKey, exp)
+  return true
 }
 
 export async function checkAntiScrape(request: IncomingMessage): Promise<{ blocked: boolean; reason?: string; ip: string }> {

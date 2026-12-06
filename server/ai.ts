@@ -15,7 +15,7 @@ import {
   type Provider,
 } from './ai-models.ts'
 import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
-import { checkAntiScrape } from './anti-scrape.ts'
+import { checkAntiScrape, extractClientIp, issueChallenge, verifyChallenge } from './anti-scrape.ts'
 import { mullvadFetch } from './mullvad.ts'
 
 export type AiConfig = {
@@ -57,13 +57,6 @@ const outputLimit = (config: AiConfig) => boundedInteger(config.maxOutputTokens,
 function boundedInteger(value: number | undefined, fallback: number, min: number, max: number) {
   const number = Number(value)
   return Number.isSafeInteger(number) ? Math.min(max, Math.max(min, number)) : fallback
-}
-
-function clientIp(request: IncomingMessage): string {
-  const remote = request.socket.remoteAddress ?? ''
-  const forwarded = request.headers['x-forwarded-for']
-  const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
-  return (local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote) || 'unknown'
 }
 
 function rateLimit(keys: string[]): string | null {
@@ -230,6 +223,9 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
   const scrapeCheck = await checkAntiScrape(request)
   if (scrapeCheck.blocked) return send(403, { error: scrapeCheck.reason || 'request blocked' })
+  if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrapeCheck.ip)) {
+    return send(403, { error: 'browser verification required' })
+  }
 
   const userId = config.getUserId?.(request) ?? null
   const identity = userId ? `u:${userId}` : `ip:${scrapeCheck.ip}`
@@ -295,7 +291,11 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
       const endpoint = apiBase
         ? (apiBase.endsWith('/chat/completions') ? apiBase : `${apiBase}/chat/completions`)
         : 'https://api.experientiallabs.ai/v1/chat/completions'
-      const gwModel = process.env.ai_gateway_model || (apiBase ? 'openai/gpt-6-luna' : 'deepseek-v4.1-flash:free')
+      const gwModel = process.env.ai_gateway_model || (apiBase ? chosen : 'deepseek-v4.1-flash:free')
+      const gwMessages: ChatMessage[] = [
+        { role: 'system', content: systemPrompt },
+        ...messages.filter((message) => message.role !== 'system').slice(-8),
+      ]
       type GwChunk = { choices?: Array<{ delta?: { content?: unknown }; message?: { content?: unknown } }> }
       let upstream: Response
       try {
@@ -304,7 +304,7 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
           headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify({
             model: gwModel,
-            messages: history,
+            messages: gwMessages,
             stream,
             ...(apiBase ? { max_tokens: outputLimit(config) } : {}),
           }),
@@ -526,7 +526,8 @@ export function handleAiModels(request: IncomingMessage, response: ServerRespons
   response.setHeader('content-type', 'application/json')
   response.setHeader('cache-control', 'no-store')
   const userId = config.getUserId?.(request) ?? null
-  const identity = userId ? `u:${userId}` : `ip:${clientIp(request)}`
+  const ip = extractClientIp(request)
+  const identity = userId ? `u:${userId}` : `ip:${ip}`
   const captchaSiteKey = !captchaOff(request) && hcaptchaReady(config) ? config.hcaptchaSiteKey : null
   response.end(JSON.stringify({
     models: availableModels(),
@@ -534,6 +535,7 @@ export function handleAiModels(request: IncomingMessage, response: ServerRespons
     down: downModels(),
     budget: budgetFor(config, identity),
     hcaptchaSiteKey: captchaSiteKey,
+    challenge: issueChallenge(ip),
   }))
 }
 

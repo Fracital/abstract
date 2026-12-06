@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { basename, extname, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream'
 import { brotliCompressSync, constants as zlibConstants, createBrotliCompress, createGzip, gzipSync } from 'node:zlib'
+import { injectAdcashTag } from './adcash.ts'
 import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
 import { BLOX_PREFIX, createBloxHandler } from './blox.ts'
@@ -210,7 +211,7 @@ createServer((request, response) => {
     if (request.method === 'HEAD') return void response.end()
     try {
       const rawHtml = readFileSync(file, 'utf8')
-      const html = file === indexHtml ? injectRevTag(rawHtml, request) : rawHtml
+      const html = file === indexHtml ? injectAdcashTag(injectRevTag(rawHtml, request), hostOf(request)) : rawHtml
       const raw = Buffer.from(html)
       const body =
         encoding === 'br'

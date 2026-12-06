@@ -1,3 +1,4 @@
+import { checkAntiScrape, verifyChallenge } from './anti-scrape.ts'
 import { hasSlur } from './chat-moderation.ts'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
@@ -2025,6 +2026,11 @@ export function createChat(
     }
 
     if (method === 'POST' && path[0] === 'register') {
+      const scrape = await checkAntiScrape(request)
+      if (scrape.blocked) throw new ChatError(403, scrape.reason || 'request blocked')
+      if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrape.ip)) {
+        throw new ChatError(403, 'browser verification required')
+      }
       const body = await readJson(request)
       if (!captchaOff(request) && hcaptchaReady(captcha)) {
         if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {
@@ -2057,6 +2063,11 @@ export function createChat(
     }
 
     if (method === 'POST' && path[0] === 'login') {
+      const scrape = await checkAntiScrape(request)
+      if (scrape.blocked) throw new ChatError(403, scrape.reason || 'request blocked')
+      if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrape.ip)) {
+        throw new ChatError(403, 'browser verification required')
+      }
       const body = await readJson(request)
       if (!captchaOff(request) && hcaptchaReady(captcha)) {
         if (!(await verifyHcaptcha(String(body.hcaptchaToken ?? ''), request, captcha))) {

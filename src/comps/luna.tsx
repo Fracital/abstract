@@ -18,10 +18,14 @@ type LunaStream = {
   type?: string
   sid?: string
   coordinatorHost?: string
+  coordinator_host?: string
   coordinatorTunnel?: string
+  coordinator_tunnel?: string
   webPath?: string
   androidId?: string
+  android_id?: string
   androidInstanceId?: string
+  android_instance_id?: string
 }
 
 type LunaSession = {
@@ -34,27 +38,279 @@ type LunaSession = {
   error?: string | null
 }
 
-const LUNA_ORIGIN = 'https://luna.loan'
+type SignalMsg = {
+  type?: string
+  sdp?: string
+  label?: number
+  id?: string
+  candidate?: string
+}
+
 const POLL_MS = 2_000
 
 const gamePkg = (g: LunaGame) => g.package_name || g.pkg || g.package || g.id || ''
 const gameTitle = (g: LunaGame) => g.title || g.name || gamePkg(g)
 const gameIcon = (g: LunaGame) => g.icon_url || g.icon || ''
 
-function buildStreamUrl(session: LunaSession): string | null {
-  if (session.status !== 'ready') return null
-  if (session.stream?.sid) {
-    const q = new URLSearchParams({
-      layout: '0',
-      game: session.game || '',
-      sid: session.stream.sid,
+function signalingWsUrl(stream: LunaStream): string | null {
+  const host = (
+    stream.coordinatorTunnel ||
+    stream.coordinator_tunnel ||
+    stream.coordinatorHost ||
+    stream.coordinator_host ||
+    ''
+  ).trim()
+  if (!host) return null
+  try {
+    const normalized = /^https?:\/\//i.test(host) ? host : `https://${host}`
+    const parsed = new URL(normalized)
+    const proto = parsed.protocol === 'http:' ? 'ws:' : 'wss:'
+    return `${proto}//${parsed.host}/client/socket.io/?EIO=4&transport=websocket`
+  } catch {
+    return null
+  }
+}
+
+const streamAndroidId = (s?: LunaStream | null) => s?.androidId || s?.android_id || ''
+const streamInstanceId = (s?: LunaStream | null) => s?.androidInstanceId || s?.android_instance_id || ''
+const hasReadyStream = (s?: LunaSession | null) =>
+  Boolean(s && s.status === 'ready' && s.stream && signalingWsUrl(s.stream) && streamAndroidId(s.stream) && streamInstanceId(s.stream))
+
+function DirectWebRtcStage({
+  session,
+  resolution,
+  activeGame,
+  onEnd,
+}: {
+  session: LunaSession
+  resolution: string
+  activeGame: { title: string; icon: string } | null
+  onEnd: () => void
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const dcRef = useRef<RTCDataChannel | null>(null)
+  const pointerDownRef = useRef(false)
+  const [stageState, setStageState] = useState<'connecting' | 'live' | 'error'>('connecting')
+  const [stageError, setStageError] = useState('')
+
+  const [streamW, streamH] = resolution.split('x').map((n) => Number(n) || 720)
+
+  const sendDc = useCallback((msg: string) => {
+    const dc = dcRef.current
+    if (dc && dc.readyState === 'open') {
+      try {
+        dc.send(msg)
+      } catch {}
+    }
+  }, [])
+
+  const toStreamCoords = useCallback(
+    (clientX: number, clientY: number) => {
+      const video = videoRef.current
+      if (!video) return null
+      const rect = video.getBoundingClientRect()
+      if (!rect.width || !rect.height) return null
+      const vw = video.videoWidth || streamW
+      const vh = video.videoHeight || streamH
+      const x = Math.max(0, Math.min(vw, Math.round(((clientX - rect.left) / rect.width) * vw)))
+      const y = Math.max(0, Math.min(vh, Math.round(((clientY - rect.top) / rect.height) * vh)))
+      return { x, y }
+    },
+    [streamW, streamH],
+  )
+
+  useEffect(() => {
+    const stream = session.stream
+    const wsUrl = stream ? signalingWsUrl(stream) : null
+    const androidId = streamAndroidId(stream)
+    const instanceId = streamInstanceId(stream)
+    if (!stream || !wsUrl || !androidId || !instanceId) {
+      setStageState('error')
+      setStageError(`Missing WebRTC stream coordinates (${JSON.stringify(stream ?? null)}).`)
+      return
+    }
+
+    let closed = false
+    const pendingCandidates: RTCIceCandidateInit[] = []
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     })
-    return `${LUNA_ORIGIN}/run-site/?${q.toString()}`
-  }
-  if (session.playerUrl) {
-    return session.playerUrl.startsWith('http') ? session.playerUrl : `${LUNA_ORIGIN}${session.playerUrl}`
-  }
-  return null
+
+    const dc = pc.createDataChannel('config', { ordered: true })
+    dcRef.current = dc
+
+    const mediaStream = new MediaStream()
+    pc.ontrack = (event) => {
+      if (closed) return
+      mediaStream.addTrack(event.track)
+      const video = videoRef.current
+      if (video) {
+        if (video.srcObject !== mediaStream) video.srcObject = mediaStream
+        void video.play().catch(() => {})
+      }
+      if (event.track.kind === 'video') setStageState('live')
+    }
+
+    pc.onconnectionstatechange = () => {
+      if (closed) return
+      if (pc.connectionState === 'connected') setStageState('live')
+      else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        setStageState('error')
+        setStageError('Cloud stream disconnected.')
+      }
+    }
+
+    const ws = new WebSocket(wsUrl)
+
+    const emit = (eventName: string, payload: unknown) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(`42${JSON.stringify([eventName, payload])}`)
+      }
+    }
+
+    pc.onicecandidate = (event) => {
+      if (!event.candidate) return
+      emit('msg', {
+        type: 'candidate',
+        label: event.candidate.sdpMLineIndex,
+        id: event.candidate.sdpMid,
+        candidate: event.candidate.candidate,
+      })
+    }
+
+    const flushCandidates = async () => {
+      while (pendingCandidates.length) {
+        const next = pendingCandidates.shift()
+        if (next) await pc.addIceCandidate(next).catch(() => {})
+      }
+    }
+
+    ws.onmessage = async (event) => {
+      if (closed || typeof event.data !== 'string') return
+      const raw = event.data
+      if (raw.startsWith('0')) {
+        ws.send('40')
+        return
+      }
+      if (raw === '2') {
+        ws.send('3')
+        return
+      }
+      if (raw.startsWith('40')) {
+        emit('client_register', {
+          screenRes: resolution,
+          game: session.game,
+          userId: androidId,
+          slotId: `${androidId}@${session.game}`,
+          instanceId,
+        })
+        return
+      }
+      if (raw.startsWith('42')) {
+        try {
+          const parsed = JSON.parse(raw.slice(2)) as [string, SignalMsg]
+          const [name, msg] = parsed
+          if (name !== 'msg' || !msg) return
+          if (msg.type === 'offer' && msg.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: msg.sdp }))
+            const answer = await pc.createAnswer()
+            await pc.setLocalDescription(answer)
+            emit('msg', { type: 'answer', sdp: answer.sdp })
+            await flushCandidates()
+          } else if (msg.type === 'answer' && msg.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: msg.sdp }))
+            await flushCandidates()
+          } else if (msg.type === 'candidate' && msg.candidate) {
+            const candidate: RTCIceCandidateInit = {
+              sdpMLineIndex: msg.label ?? 0,
+              candidate: msg.candidate,
+            }
+            if (pc.remoteDescription) await pc.addIceCandidate(candidate).catch(() => {})
+            else pendingCandidates.push(candidate)
+          }
+        } catch {}
+      }
+    }
+
+    ws.onerror = () => {
+      if (!closed) {
+        setStageState('error')
+        setStageError('Could not connect to cloud signaling server.')
+      }
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return
+      sendDc(`touch>KeyDownCmd:${e.key}`)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return
+      sendDc(`touch>KeyUpCmd:${e.key}`)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+
+    return () => {
+      closed = true
+      dcRef.current = null
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      try { ws.close() } catch {}
+      try { dc.close() } catch {}
+      try { pc.close() } catch {}
+    }
+  }, [session.game, session.stream, resolution, sendDc])
+
+  return (
+    <div className="luna__stage">
+      <video
+        ref={videoRef}
+        className="luna__iframe"
+        autoPlay
+        playsInline
+        style={{ display: stageState === 'live' ? 'block' : 'none', objectFit: 'contain', touchAction: 'none' }}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          pointerDownRef.current = true
+          const video = videoRef.current
+          if (video?.paused) void video.play().catch(() => {})
+          const coords = toStreamCoords(e.clientX, e.clientY)
+          if (coords) sendDc(`touch>Touch start:1,${coords.x},${coords.y}`)
+        }}
+        onPointerMove={(e) => {
+          if (!pointerDownRef.current) return
+          const coords = toStreamCoords(e.clientX, e.clientY)
+          if (coords) sendDc(`touch>Touch move:1,${coords.x},${coords.y}`)
+        }}
+        onPointerUp={(e) => {
+          if (!pointerDownRef.current) return
+          pointerDownRef.current = false
+          const coords = toStreamCoords(e.clientX, e.clientY)
+          if (coords) sendDc(`touch>Touch end:1,${coords.x},${coords.y}`)
+        }}
+      />
+
+      {stageState !== 'live' && (
+        <div className="luna__status">
+          {activeGame?.icon && <img className="luna__status-icon" src={activeGame.icon} alt="" />}
+          {stageState === 'connecting' ? (
+            <>
+              <div className="luna__spinner" />
+              <p className="luna__status-text">Establishing WebRTC video stream…</p>
+            </>
+          ) : (
+            <>
+              <p className="luna__status-text">{stageError || 'Stream connection failed.'}</p>
+              <button type="button" className="luna__hud-btn" onClick={onEnd}>
+                Back to catalog
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function Luna() {
@@ -66,8 +322,9 @@ function Luna() {
   const [error, setError] = useState('')
 
   const [session, setSession] = useState<LunaSession | null>(null)
-  const [activeGame, setActiveGame] = useState<{ title: string; icon: string } | null>(null)
+  const [activeGame, setActiveGame] = useState<{ pkg: string; title: string; icon: string } | null>(null)
   const [starting, setStarting] = useState(false)
+  const retriesRef = useRef(0)
   const sessionRef = useRef<LunaSession | null>(null)
   const playerRef = useRef<HTMLDivElement>(null)
 
@@ -134,9 +391,9 @@ function Luna() {
     }
   }, [])
 
-  // Poll session every 2s until ready / error / ended
+  // Poll session every 2s until stream coordinates are ready / error / ended
   useEffect(() => {
-    if (!session || session.status === 'ready' || session.status === 'error' || session.status === 'ended') {
+    if (!session || hasReadyStream(session) || session.status === 'error' || session.status === 'ended') {
       return
     }
     let alive = true
@@ -149,6 +406,25 @@ function Luna() {
             setSession((cur) => (cur ? { ...cur, status: 'error', error: (data as { error?: string } | null)?.error || 'Session polling failed' } : cur))
             return
           }
+          // Luna occasionally returns status:"ready" with empty stream coordinates when a slot fails to allocate.
+          if (data.status === 'ready' && !hasReadyStream(data)) {
+            void fetch(`/api/luna/sessions/${encodeURIComponent(data.id)}`, { method: 'DELETE', keepalive: true }).catch(() => {})
+            if (retriesRef.current < 2 && activeGame?.pkg) {
+              retriesRef.current += 1
+              const retryRes = await fetch('/api/luna/sessions', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ game: activeGame.pkg, settings: { resolution, quality } }),
+              })
+              const retryData = await retryRes.json().catch(() => null)
+              if (alive && retryRes.ok && retryData?.id) {
+                setSession(retryData as LunaSession)
+                return
+              }
+            }
+            setSession({ ...data, status: 'error', error: 'Cloud slot returned empty stream coordinates. Please try again.' })
+            return
+          }
           setSession(data)
         })
         .catch(() => {})
@@ -157,14 +433,15 @@ function Luna() {
       alive = false
       window.clearInterval(timer)
     }
-  }, [session])
+  }, [session, activeGame, resolution, quality])
 
   const startGame = async (game: LunaGame) => {
     const pkg = gamePkg(game)
     if (!pkg || starting) return
     setStarting(true)
     setError('')
-    setActiveGame({ title: gameTitle(game), icon: gameIcon(game) })
+    retriesRef.current = 0
+    setActiveGame({ pkg, title: gameTitle(game), icon: gameIcon(game) })
     try {
       const res = await fetch('/api/luna/sessions', {
         method: 'POST',
@@ -193,9 +470,8 @@ function Luna() {
   }
 
   if (session) {
-    const iframeSrc = buildStreamUrl(session)
     const isError = session.status === 'error' || session.status === 'ended'
-    const isReady = Boolean(iframeSrc)
+    const isReady = hasReadyStream(session)
     const resLabel = resolution === '1920x1080' ? '1080p' : resolution === '854x480' ? '480p' : '720p'
 
     return (
@@ -222,37 +498,38 @@ function Luna() {
             </button>
           </div>
 
-          <div className="luna__stage">
-            {iframeSrc ? (
-              <iframe
-                className="luna__iframe"
-                src={iframeSrc}
-                title={activeGame?.title || session.game}
-                allow="fullscreen; autoplay; gamepad; pointer-lock; clipboard-read; clipboard-write"
-                allowFullScreen
-              />
-            ) : isError ? (
-              <div className="luna__status">
-                {activeGame?.icon && <img className="luna__status-icon" src={activeGame.icon} alt="" />}
-                <p className="luna__status-text">
-                  {session.error || (session.status === 'ended' ? 'Session ended.' : 'Stream failed to start.')}
-                </p>
-                <button type="button" className="luna__hud-btn" onClick={() => endSession(session.id)}>
-                  Back to catalog
-                </button>
-              </div>
-            ) : (
-              <div className="luna__status">
-                {activeGame?.icon && <img className="luna__status-icon" src={activeGame.icon} alt="" />}
-                <div className="luna__spinner" />
-                <p className="luna__status-text">
-                  {session.status === 'queued'
-                    ? `In queue${session.queuePosition != null ? ` (#${session.queuePosition})` : ''}…`
-                    : 'Connecting to cloud stream…'}
-                </p>
-              </div>
-            )}
-          </div>
+          {isReady ? (
+            <DirectWebRtcStage
+              session={session}
+              resolution={resolution}
+              activeGame={activeGame}
+              onEnd={() => endSession(session.id)}
+            />
+          ) : (
+            <div className="luna__stage">
+              {isError ? (
+                <div className="luna__status">
+                  {activeGame?.icon && <img className="luna__status-icon" src={activeGame.icon} alt="" />}
+                  <p className="luna__status-text">
+                    {session.error || (session.status === 'ended' ? 'Session ended.' : 'Stream failed to start.')}
+                  </p>
+                  <button type="button" className="luna__hud-btn" onClick={() => endSession(session.id)}>
+                    Back to catalog
+                  </button>
+                </div>
+              ) : (
+                <div className="luna__status">
+                  {activeGame?.icon && <img className="luna__status-icon" src={activeGame.icon} alt="" />}
+                  <div className="luna__spinner" />
+                  <p className="luna__status-text">
+                    {session.status === 'queued'
+                      ? `In queue${session.queuePosition != null ? ` (#${session.queuePosition})` : ''}…`
+                      : 'Starting cloud instance (5–30s)…'}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </main>
     )

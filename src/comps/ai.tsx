@@ -262,10 +262,37 @@ type ReplyOptions = {
   onModel: (model: string) => void
 }
 
+async function solveAiProof(signal: AbortSignal): Promise<string> {
+  const res = await fetch('/api/ai/models', { signal })
+  const data = (await res.json().catch(() => null)) as { challenge?: { token?: string; difficulty?: number } } | null
+  const token = data?.challenge?.token
+  const difficulty = data?.challenge?.difficulty ?? 14
+  if (!token || !globalThis.crypto?.subtle) return ''
+  const enc = new TextEncoder()
+  const fullBytes = Math.floor(difficulty / 8)
+  const remBits = difficulty % 8
+  for (let n = 0; n < 500_000; n++) {
+    if (signal.aborted) return ''
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`${token}:${n}`)))
+    let ok = true
+    for (let i = 0; i < fullBytes; i++) {
+      if (hash[i] !== 0) { ok = false; break }
+    }
+    if (ok && remBits > 0 && (hash[fullBytes] >> (8 - remBits)) !== 0) ok = false
+    if (ok) return `${token}:${n}`
+  }
+  return ''
+}
+
 async function streamReply({ model, messages, signal, hcaptchaToken, onText, onModel }: ReplyOptions) {
+  const proof = await solveAiProof(signal)
   const response = await fetch('/api/ai/chat', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(hcaptchaToken ? { 'x-hcaptcha-token': hcaptchaToken } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(proof ? { 'x-ai-proof': proof } : {}),
+      ...(hcaptchaToken ? { 'x-hcaptcha-token': hcaptchaToken } : {}),
+    },
     body: JSON.stringify({
       model,
       stream: true,

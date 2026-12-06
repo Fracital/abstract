@@ -146,11 +146,36 @@ export type AdminOverview = {
 
 export const MAX_AVATAR = 2 * 1024 * 1024
 
-async function call<T>(path: string, body?: unknown, method?: string): Promise<T> {
+async function solveProof(): Promise<string> {
+  const res = await fetch('/api/ai/models')
+  const data = (await res.json().catch(() => null)) as { challenge?: { token?: string; difficulty?: number } } | null
+  const token = data?.challenge?.token
+  const difficulty = data?.challenge?.difficulty ?? 14
+  if (!token || !globalThis.crypto?.subtle) return ''
+  const enc = new TextEncoder()
+  const fullBytes = Math.floor(difficulty / 8)
+  const remBits = difficulty % 8
+  for (let n = 0; n < 500_000; n++) {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`${token}:${n}`)))
+    let ok = true
+    for (let i = 0; i < fullBytes; i++) {
+      if (hash[i] !== 0) { ok = false; break }
+    }
+    if (ok && remBits > 0 && (hash[fullBytes] >> (8 - remBits)) !== 0) ok = false
+    if (ok) return `${token}:${n}`
+  }
+  return ''
+}
+
+async function call<T>(path: string, body?: unknown, method?: string, extraHeaders?: Record<string, string>): Promise<T> {
   const binary = body instanceof Blob
+  const headers: Record<string, string> = {
+    ...(body === undefined ? {} : { 'content-type': binary ? body.type : 'application/json' }),
+    ...extraHeaders,
+  }
   const response = await fetch(`/api/chat/${path}`, {
     method: method ?? (body === undefined ? 'GET' : 'POST'),
-    headers: body === undefined ? undefined : { 'content-type': binary ? body.type : 'application/json' },
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
   })
   const data = await response.json().catch(() => null)
@@ -158,8 +183,9 @@ async function call<T>(path: string, body?: unknown, method?: string): Promise<T
   return data as T
 }
 
-async function sessionCall<T>(path: string, body?: unknown): Promise<T> {
-  const result = await call<T>(path, body)
+async function sessionCall<T>(path: string, body?: unknown, withProof = false): Promise<T> {
+  const proof = withProof ? await solveProof() : ''
+  const result = await call<T>(path, body, undefined, proof ? { 'x-ai-proof': proof } : undefined)
   window.dispatchEvent(new Event('abstract:session-change'))
   return result
 }
@@ -168,9 +194,9 @@ export const chatApi = {
   me: () => call<{ profile: ChatProfile | null; recovery: boolean }>('me'),
   authConfig: () => call<{ hcaptchaSiteKey: string | null; hcaptchaRequired: boolean }>('auth-config'),
   register: (name: string, password: string, hcaptchaToken: string, device = '') =>
-    sessionCall<ChatSession>('register', { name, password, hcaptchaToken, device }),
+    sessionCall<ChatSession>('register', { name, password, hcaptchaToken, device }, true),
   login: (name: string, password: string, hcaptchaToken: string, device = '') =>
-    sessionCall<ChatSession>('login', { name, password, hcaptchaToken, device }),
+    sessionCall<ChatSession>('login', { name, password, hcaptchaToken, device }, true),
   adminLogins: (id: number) =>
     call<{ logins: { ip: string; device: string; country: string; agent: string; at: number; count: number }[] }>(
       `admin/logins/${id}`,
