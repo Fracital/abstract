@@ -92,12 +92,41 @@
 .nav__icon {
   width: 22px;
   height: 22px;
+  transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .nav__logo {
   width: 26px;
   height: 26px;
   image-rendering: pixelated;
+  transition: transform 0.55s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav__item:hover .nav__icon,
+.nav__item:hover .nav__logo {
+  transform: rotate(360deg) scale(1.08);
+}
+
+.nav__item--active .nav__icon,
+.nav__item--active .nav__logo {
+  animation: nav-spin-in 0.55s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes nav-spin-in {
+  from {
+    transform: rotate(-180deg) scale(0.85);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+:root[data-reduce-motion] .nav__item:hover .nav__icon,
+:root[data-reduce-motion] .nav__item:hover .nav__logo,
+:root[data-reduce-motion] .nav__item--active .nav__icon,
+:root[data-reduce-motion] .nav__item--active .nav__logo {
+  animation: none;
+  transform: none;
 }
 
 .nav__settings {

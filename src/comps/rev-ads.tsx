@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { usePrivacyChoices } from '../privacy'
 import AdBanner from './ad-banner'
 import './rev-ads.css'
@@ -86,11 +86,12 @@ function registerAdStatus(mode: 's3' | 'reviq' | 'popunder' | 'off', publisherAd
 // The provider recognizes these two existing ad units across the application.
 function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
+  const [adblockDetected, setAdblockDetected] = useState(false)
   const s3Embed = isS3Embed()
   const isHome = section === 'home'
   const popunderOnly = POPUNDER_ONLY_SECTIONS.has(section)
   const hasRevConfig = !s3Embed && Boolean(getRevScriptElement() || getRevMetaSrc())
-  const mode: 's3' | 'reviq' | 'popunder' | 'off' = !publisherAds || isHome
+  const mode: 's3' | 'reviq' | 'popunder' | 'off' = !publisherAds
     ? 'off'
     : popunderOnly
       ? 'popunder'
@@ -100,63 +101,86 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
           ? 'reviq'
           : 'off'
 
+  // Detect adblocker via DOM bait + ad network probe; only show popup if an adblocker is actually detected.
+  useEffect(() => {
+    if (!publisherAds) return
+    let alive = true
+    const bait = document.createElement('div')
+    bait.className = 'adsbox ad-banner pub_300x250'
+    bait.style.cssText = 'position:fixed;left:-9999px;top:0;width:300px;height:250px;pointer-events:none;opacity:0'
+    document.body.append(bait)
+    const timer = window.setTimeout(() => {
+      const style = getComputedStyle(bait)
+      const blocked =
+        !bait.isConnected ||
+        bait.offsetHeight === 0 ||
+        bait.getBoundingClientRect().height === 0 ||
+        style.display === 'none' ||
+        style.visibility === 'hidden'
+      if (alive && blocked) setAdblockDetected(true)
+      bait.remove()
+    }, 1200)
+    // Network probe catches extension blockers like AdGuard / uBlock that block ad scripts without hiding DOM bait.
+    fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', { mode: 'no-cors', cache: 'no-store' })
+      .catch(() => {
+        if (alive) setAdblockDetected(true)
+      })
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+      bait.remove()
+    }
+  }, [publisherAds])
+
   useEffect(() => {
     document.documentElement.toggleAttribute('data-popunder-only', popunderOnly || isHome)
     return () => document.documentElement.removeAttribute('data-popunder-only')
   }, [popunderOnly, isHome])
 
+  // Run Adcash (anti-adblock inline aclib preferred) on main domains, S3, and popunder sections.
   useEffect(() => {
     registerAdStatus(mode, publisherAds)
-    if (!publisherAds || isHome) return
+    if (!publisherAds || hidden) return
 
-    if (s3Embed || popunderOnly) {
-      if (hidden) return
-      let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
-      const startAutoTag = () => {
-        const win = window as AdWindow & { __aclibStarted?: boolean }
-        if (win.__aclibStarted) return
-        const runner = win.aclib?.runAutoTag
-        if (!runner) return
-        win.__aclibStarted = true
-        try {
-          runner({ zoneId: ADCASH_ZONE_ID })
-        } catch {
-          // Ignore third-party tag initialization errors
-        }
+    let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
+    const startAutoTag = () => {
+      const win = window as AdWindow & { __aclibStarted?: boolean }
+      if (win.__aclibStarted) return
+      const runner = win.aclib?.runAutoTag
+      if (!runner) return
+      win.__aclibStarted = true
+      try {
+        runner({ zoneId: ADCASH_ZONE_ID })
+      } catch {
+        // Ignore third-party tag initialization errors
       }
-      // Prefer the server-injected anti-adblock aclib in <head> when present.
-      if ((window as AdWindow).aclib?.runAutoTag) {
-        startAutoTag()
-        return
-      }
-      if (!script) {
-        script = document.createElement('script')
-        script.id = ADCASH_SCRIPT_ID
-        script.src = ADCASH_SCRIPT_SRC
-        script.async = true
-        script.onload = startAutoTag
-        document.head.append(script)
-      } else {
-        startAutoTag()
-      }
-      return
+    }
+    if ((window as AdWindow).aclib?.runAutoTag) {
+      startAutoTag()
+    } else if (!script) {
+      script = document.createElement('script')
+      script.id = ADCASH_SCRIPT_ID
+      script.src = ADCASH_SCRIPT_SRC
+      script.async = true
+      script.onload = startAutoTag
+      document.head.append(script)
+    } else {
+      startAutoTag()
     }
 
-    if (!hasRevConfig) return
+    if (s3Embed || popunderOnly || isHome || !hasRevConfig) return
 
     Object.assign(window, { __reviqRewardedGate: true })
-    // Production edge injects `<meta name="abstract-ad-script" content="https://js.rev.iq/<host>">`
-    // rather than a `<script>` tag; load it once if not already present.
     if (!getRevScriptElement()) {
       const src = getRevMetaSrc()
       if (src) {
-        const script = document.createElement('script')
-        script.src = src
-        script.async = true
-        script.dataset.revState = 'loading'
-        script.onload = () => { script.dataset.revState = 'loaded' }
-        script.onerror = () => { script.dataset.revState = 'error' }
-        document.head.append(script)
+        const revScript = document.createElement('script')
+        revScript.src = src
+        revScript.async = true
+        revScript.dataset.revState = 'loading'
+        revScript.onload = () => { revScript.dataset.revState = 'loaded' }
+        revScript.onerror = () => { revScript.dataset.revState = 'error' }
+        document.head.append(revScript)
       }
     }
 
@@ -169,22 +193,35 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
     return () => observer.disconnect()
   }, [mode, publisherAds, isHome, s3Embed, popunderOnly, hidden, hasRevConfig])
 
-  if (mode === 'off' || mode === 'popunder') return null
-
-  if (mode === 's3') {
-    return (
-      <div className="s3-ad-dock" hidden={hidden}>
-        <AdBanner />
+  const adblockPopup = adblockDetected ? (
+    <div className="adblock-modal" role="dialog" aria-modal="true" aria-labelledby="adblock-title">
+      <div className="adblock-modal__card">
+        <h2 id="adblock-title" className="adblock-modal__title">Ad blocker detected</h2>
+        <p className="adblock-modal__text">
+          Please disable your ad blocker for this site to keep Abstract free, then reload.
+        </p>
+        <button type="button" className="adblock-modal__btn" onClick={() => window.location.reload()}>
+          Reload
+        </button>
       </div>
+    </div>
+  ) : null
+
+  if (mode === 'off' || mode === 'popunder') return adblockPopup
+
+  // Show Adsterra banner dock on S3 embeds and main domains (except home & popunder-only sections).
+  if (mode === 's3' || (mode === 'reviq' && !isHome)) {
+    return (
+      <>
+        {adblockPopup}
+        <div className="s3-ad-dock" hidden={hidden}>
+          <AdBanner />
+        </div>
+      </>
     )
   }
 
-  return (
-    <aside className="rev-ads" aria-label="advertisements" hidden={hidden}>
-      <div className="rev-ads__unit"><span>Advertisement</span><div className="rev-ads__slot" data-ad="left-rail-1" /></div>
-      <div className="rev-ads__unit"><span>Advertisement</span><div className="rev-ads__slot" data-ad="right-rail-1" /></div>
-    </aside>
-  )
+  return adblockPopup
 }
 
 export default RevAds
