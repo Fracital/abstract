@@ -120,11 +120,18 @@ function RevAds({ hidden, section = 'home' }: { hidden: boolean; section?: strin
       if (alive && blocked) setAdblockDetected(true)
       bait.remove()
     }, 1200)
-    // Network probe catches extension blockers like AdGuard / uBlock that block ad scripts without hiding DOM bait.
-    fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', { mode: 'no-cors', cache: 'no-store' })
-      .catch(() => {
+    // Network probes catch extension blockers like AdGuard / uBlock (even when adsbygoogle.js is redirected to a surrogate).
+    const probeUrls = [
+      ADCASH_SCRIPT_SRC,
+      'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js',
+    ]
+    const revSrc = getRevMetaSrc()
+    if (revSrc) probeUrls.push(revSrc)
+    for (const url of probeUrls) {
+      fetch(url, { mode: 'no-cors', cache: 'no-store' }).catch(() => {
         if (alive) setAdblockDetected(true)
       })
+    }
     return () => {
       alive = false
       window.clearTimeout(timer)
