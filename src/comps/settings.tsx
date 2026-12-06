@@ -340,7 +340,7 @@ function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
           <button type="button" className="settings__upgrade" onClick={onOpenPlans}>
             <span className="settings__upgrade-text">
               <strong>Upgrade your plan</strong>
-              <em>Faster servers, premium AI, and unlimited remote desktop.</em>
+              <em>Faster servers, premium AI, and priority cloud gaming.</em>
             </span>
             <span className="settings__upgrade-cta">View plans →</span>
           </button>

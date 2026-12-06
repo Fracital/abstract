@@ -75,7 +75,7 @@ function isAutomatedBrowser() {
 export function shouldSkipDecoy() {
   if (isAutomatedBrowser()) return false
   const params = new URL(window.location.href).searchParams
-  if (params.has('room') || params.has('section')) return true
+  if (params.has('section')) return true
   return alreadyShown()
 }
 

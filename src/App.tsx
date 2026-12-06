@@ -24,7 +24,6 @@ const Music = lazy(() => import('./comps/music'))
 const MiniPlayer = lazy(() => import('./comps/music').then((mod) => ({ default: mod.MiniPlayer })))
 const Plans = lazy(() => import('./comps/plans'))
 const Profile = lazy(() => import('./comps/profile'))
-const Remote = lazy(() => import('./comps/remote'))
 const Settings = lazy(() => import('./comps/settings'))
 
 const LAZY_SECTIONS = new Set([
@@ -37,7 +36,6 @@ const LAZY_SECTIONS = new Set([
   'profile',
   'music',
   'extensions',
-  'remote',
   'plans',
 ])
 
@@ -47,7 +45,7 @@ function AppShell() {
   const backgroundRef = useRef<HTMLIFrameElement>(null)
   const [section, setSection] = useState(() => {
     const params = new URL(window.location.href).searchParams
-    return params.get('section') || (params.has('room') ? 'remote' : 'home')
+    return params.get('section') || 'home'
   })
   const [launch, setLaunch] = useState<BrowserLaunch | null>(null)
   const [browserShown, setBrowserShown] = useState(false)
@@ -130,7 +128,6 @@ function AppShell() {
           {section === 'profile' && <Profile />}
           {section === 'music' && <Music />}
           {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
-          {section === 'remote' && <Remote />}
           {section === 'plans' && <Plans />}
         </Suspense>
       )}
@@ -153,7 +150,7 @@ function AppShell() {
       )}
       <RevAds hidden={browserShown} section={section} />
       <Updates />
-      {section !== 'remote' && <Pet />}
+      <Pet />
     </div>
   )
 }
