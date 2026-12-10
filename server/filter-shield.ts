@@ -135,15 +135,57 @@ type ShieldState = {
 }
 
 const STATE_PATH = resolve(import.meta.dirname, '../data/filter-shield.json')
-const MAX_HITS = 100
+const HITS_PATH = resolve(import.meta.dirname, '../data/filter-shield-hits.json')
+const MAX_HITS = 200
 const IP_CACHE_TTL_MS = 12 * 60 * 60 * 1000
 const IP_CACHE_MAX = 4_000
 
 type IpMeta = { asn: string; org: string; checkedAt: number }
 const ipMetaCache = new Map<string, IpMeta>()
 const ipLookupsInFlight = new Set<string>()
-const domainHitCounts = new Map<string, number>()
-const recentHits: BlockedHit[] = []
+
+type HitsStore = {
+  totalHits: number
+  byDomain: Record<string, number>
+  byVendor: Record<string, number>
+  recentHits: BlockedHit[]
+}
+
+function loadHits(): HitsStore {
+  try {
+    const raw = JSON.parse(readFileSync(HITS_PATH, 'utf8')) as Partial<HitsStore>
+    return {
+      totalHits: Number(raw.totalHits) || 0,
+      byDomain: raw.byDomain && typeof raw.byDomain === 'object' ? raw.byDomain : {},
+      byVendor: raw.byVendor && typeof raw.byVendor === 'object' ? raw.byVendor : {},
+      recentHits: Array.isArray(raw.recentHits) ? raw.recentHits.slice(0, MAX_HITS) : [],
+    }
+  } catch {
+    return { totalHits: 0, byDomain: {}, byVendor: {}, recentHits: [] }
+  }
+}
+
+const hitsStore: HitsStore = loadHits()
+let saveHitsTimer: ReturnType<typeof setTimeout> | null = null
+
+function saveHitsNow() {
+  if (saveHitsTimer) {
+    clearTimeout(saveHitsTimer)
+    saveHitsTimer = null
+  }
+  try {
+    mkdirSync(dirname(HITS_PATH), { recursive: true })
+    const tmp = `${HITS_PATH}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(hitsStore), { mode: 0o600 })
+    renameSync(tmp, HITS_PATH)
+  } catch {}
+}
+
+function scheduleSaveHits() {
+  if (saveHitsTimer) return
+  saveHitsTimer = setTimeout(saveHitsNow, 1_500)
+  saveHitsTimer.unref()
+}
 
 function defaultState(): ShieldState {
   const domains: Record<string, boolean> = {}
@@ -270,7 +312,7 @@ function normalizeAsn(raw: string): string {
   return m ? `AS${m[1]}` : ''
 }
 
-function matchRequest(request: IncomingMessage, ip: string): { reason: string; asn: string; org: string } | null {
+function matchRequest(request: IncomingMessage, ip: string): { reason: string; vendorId: string; asn: string; org: string } | null {
   const ua = String(request.headers['user-agent'] ?? '').toLowerCase()
   const headerAsn = normalizeAsn(String(request.headers['cf-ipasn'] ?? request.headers['x-asn'] ?? ''))
   const cached = ipMetaCache.get(ip)
@@ -279,18 +321,18 @@ function matchRequest(request: IncomingMessage, ip: string): { reason: string; a
 
   // 1. Custom IP / CIDR rules
   for (const rule of state.customIps) {
-    if (ipMatchesRule(ip, rule)) return { reason: `Custom IP (${rule})`, asn, org: cached?.org ?? '' }
+    if (ipMatchesRule(ip, rule)) return { reason: `Custom IP (${rule})`, vendorId: 'custom', asn, org: cached?.org ?? '' }
   }
 
   // 2. Custom ASN rules
   if (asn && state.customAsns.includes(asn)) {
-    return { reason: `Custom ASN (${asn})`, asn, org: cached?.org ?? '' }
+    return { reason: `Custom ASN (${asn})`, vendorId: 'custom', asn, org: cached?.org ?? '' }
   }
 
   // 3. Custom UA rules
   if (ua) {
     for (const pat of state.customUas) {
-      if (pat && ua.includes(pat)) return { reason: `Custom UA (${pat})`, asn, org: cached?.org ?? '' }
+      if (pat && ua.includes(pat)) return { reason: `Custom UA (${pat})`, vendorId: 'custom', asn, org: cached?.org ?? '' }
     }
   }
 
@@ -298,19 +340,19 @@ function matchRequest(request: IncomingMessage, ip: string): { reason: string; a
   for (const vendor of FILTER_VENDORS) {
     if (!state.vendors[vendor.id]) continue
     if (asn && vendor.asns.includes(asn)) {
-      return { reason: `${vendor.name} ASN (${asn})`, asn, org: cached?.org ?? '' }
+      return { reason: `${vendor.name} ASN (${asn})`, vendorId: vendor.id, asn, org: cached?.org ?? '' }
     }
     for (const cidr of vendor.cidrs) {
-      if (ipMatchesRule(ip, cidr)) return { reason: `${vendor.name} IP (${cidr})`, asn, org: cached?.org ?? '' }
+      if (ipMatchesRule(ip, cidr)) return { reason: `${vendor.name} IP (${cidr})`, vendorId: vendor.id, asn, org: cached?.org ?? '' }
     }
     if (ua) {
       for (const pat of vendor.uaPatterns) {
-        if (ua.includes(pat)) return { reason: `${vendor.name} UA (${pat})`, asn, org: cached?.org ?? '' }
+        if (ua.includes(pat)) return { reason: `${vendor.name} UA (${pat})`, vendorId: vendor.id, asn, org: cached?.org ?? '' }
       }
     }
     if (org) {
       for (const pat of vendor.orgPatterns) {
-        if (org.includes(pat)) return { reason: `${vendor.name} Org (${pat})`, asn, org: cached?.org ?? '' }
+        if (org.includes(pat)) return { reason: `${vendor.name} Org (${pat})`, vendorId: vendor.id, asn, org: cached?.org ?? '' }
       }
     }
   }
@@ -378,8 +420,10 @@ export function checkFilterShield(request: IncomingMessage, response: ServerResp
   const hit = matchRequest(request, ip)
   if (!hit) return false
 
-  domainHitCounts.set(matchedDomain, (domainHitCounts.get(matchedDomain) ?? 0) + 1)
-  recentHits.unshift({
+  hitsStore.totalHits += 1
+  hitsStore.byDomain[matchedDomain] = (hitsStore.byDomain[matchedDomain] ?? 0) + 1
+  hitsStore.byVendor[hit.vendorId] = (hitsStore.byVendor[hit.vendorId] ?? 0) + 1
+  hitsStore.recentHits.unshift({
     at: Date.now(),
     domain: matchedDomain,
     ip,
@@ -388,7 +432,8 @@ export function checkFilterShield(request: IncomingMessage, response: ServerResp
     ua: String(request.headers['user-agent'] ?? '').slice(0, 180),
     reason: hit.reason,
   })
-  if (recentHits.length > MAX_HITS) recentHits.length = MAX_HITS
+  if (hitsStore.recentHits.length > MAX_HITS) hitsStore.recentHits.length = MAX_HITS
+  scheduleSaveHits()
 
   if (state.action === '403') {
     response.statusCode = 403
@@ -427,10 +472,11 @@ function buildSnapshot() {
   const allDomains = Array.from(new Set([...PUBLISHERS, ...state.customDomains])).sort()
   return {
     action: state.action,
+    totalHits: hitsStore.totalHits,
     domains: allDomains.map((domain) => ({
       domain,
       blocked: Boolean(state.domains[domain]),
-      hits: domainHitCounts.get(domain) ?? 0,
+      hits: hitsStore.byDomain[domain] ?? 0,
       custom: !PUBLISHERS.has(domain),
     })),
     vendors: FILTER_VENDORS.map((v) => ({
@@ -439,11 +485,12 @@ function buildSnapshot() {
       enabled: Boolean(state.vendors[v.id]),
       asns: v.asns,
       uaCount: v.uaPatterns.length,
+      hits: hitsStore.byVendor[v.id] ?? 0,
     })),
     customAsns: state.customAsns,
     customIps: state.customIps,
     customUas: state.customUas,
-    recentHits: recentHits.slice(0, 40),
+    recentHits: hitsStore.recentHits.slice(0, 50),
   }
 }
 
@@ -507,8 +554,11 @@ export async function handleFilterShieldAdmin(
     }
 
     if (method === 'POST' && pathname === '/api/admin/shield/clear-hits') {
-      recentHits.length = 0
-      domainHitCounts.clear()
+      hitsStore.totalHits = 0
+      hitsStore.byDomain = {}
+      hitsStore.byVendor = {}
+      hitsStore.recentHits = []
+      saveHitsNow()
       return sendJson(response, 200, buildSnapshot())
     }
 

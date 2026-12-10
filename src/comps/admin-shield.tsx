@@ -13,6 +13,7 @@ type ShieldVendor = {
   enabled: boolean
   asns: string[]
   uaCount: number
+  hits: number
 }
 
 type ShieldHit = {
@@ -27,6 +28,7 @@ type ShieldHit = {
 
 type ShieldSnapshot = {
   action: 'decoy' | '403' | '404'
+  totalHits?: number
   domains: ShieldDomain[]
   vendors: ShieldVendor[]
   customAsns: string[]
@@ -144,7 +146,7 @@ export function AdminShield() {
     !search.trim() ? true : d.domain.toLowerCase().includes(search.trim().toLowerCase()),
   )
   const activeCount = (data?.domains ?? []).filter((d) => d.blocked).length
-  const totalHits = (data?.domains ?? []).reduce((sum, d) => sum + d.hits, 0)
+  const totalHits = data?.totalHits ?? (data?.domains ?? []).reduce((sum, d) => sum + d.hits, 0)
 
   return (
     <>
@@ -260,6 +262,7 @@ export function AdminShield() {
               </div>
               <div style={{ fontSize: 11.5, color: '#9398a0', marginTop: 4 }}>
                 {v.asns.length ? v.asns.join(', ') : 'UA & Org match'} · {v.uaCount} UAs
+                {v.hits > 0 ? ` · ${v.hits} hits` : ''}
               </div>
             </button>
           ))}
