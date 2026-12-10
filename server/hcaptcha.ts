@@ -9,7 +9,8 @@ export type HcaptchaConfig = {
 export const hcaptchaReady = (config: HcaptchaConfig) => Boolean(config.hcaptchaSiteKey && config.hcaptchaSecretKey)
 
 export const captchaOff = (request: IncomingMessage) => {
-  const host = (request.headers.host ?? '').split(':')[0].toLowerCase()
+  const raw = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '')
+  const host = raw.split(',')[0].split(':')[0].trim().toLowerCase()
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost')
 }
 
@@ -21,10 +22,14 @@ export async function verifyHcaptcha(token: string, request: IncomingMessage, co
       sitekey: config.hcaptchaSiteKey!,
       response: token,
     })
+    const cfIp = request.headers['cf-connecting-ip']
     const remote = request.socket.remoteAddress ?? ''
     const forwarded = request.headers['x-forwarded-for']
     const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
-    const ip = (local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote) || 'unknown'
+    const ip =
+      (typeof cfIp === 'string' && cfIp.trim()) ||
+      (local && typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : remote) ||
+      'unknown'
     if (ip !== 'unknown') body.set('remoteip', ip)
     const result = await fetch('https://api.hcaptcha.com/siteverify', {
       method: 'POST',
