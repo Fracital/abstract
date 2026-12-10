@@ -127,6 +127,7 @@ type BlockedHit = {
 type ShieldState = {
   action: ShieldAction
   domains: Record<string, boolean>
+  domainVendors: Record<string, string[]>
   vendors: Record<string, boolean>
   customAsns: string[]
   customIps: string[]
@@ -195,6 +196,7 @@ function defaultState(): ShieldState {
   return {
     action: 'decoy',
     domains,
+    domainVendors: {},
     vendors,
     customAsns: [],
     customIps: [],
@@ -210,6 +212,11 @@ function loadState(): ShieldState {
     if (raw.action === 'decoy' || raw.action === '403' || raw.action === '404') base.action = raw.action
     if (raw.domains && typeof raw.domains === 'object') {
       for (const [k, v] of Object.entries(raw.domains)) base.domains[k.toLowerCase()] = Boolean(v)
+    }
+    if (raw.domainVendors && typeof raw.domainVendors === 'object') {
+      for (const [k, v] of Object.entries(raw.domainVendors)) {
+        if (Array.isArray(v)) base.domainVendors[k.toLowerCase()] = v.map((id) => String(id).trim()).filter(Boolean)
+      }
     }
     if (raw.vendors && typeof raw.vendors === 'object') {
       for (const [k, v] of Object.entries(raw.vendors)) base.vendors[k] = Boolean(v)
@@ -312,7 +319,7 @@ function normalizeAsn(raw: string): string {
   return m ? `AS${m[1]}` : ''
 }
 
-function matchRequest(request: IncomingMessage, ip: string): { reason: string; vendorId: string; asn: string; org: string } | null {
+function matchRequest(request: IncomingMessage, ip: string, matchedDomain: string): { reason: string; vendorId: string; asn: string; org: string } | null {
   const ua = String(request.headers['user-agent'] ?? '').toLowerCase()
   const headerAsn = normalizeAsn(String(request.headers['cf-ipasn'] ?? request.headers['x-asn'] ?? ''))
   const cached = ipMetaCache.get(ip)
@@ -336,9 +343,11 @@ function matchRequest(request: IncomingMessage, ip: string): { reason: string; v
     }
   }
 
-  // 4. Built-in web filter vendors
+  // 4. Built-in web filter vendors (per-domain override if configured, else global enabled vendors)
+  const scopedVendors = state.domainVendors[matchedDomain]
+  const useScoped = Array.isArray(scopedVendors) && scopedVendors.length > 0
   for (const vendor of FILTER_VENDORS) {
-    if (!state.vendors[vendor.id]) continue
+    if (useScoped ? !scopedVendors.includes(vendor.id) : !state.vendors[vendor.id]) continue
     if (asn && vendor.asns.includes(asn)) {
       return { reason: `${vendor.name} ASN (${asn})`, vendorId: vendor.id, asn, org: cached?.org ?? '' }
     }
@@ -417,7 +426,7 @@ export function checkFilterShield(request: IncomingMessage, response: ServerResp
   const ip = extractClientIp(request)
   if (isLocalIp(ip)) return false
 
-  const hit = matchRequest(request, ip)
+  const hit = matchRequest(request, ip, matchedDomain)
   if (!hit) return false
 
   hitsStore.totalHits += 1
@@ -476,6 +485,7 @@ function buildSnapshot() {
     domains: allDomains.map((domain) => ({
       domain,
       blocked: Boolean(state.domains[domain]),
+      vendors: state.domainVendors[domain] ?? [],
       hits: hitsStore.byDomain[domain] ?? 0,
       custom: !PUBLISHERS.has(domain),
     })),
@@ -523,6 +533,23 @@ export async function handleFilterShieldAdmin(
         if (!d) return sendJson(response, 400, { error: 'domain required' })
         state.domains[d] = Boolean(body.blocked)
         if (!PUBLISHERS.has(d) && !state.customDomains.includes(d)) state.customDomains.push(d)
+      }
+      saveState()
+      return sendJson(response, 200, buildSnapshot())
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/shield/domain-vendors') {
+      const d = String(body.domain ?? '').trim().toLowerCase()
+      if (!d) return sendJson(response, 400, { error: 'domain required' })
+      const validIds = new Set(FILTER_VENDORS.map((v) => v.id))
+      const list = Array.isArray(body.vendors)
+        ? Array.from(new Set(body.vendors.map((v) => String(v).trim()).filter((id) => validIds.has(id))))
+        : []
+      if (list.length > 0) {
+        state.domainVendors[d] = list
+        state.domains[d] = true
+      } else {
+        delete state.domainVendors[d]
       }
       saveState()
       return sendJson(response, 200, buildSnapshot())

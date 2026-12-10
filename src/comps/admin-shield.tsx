@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 type ShieldDomain = {
   domain: string
   blocked: boolean
+  vendors: string[]
   hits: number
   custom: boolean
 }
@@ -44,6 +45,7 @@ export function AdminShield() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
+  const [expandedDomain, setExpandedDomain] = useState<string | null>(null)
   const [newDomain, setNewDomain] = useState('')
   const [asnsText, setAsnsText] = useState('')
   const [ipsText, setIpsText] = useState('')
@@ -101,6 +103,18 @@ export function AdminShield() {
 
   const toggleDomain = (domain: string, blocked: boolean) => {
     void post('/api/admin/shield/domain', { domain, blocked }, `${domain}: ${blocked ? 'Blocking filter bots' : 'Unblocked'}`)
+  }
+
+  const toggleDomainVendor = (item: ShieldDomain, vendorId: string) => {
+    const current = item.vendors ?? []
+    const next = current.includes(vendorId)
+      ? current.filter((id) => id !== vendorId)
+      : [...current, vendorId]
+    void post('/api/admin/shield/domain-vendors', { domain: item.domain, vendors: next }, `Updated filters for ${item.domain}`)
+  }
+
+  const resetDomainVendors = (domain: string) => {
+    void post('/api/admin/shield/domain-vendors', { domain, vendors: [] }, `${domain}: using all enabled filters`)
   }
 
   const bulkToggle = (blocked: boolean) => {
@@ -200,40 +214,101 @@ export function AdminShield() {
         </div>
 
         <div className="admin__users" style={{ marginTop: 12 }}>
-          {filteredDomains.map((item) => (
-            <div
-              key={item.domain}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '10px 14px',
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
-              }}
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <strong style={{ fontSize: 14 }}>{item.domain}</strong>
-                <span style={{ fontSize: 12, color: '#9398a0' }}>
-                  {item.blocked ? 'Blocking web filter bots' : 'Unblocked (normal traffic)'}
-                  {item.hits > 0 ? ` · ${item.hits} blocked` : ''}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="admin__chip"
-                disabled={saving}
+          {filteredDomains.map((item) => {
+            const isExpanded = expandedDomain === item.domain
+            const selectedNames = (item.vendors ?? [])
+              .map((id) => data?.vendors.find((v) => v.id === id)?.name.split(' / ')[0] ?? id)
+            return (
+              <div
+                key={item.domain}
                 style={{
-                  background: item.blocked ? 'rgba(239, 68, 68, 0.18)' : 'rgba(34, 197, 94, 0.14)',
-                  borderColor: item.blocked ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.4)',
-                  color: item.blocked ? '#fca5a5' : '#86efac',
+                  borderBottom: '1px solid rgba(255,255,255,0.06)',
+                  padding: '10px 14px',
                 }}
-                onClick={() => toggleDomain(item.domain, !item.blocked)}
               >
-                {item.blocked ? 'Blocked (Click to Unblock)' : 'Unblocked (Click to Block)'}
-              </button>
-            </div>
-          ))}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <strong style={{ fontSize: 14 }}>{item.domain}</strong>
+                    <span style={{ fontSize: 12, color: '#9398a0' }}>
+                      {!item.blocked
+                        ? 'Unblocked (normal traffic)'
+                        : selectedNames.length > 0
+                          ? `Blocking only: ${selectedNames.join(', ')}`
+                          : 'Blocking all enabled web filters'}
+                      {item.hits > 0 ? ` · ${item.hits} blocked` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="admin__chip"
+                      onClick={() => setExpandedDomain(isExpanded ? null : item.domain)}
+                    >
+                      {selectedNames.length > 0 ? `Filters (${selectedNames.length})` : 'Pick Filters'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin__chip"
+                      disabled={saving}
+                      style={{
+                        background: item.blocked ? 'rgba(239, 68, 68, 0.18)' : 'rgba(34, 197, 94, 0.14)',
+                        borderColor: item.blocked ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.4)',
+                        color: item.blocked ? '#fca5a5' : '#86efac',
+                      }}
+                      onClick={() => toggleDomain(item.domain, !item.blocked)}
+                    >
+                      {item.blocked ? 'Blocked' : 'Unblocked'}
+                    </button>
+                  </div>
+                </div>
+                {isExpanded && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10, paddingTop: 10, borderTop: '1px dashed rgba(255,255,255,0.08)' }}>
+                    <button
+                      type="button"
+                      className="admin__chip"
+                      disabled={saving}
+                      style={{
+                        fontSize: 11.5,
+                        background: !item.vendors?.length ? 'rgba(139, 92, 246, 0.25)' : 'transparent',
+                        borderColor: !item.vendors?.length ? 'rgba(139, 92, 246, 0.6)' : 'rgba(255,255,255,0.12)',
+                      }}
+                      onClick={() => resetDomainVendors(item.domain)}
+                    >
+                      All Enabled
+                    </button>
+                    {(data?.vendors ?? []).map((v) => {
+                      const active = item.vendors?.includes(v.id)
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          className="admin__chip"
+                          disabled={saving}
+                          style={{
+                            fontSize: 11.5,
+                            background: active ? 'rgba(239, 68, 68, 0.22)' : 'rgba(255,255,255,0.03)',
+                            borderColor: active ? 'rgba(239, 68, 68, 0.6)' : 'rgba(255,255,255,0.12)',
+                            color: active ? '#fca5a5' : '#cbd5e1',
+                          }}
+                          onClick={() => toggleDomainVendor(item, v.id)}
+                        >
+                          {v.name.split(' / ')[0]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </section>
 
