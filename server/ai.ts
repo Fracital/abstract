@@ -33,7 +33,7 @@ type Budget = { limit: number; spent: number; remaining: number; resetAt: string
 type UsageEntry = { day: string; spent: number }
 type Ledger = { users: Record<string, UsageEntry> }
 
-const DEFAULT_DAILY_LIMIT = 30_000
+const DEFAULT_DAILY_LIMIT = 250_000
 const DEFAULT_GLOBAL_DAILY_LIMIT = 600_000
 const DEFAULT_MAX_OUTPUT = 768
 const MAX_OUTPUT_CAP = 2048

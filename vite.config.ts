@@ -128,7 +128,7 @@ export default defineConfig(({ mode }) => {
   const ai = {
     apiBase: env.ai_base,
     apiKey: env.ai_key,
-    userDailyTokenLimit: Number(env.ai_user_daily_token_limit) || 30_000,
+    userDailyTokenLimit: Number(env.ai_user_daily_token_limit) || 250_000,
     maxOutputTokens: Number(env.ai_max_output_tokens) || 768,
     usageFile: env.ai_usage_file || 'data/ai-user-token-usage.json',
     hcaptchaSiteKey: env.ai_hcaptcha_site_key,
