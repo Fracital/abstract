@@ -11,6 +11,7 @@ import {
   type ChatRole,
 } from '../chat-api'
 import { AdminAi } from './admin-ai'
+import { AdminShield } from './admin-shield'
 import { AdminUpdates } from './admin-updates'
 import { AdminOperations, type AdminOpsTab } from './admin-ops'
 // Admin reuses the shared `.settings*` layout (page padding + card chrome); import
@@ -56,10 +57,11 @@ const ROLES: { value: ChatRole; label: string }[] = [
   { value: 'admin', label: 'Admin' },
 ]
 
-const ADMIN_TABS: { id: 'overview' | 'messages' | 'ai' | 'updates' | AdminOpsTab; label: string }[] = [
+const ADMIN_TABS: { id: 'overview' | 'messages' | 'ai' | 'shield' | 'updates' | AdminOpsTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'messages', label: 'Messages' },
   { id: 'ai', label: 'AI' },
+  { id: 'shield', label: 'Filter Shield' },
   { id: 'updates', label: 'Updates' },
   { id: 'system', label: 'System' },
   { id: 'cloudflare', label: 'Cloudflare' },
@@ -460,7 +462,7 @@ function Admin() {
           </div>
         </section>
 
-        </> : tab === 'messages' ? <AdminMessages /> : tab === 'ai' ? <AdminAi isOwner={isOwner} /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
+        </> : tab === 'messages' ? <AdminMessages /> : tab === 'ai' ? <AdminAi isOwner={isOwner} /> : tab === 'shield' ? <AdminShield /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
       </div>

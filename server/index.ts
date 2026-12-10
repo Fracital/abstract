@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream'
 import { brotliCompressSync, constants as zlibConstants, createBrotliCompress, createGzip, gzipSync } from 'node:zlib'
 import { handleAiAdmin } from './ai-admin.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './ai.ts'
+import { checkFilterShield, handleFilterShieldAdmin } from './filter-shield.ts'
 import { BLOX_PREFIX, createBloxHandler } from './blox.ts'
 import { createChat } from './chat.ts'
 import { createMintHandler, toNodeListener } from './refract-roblox-mint.js'
@@ -25,7 +26,7 @@ try {
 const ai: AiConfig = {
   apiBase: process.env.ai_base,
   apiKey: process.env.ai_key,
-  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 250_000,
+  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 30_000,
   maxOutputTokens: Number(process.env.ai_max_output_tokens) || 768,
   usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
@@ -170,6 +171,10 @@ createServer((request, response) => {
       })
     })
   }
+  if (pathname === '/api/admin/shield' || pathname.startsWith('/api/admin/shield/')) {
+    return void handleFilterShieldAdmin(request, response, { isAdmin: (incoming) => handleChat.isAdmin(incoming) })
+  }
+  if (checkFilterShield(request, response, hostOf(request), pathname)) return
   if (pathname === '/api/updates') return void handleUpdates(request, response)
   if (pathname === '/api/admin/updates') return void handleAdminUpdates(request, response)
   if (pathname === '/api/ai/chat') return void handleAiChat(request, response, ai)

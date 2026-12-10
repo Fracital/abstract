@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import { handleAiAdmin } from './server/ai-admin.ts'
+import { handleFilterShieldAdmin } from './server/filter-shield.ts'
 import { handleAiChat, handleAiModels, type AiConfig } from './server/ai.ts'
 import { createChat } from './server/chat.ts'
 import { handleGameProxy } from './server/games.ts'
@@ -88,6 +89,8 @@ function adminServer(getChat: () => ReturnType<typeof createChat>, ai: AiConfig)
         spaceshipApiSecret: process.env.SPACESHIP_API_SECRET,
         ...admin,
       })
+    } else if (path === '/api/admin/shield' || path.startsWith('/api/admin/shield/')) {
+      void handleFilterShieldAdmin(request, response, { isAdmin: admin.isAdmin })
     } else if (path === '/api/admin/ai' || path.startsWith('/api/admin/ai/')) {
       void handleAiAdmin(request, response, { ai, ...admin, userName: (id) => getChat().nameOf(id) })
     } else if (path === '/api/updates') {
@@ -128,7 +131,7 @@ export default defineConfig(({ mode }) => {
   const ai = {
     apiBase: env.ai_base,
     apiKey: env.ai_key,
-    userDailyTokenLimit: Number(env.ai_user_daily_token_limit) || 250_000,
+    userDailyTokenLimit: Number(env.ai_user_daily_token_limit) || 30_000,
     maxOutputTokens: Number(env.ai_max_output_tokens) || 768,
     usageFile: env.ai_usage_file || 'data/ai-user-token-usage.json',
     hcaptchaSiteKey: env.ai_hcaptcha_site_key,
