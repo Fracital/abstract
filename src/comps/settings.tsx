@@ -327,7 +327,7 @@ function ClearDataButton() {
   )
 }
 
-function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
+function Settings(_props: { onOpenPlans?: () => void }) {
   const settings = useSettings()
   const [creditsOpen, setCreditsOpen] = useState(false)
 
@@ -335,16 +335,6 @@ function Settings({ onOpenPlans }: { onOpenPlans?: () => void }) {
     <main className="settings">
       <div className="settings__list">
         <h1 className="settings__title">Settings</h1>
-
-        {onOpenPlans && (
-          <button type="button" className="settings__upgrade" onClick={onOpenPlans}>
-            <span className="settings__upgrade-text">
-              <strong>Upgrade your plan</strong>
-              <em>Faster servers, premium AI, and priority cloud gaming.</em>
-            </span>
-            <span className="settings__upgrade-cta">View plans →</span>
-          </button>
-        )}
 
         <section className="settings__card">
           <h2 className="settings__card-header">Appearance</h2>

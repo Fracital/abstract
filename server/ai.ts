@@ -34,14 +34,14 @@ type Budget = { limit: number; spent: number; remaining: number; resetAt: string
 type UsageEntry = { day: string; spent: number }
 type Ledger = { users: Record<string, UsageEntry> }
 
-const DEFAULT_DAILY_LIMIT = 15_000
-const DEFAULT_GLOBAL_DAILY_LIMIT = 300_000
-const DEFAULT_MAX_OUTPUT = 384
+const DEFAULT_DAILY_LIMIT = 30_000
+const DEFAULT_GLOBAL_DAILY_LIMIT = 600_000
+const DEFAULT_MAX_OUTPUT = 768
 const MAX_OUTPUT_CAP = 2048
-const MAX_INPUT_CHARS = 6_000
+const MAX_INPUT_CHARS = 12_000
 const MAX_BODY_BYTES = 8_000_000
 const MAX_IMAGES = 6
-const RATE_LIMITS = { minute: { max: 5, ms: 60_000 }, day: { max: 40, ms: 86_400_000 } }
+const RATE_LIMITS = { minute: { max: 10, ms: 60_000 }, day: { max: 80, ms: 86_400_000 } }
 const hits = new Map<string, number[]>()
 const inFlight = new Map<string, number>()
 

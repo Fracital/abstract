@@ -25,8 +25,8 @@ try {
 const ai: AiConfig = {
   apiBase: process.env.ai_base,
   apiKey: process.env.ai_key,
-  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 15_000,
-  maxOutputTokens: Number(process.env.ai_max_output_tokens) || 384,
+  userDailyTokenLimit: Number(process.env.ai_user_daily_token_limit) || 30_000,
+  maxOutputTokens: Number(process.env.ai_max_output_tokens) || 768,
   usageFile: process.env.ai_usage_file || 'data/ai-user-token-usage.json',
   hcaptchaSiteKey: process.env.ai_hcaptcha_site_key,
   hcaptchaSecretKey: process.env.ai_hcaptcha_secret_key,
