@@ -14,7 +14,6 @@ import {
   setModelEnabled,
   type Provider,
 } from './ai-models.ts'
-import { captchaOff, hcaptchaReady, verifyHcaptcha } from './hcaptcha.ts'
 import { checkAntiScrape, extractClientIp, issueChallenge, verifyChallenge } from './anti-scrape.ts'
 import { mullvadFetch } from './mullvad.ts'
 
@@ -222,28 +221,22 @@ export async function handleAiChat(request: IncomingMessage, response: ServerRes
   }
   if (request.method !== 'POST') return send(405, { error: 'method not allowed' })
   // Signed-in users may make AI requests from VPN/datacenter IPs; anonymous users
-  // are still VPN-blocked. Captcha, proof-of-work, and bot/header checks all remain.
   const userId = config.getUserId?.(request) ?? null
-  const scrapeCheck = await checkAntiScrape(request, { skipIpIntel: Boolean(userId) })
+  if (!userId) return send(401, { error: 'sign in to use ai' })
+  const scrapeCheck = await checkAntiScrape(request)
   if (scrapeCheck.blocked) return send(403, { error: scrapeCheck.reason || 'request blocked' })
   if (!verifyChallenge(request.headers['x-ai-proof']?.toString(), scrapeCheck.ip)) {
     return send(403, { error: 'browser verification required' })
   }
 
-  const identity = userId ? `u:${userId}` : `ip:${scrapeCheck.ip}`
-  const needCaptcha = !captchaOff(request) && hcaptchaReady(config)
-  // Rate-limit per authenticated user so School NATs don't collide; fall back to IP for anonymous users.
+  const identity = `u:${userId}`
+  // Rate-limit per authenticated user so School NATs don't collide.
   const limited = rateLimit([identity])
   if (limited) {
     response.setHeader('retry-after', '60')
     return send(429, { error: limited })
   }
   if ((inFlight.get(identity) ?? 0) >= 1) return send(429, { error: 'wait for your current ai request to finish' })
-
-  if (needCaptcha) {
-    const captchaToken = request.headers['x-hcaptcha-token']?.toString() ?? ''
-    if (!(await verifyHcaptcha(captchaToken, request, config))) return send(403, { error: 'complete the security check and try again' })
-  }
 
   let reservation: { day: string; tokens: number } | null = null
   let actualTokens = 0
@@ -530,13 +523,12 @@ export function handleAiModels(request: IncomingMessage, response: ServerRespons
   const userId = config.getUserId?.(request) ?? null
   const ip = extractClientIp(request)
   const identity = userId ? `u:${userId}` : `ip:${ip}`
-  const captchaSiteKey = !captchaOff(request) && hcaptchaReady(config) ? config.hcaptchaSiteKey : null
   response.end(JSON.stringify({
     models: availableModels(),
     default: getDefaultModel(),
     down: downModels(),
     budget: budgetFor(config, identity),
-    hcaptchaSiteKey: captchaSiteKey,
+    hcaptchaSiteKey: null,
     challenge: issueChallenge(ip),
   }))
 }
