@@ -364,15 +364,26 @@ function Admin() {
   }
 
   return (
-    <main className="settings admin">
-      <div className="settings__list">
-        <h1 className="settings__title">Admin</h1>
+    <main className="settings admin admin--sidebar">
+      <div className="admin__layout">
+        <aside className="admin__sidebar" aria-label="Admin dashboard sections">
+          <h1 className="settings__title admin__sidebar-title">Admin</h1>
+          <nav className="admin__nav">
+            {visibleTabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`admin__nav-item ${tab === item.id ? 'admin__nav-item--active' : ''}`}
+                onClick={() => setTab(item.id)}
+                aria-current={tab === item.id ? 'page' : undefined}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </aside>
 
-        <nav className="admin__tabs" aria-label="Admin dashboard sections">
-          {visibleTabs.map((item) => (
-            <button key={item.id} type="button" className={`admin__tab ${tab === item.id ? 'admin__tab--active' : ''}`} onClick={() => setTab(item.id)} aria-current={tab === item.id ? 'page' : undefined}>{item.label}</button>
-          ))}
-        </nav>
+        <div className="admin__main">
 
         {!visibleTabs.some(item => item.id === tab) ? null : tab === 'overview' ? <>
           {error && <p className="admin__error">{error}</p>}
@@ -465,6 +476,7 @@ function Admin() {
         </> : tab === 'messages' ? <AdminMessages /> : tab === 'ai' ? <AdminAi isOwner={isOwner} /> : tab === 'shield' ? <AdminShield /> : tab === 'updates' ? <AdminUpdates /> : <AdminOperations tab={tab} />}
 
         <footer className="settings__footer">abstract · admin</footer>
+        </div>
       </div>
 
       {toast && <div className="admin__toast">{toast}</div>}

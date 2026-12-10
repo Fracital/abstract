@@ -2046,14 +2046,6 @@ export function createChat(
       if (sql.account.get(name)) throw new ChatError(409, 'that username is taken')
       if (!owner) {
         limit(`register:${address}`, 40, 3_600_000, 'too many new accounts from this network, try again later')
-        // One account per device: block if this device already has a live account.
-        const device = deviceId(request, body)
-        if (device) {
-          const existing = sql.deviceAccounts.all(device) as { id: number; banned: number }[]
-          if (existing.some((row) => Number(row.banned) === 0)) {
-            throw new ChatError(409, 'this device already has an account')
-          }
-        }
       }
       const result = sql.createUser.run(name, await hashSecret(password), Date.now(), owner ? 'owner' : 'member')
       const id = Number(result.lastInsertRowid)
