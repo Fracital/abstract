@@ -11,6 +11,7 @@ import {
 } from 'react'
 import Markdown from './markdown'
 import { chatApi, type ChatSession } from '../chat-api'
+import AuthCard from './auth'
 import { useHCaptcha } from './hcaptcha'
 import {
   ArrowUpIcon,
@@ -967,7 +968,7 @@ function Ai({ onNavigate }: AiProps) {
       </main>
     )
   }
-  if (!session) return <AiChat key="guest" onNavigate={onNavigate} accountId={0} />
+  if (!session) return <AuthCard onSignedIn={setSession} />
   return <AiChat key={session.profile.id} onNavigate={onNavigate} accountId={session.profile.id} />
 }
 
