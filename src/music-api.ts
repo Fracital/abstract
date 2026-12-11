@@ -1,3 +1,5 @@
+export type MusicProvider = 'auto' | 'jiosaavn' | 'deezer' | 'jamendo'
+
 export type MusicTrack = {
   id: number | string
   title: string
@@ -8,7 +10,7 @@ export type MusicTrack = {
   artwork: string
   duration: number
   explicit?: boolean
-  source?: 'tidal' | 'ytm'
+  source?: 'tidal' | 'ytm' | 'jiosaavn' | 'deezer' | 'jamendo'
 }
 
 export type MusicAlbum = {
@@ -50,7 +52,8 @@ async function call<T>(path: string): Promise<T> {
 
 export const musicApi = {
   browse: () => call<Browse>('browse'),
-  search: (query: string) => call<SearchResults>(`search?q=${encodeURIComponent(query)}&limit=30`),
+  search: (query: string, provider: MusicProvider = 'auto') =>
+    call<SearchResults>(`search?q=${encodeURIComponent(query)}&limit=30&provider=${encodeURIComponent(provider)}`),
   album: (id: number) => call<AlbumPage>(`album/${id}`),
   similarAlbums: (id: number) => call<{ albums: MusicAlbum[] }>(`album/${id}/similar`),
   artist: (id: number) => call<ArtistPage>(`artist/${id}`),

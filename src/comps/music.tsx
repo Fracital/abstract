@@ -20,6 +20,7 @@ import {
   type Browse,
   type MusicAlbum,
   type MusicArtist,
+  type MusicProvider,
   type MusicTrack,
   type SearchResults,
 } from '../music-api'
@@ -374,8 +375,10 @@ function HomeView({ go }: { go: Go }) {
   )
 }
 
-function SearchView({ query, go }: { query: string; go: Go }) {
-  const search = useLoad(() => remember<SearchResults>(`search:${query.toLowerCase()}`, () => musicApi.search(query)))
+function SearchView({ query, provider, go }: { query: string; provider: MusicProvider; go: Go }) {
+  const search = useLoad(() =>
+    remember<SearchResults>(`search:${provider}:${query.toLowerCase()}`, () => musicApi.search(query, provider)),
+  )
   if (!search.data) return <Status error={search.error} onRetry={search.retry} />
   const { items, albums, artists } = search.data
   const top = artists.find((artist) => artist.name.toLowerCase() === query.trim().toLowerCase())
@@ -898,6 +901,20 @@ function Music() {
   const [query, setQuery] = useState('')
   const [queueOpen, setQueueOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
+  const [provider, setProvider] = useState<MusicProvider>(() => {
+    try {
+      const saved = localStorage.getItem('abs:music:provider')
+      if (saved === 'auto' || saved === 'jiosaavn' || saved === 'deezer' || saved === 'jamendo') return saved
+    } catch {}
+    return 'auto'
+  })
+
+  const changeProvider = (next: MusicProvider) => {
+    setProvider(next)
+    try {
+      localStorage.setItem('abs:music:provider', next)
+    } catch {}
+  }
   const scrollRef = useRef<HTMLDivElement>(null)
   const view = history[history.length - 1]
 
@@ -985,6 +1002,27 @@ function Music() {
               spellCheck={false}
             />
           </form>
+          <select
+            aria-label="music source"
+            value={provider}
+            onChange={(event) => changeProvider(event.target.value as MusicProvider)}
+            style={{
+              height: 36,
+              padding: '0 10px',
+              borderRadius: 10,
+              border: '1px solid rgba(255,255,255,0.12)',
+              background: 'rgba(255,255,255,0.06)',
+              color: '#fff',
+              fontSize: 12.5,
+              cursor: 'pointer',
+              flex: 'none',
+            }}
+          >
+            <option value="auto" style={{ background: '#111', color: '#fff' }}>Auto (Fallback)</option>
+            <option value="jiosaavn" style={{ background: '#111', color: '#fff' }}>JioSaavn</option>
+            <option value="deezer" style={{ background: '#111', color: '#fff' }}>Deezer</option>
+            <option value="jamendo" style={{ background: '#111', color: '#fff' }}>Jamendo</option>
+          </select>
         </header>
 
         <div className="music-body">
@@ -992,7 +1030,7 @@ function Music() {
           <div ref={scrollRef} className="music-scroll" hidden={lyricsOpen}>
             {view.kind === 'home' && <HomeView go={go} />}
             {view.kind === 'library' && <LibraryView go={go} />}
-            {view.kind === 'search' && <SearchView key={view.query} query={view.query} go={go} />}
+            {view.kind === 'search' && <SearchView key={`${provider}:${view.query}`} query={view.query} provider={provider} go={go} />}
             {view.kind === 'album' && <AlbumView key={view.id} id={view.id} go={go} />}
             {view.kind === 'artist' && <ArtistView key={view.id} id={view.id} go={go} />}
           </div>
