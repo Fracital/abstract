@@ -8,7 +8,7 @@ const K = '9f3c71a2d05e4b86c1f72a93' // change this to rotate the obfuscation
 // Your Cloudflare domain pool. The loader fails over across all of them and
 // keeps whichever actually serves the app (others get skipped by the probe).
 const DOMAINS = [
-  'abstracteducation.loan', 'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
+  'amoreeducation.cc', 'antizionistleague.org', 'arizonahealthcarecoverage.org',
   'arizonahealthcarehelp.org', 'artemata.it', 'cchealthdev.org', 'commonsensehealthcare.org',
   'communityfunduganda.org', 'dnscheleos.nl', 'edmundcheneyfoundation.org', 'estheticsbyabby.com',
   'excellencelibrary.org', 'georgiafoodforhealth.org', 'healthallianceintegratedcare.org', 'honestmechanic.org',
