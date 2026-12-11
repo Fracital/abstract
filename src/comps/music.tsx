@@ -904,7 +904,7 @@ function Music() {
   const [provider, setProvider] = useState<MusicProvider>(() => {
     try {
       const saved = localStorage.getItem('abs:music:provider')
-      if (saved === 'auto' || saved === 'jiosaavn' || saved === 'deezer' || saved === 'jamendo') return saved
+      if (saved === 'auto' || saved === 'soundcloud' || saved === 'apple' || saved === 'jiosaavn' || saved === 'deezer' || saved === 'jamendo') return saved
     } catch {}
     return 'auto'
   })
@@ -1019,6 +1019,8 @@ function Music() {
             }}
           >
             <option value="auto" style={{ background: '#111', color: '#fff' }}>Auto (Fallback)</option>
+            <option value="soundcloud" style={{ background: '#111', color: '#fff' }}>SoundCloud API</option>
+            <option value="apple" style={{ background: '#111', color: '#fff' }}>Apple Music</option>
             <option value="jiosaavn" style={{ background: '#111', color: '#fff' }}>JioSaavn</option>
             <option value="deezer" style={{ background: '#111', color: '#fff' }}>Deezer</option>
             <option value="jamendo" style={{ background: '#111', color: '#fff' }}>Jamendo</option>

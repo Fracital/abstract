@@ -1,4 +1,4 @@
-export type MusicProvider = 'auto' | 'jiosaavn' | 'deezer' | 'jamendo'
+export type MusicProvider = 'auto' | 'soundcloud' | 'apple' | 'jiosaavn' | 'deezer' | 'jamendo'
 
 export type MusicTrack = {
   id: number | string
@@ -10,7 +10,7 @@ export type MusicTrack = {
   artwork: string
   duration: number
   explicit?: boolean
-  source?: 'tidal' | 'ytm' | 'jiosaavn' | 'deezer' | 'jamendo'
+  source?: 'tidal' | 'ytm' | 'soundcloud' | 'apple' | 'jiosaavn' | 'deezer' | 'jamendo'
 }
 
 export type MusicAlbum = {
