@@ -213,6 +213,22 @@ async function fallbackStreamByQuery(title: string, artist: string, request: Inc
 export function proxyMusic(upstream: string, request: IncomingMessage, response: ServerResponse) {
   const parsed = new URL(request.url ?? '/', 'http://localhost')
 
+  // Proxy album art for Deezer / JioSaavn / Jamendo directly (x8rr-music only allowlists Tidal/YTM hosts)
+  if (parsed.pathname === '/api/music/art') {
+    const rawUrl = parsed.searchParams.get('u') ?? ''
+    try {
+      const imgUrl = new URL(rawUrl)
+      const h = imgUrl.hostname.toLowerCase()
+      if (
+        (imgUrl.protocol === 'https:' || imgUrl.protocol === 'http:') &&
+        (h.endsWith('dzcdn.net') || h.endsWith('saavncdn.com') || h.endsWith('jamendo.com'))
+      ) {
+        pipeRemoteAudio(imgUrl.toString(), request, response)
+        return
+      }
+    } catch {}
+  }
+
   // Multi-provider search
   if (parsed.pathname === '/api/music/search') {
     const provider = (parsed.searchParams.get('provider') ?? 'auto').toLowerCase()
