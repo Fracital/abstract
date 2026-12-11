@@ -5,7 +5,7 @@ import { request as httpsRequest } from 'node:https'
 const FORWARDED = ['range', 'accept', 'accept-encoding', 'if-none-match', 'if-modified-since', 'if-range', 'content-type']
 
 export const DEFAULT_MUSIC_UPSTREAM = 'http://localhost:2010'
-const JAMENDO_CLIENT_ID = process.env.JAMENDO_CLIENT_ID || '56d30c95'
+const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
 
 type TrackItem = {
   id: string | number
@@ -15,7 +15,23 @@ type TrackItem = {
   artwork: string
   duration: number
   explicit?: boolean
-  source: 'tidal' | 'ytm' | 'jiosaavn' | 'deezer' | 'jamendo' | 'soundcloud' | 'apple'
+  source: 'tidal' | 'ytm' | 'soundcloud' | 'jiosaavn'
+}
+
+function sendJson(response: ServerResponse, status: number, payload: unknown) {
+  response.statusCode = status
+  response.setHeader('content-type', 'application/json; charset=utf-8')
+  response.setHeader('cache-control', 'no-store')
+  response.end(JSON.stringify(payload))
+}
+
+function decodeHtml(str: string): string {
+  return str
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&#039;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
 }
 
 let scClientId = ''
@@ -24,7 +40,7 @@ let scClientIdAt = 0
 async function getSoundCloudClientId(): Promise<string> {
   if (scClientId && Date.now() - scClientIdAt < 12 * 60 * 60 * 1000) return scClientId
   const html = await fetch('https://soundcloud.com/', {
-    headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' },
+    headers: { 'user-agent': BROWSER_UA },
     signal: AbortSignal.timeout(8_000),
   }).then((r) => (r.ok ? r.text() : ''))
   const scripts = [...html.matchAll(/<script crossorigin src="([^"]+)"/g)].map((m) => m[1])
@@ -92,58 +108,6 @@ async function resolveSoundCloudStream(id: string): Promise<string | null> {
   return media.url || null
 }
 
-async function searchApple(query: string, limit = 30): Promise<TrackItem[]> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`
-  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
-  if (!res.ok) return []
-  const data = (await res.json()) as {
-    results?: {
-      trackId: number
-      trackName?: string
-      artistName?: string
-      collectionName?: string
-      artworkUrl100?: string
-      trackTimeMillis?: number
-      trackExplicitness?: string
-    }[]
-  }
-  return (data.results ?? []).map((t) => ({
-    id: t.trackId,
-    title: t.trackName || 'Untitled',
-    artist: t.artistName || 'Unknown Artist',
-    album: t.collectionName || '',
-    artwork: (t.artworkUrl100 || '').replace('100x100bb', '500x500bb'),
-    duration: Math.round((t.trackTimeMillis || 0) / 1000),
-    explicit: t.trackExplicitness === 'explicit',
-    source: 'apple' as const,
-  }))
-}
-
-async function resolveAppleStream(id: string): Promise<string | null> {
-  const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}`, {
-    signal: AbortSignal.timeout(8_000),
-  })
-  if (!res.ok) return null
-  const data = (await res.json()) as { results?: { previewUrl?: string }[] }
-  return data.results?.[0]?.previewUrl || null
-}
-
-function sendJson(response: ServerResponse, status: number, payload: unknown) {
-  response.statusCode = status
-  response.setHeader('content-type', 'application/json; charset=utf-8')
-  response.setHeader('cache-control', 'no-store')
-  response.end(JSON.stringify(payload))
-}
-
-function decodeHtml(str: string): string {
-  return str
-    .replaceAll('&quot;', '"')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&#039;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-}
-
 function decryptJioSaavnUrl(encrypted: string): string {
   try {
     const decipher = createDecipheriv('des-ecb', Buffer.from('38346591', 'utf8'), null)
@@ -158,7 +122,7 @@ function decryptJioSaavnUrl(encrypted: string): string {
 async function searchJioSaavn(query: string, limit = 30): Promise<TrackItem[]> {
   const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&q=${encodeURIComponent(query)}&n=${limit}`
   const res = await fetch(url, {
-    headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' },
+    headers: { 'user-agent': BROWSER_UA },
     signal: AbortSignal.timeout(8_000),
   })
   if (!res.ok) return []
@@ -190,7 +154,7 @@ async function searchJioSaavn(query: string, limit = 30): Promise<TrackItem[]> {
 async function resolveJioSaavnStream(id: string): Promise<string | null> {
   const url = `https://www.jiosaavn.com/api.php?__call=song.getDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&pids=${encodeURIComponent(id)}`
   const res = await fetch(url, {
-    headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' },
+    headers: { 'user-agent': BROWSER_UA },
     signal: AbortSignal.timeout(8_000),
   })
   if (!res.ok) return null
@@ -200,73 +164,10 @@ async function resolveJioSaavnStream(id: string): Promise<string | null> {
   return decryptJioSaavnUrl(enc) || null
 }
 
-async function searchDeezer(query: string, limit = 30): Promise<TrackItem[]> {
-  const url = `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${limit}`
-  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
-  if (!res.ok) return []
-  const data = (await res.json()) as {
-    data?: {
-      id: number
-      title: string
-      duration: number
-      explicit_lyrics?: boolean
-      artist?: { name?: string }
-      album?: { title?: string; cover_big?: string; cover_medium?: string }
-    }[]
-  }
-  return (data.data ?? []).map((t) => ({
-    id: t.id,
-    title: t.title,
-    artist: t.artist?.name ?? 'Unknown Artist',
-    album: t.album?.title ?? '',
-    artwork: t.album?.cover_big || t.album?.cover_medium || '',
-    duration: t.duration || 0,
-    explicit: Boolean(t.explicit_lyrics),
-    source: 'deezer',
-  }))
-}
-
-async function resolveDeezerStream(id: string): Promise<string | null> {
-  const res = await fetch(`https://api.deezer.com/track/${encodeURIComponent(id)}`, {
-    signal: AbortSignal.timeout(8_000),
-  })
-  if (!res.ok) return null
-  const data = (await res.json()) as { preview?: string }
-  return data.preview || null
-}
-
-async function searchJamendo(query: string, limit = 30): Promise<TrackItem[]> {
-  const url = `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(JAMENDO_CLIENT_ID)}&format=json&limit=${limit}&search=${encodeURIComponent(query)}&audioformat=mp32`
-  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
-  if (!res.ok) return []
-  const data = (await res.json()) as {
-    results?: { id: string; name: string; artist_name: string; album_name?: string; album_image?: string; image?: string; duration: number }[]
-  }
-  return (data.results ?? []).map((t) => ({
-    id: t.id,
-    title: t.name,
-    artist: t.artist_name || 'Unknown Artist',
-    album: t.album_name || '',
-    artwork: t.album_image || t.image || '',
-    duration: Number(t.duration) || 0,
-    source: 'jamendo',
-  }))
-}
-
-async function resolveJamendoStream(id: string): Promise<string | null> {
-  const url = `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(JAMENDO_CLIENT_ID)}&format=json&id=${encodeURIComponent(id)}&audioformat=mp32`
-  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) })
-  if (!res.ok) return null
-  const data = (await res.json()) as { results?: { audio?: string }[] }
-  return data.results?.[0]?.audio || null
-}
-
 function pipeRemoteAudio(audioUrl: string, request: IncomingMessage, response: ServerResponse) {
   const target = new URL(audioUrl)
   const send = target.protocol === 'https:' ? httpsRequest : httpRequest
-  const headers: Record<string, string> = {
-    'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
-  }
+  const headers: Record<string, string> = { 'user-agent': BROWSER_UA }
   for (const name of ['range', 'if-range']) {
     const val = request.headers[name]
     if (typeof val === 'string') headers[name] = val
@@ -317,60 +218,32 @@ async function fallbackStreamByQuery(title: string, artist: string, request: Inc
       }
     }
   } catch {}
-  try {
-    const dz = await searchDeezer(q, 3)
-    if (dz[0]) {
-      const url = await resolveDeezerStream(String(dz[0].id))
-      if (url) {
-        pipeRemoteAudio(url, request, response)
-        return true
-      }
-    }
-  } catch {}
   return false
 }
 
 export function proxyMusic(upstream: string, request: IncomingMessage, response: ServerResponse) {
   const parsed = new URL(request.url ?? '/', 'http://localhost')
 
-  // Proxy album art for Deezer / JioSaavn / Jamendo directly (x8rr-music only allowlists Tidal/YTM hosts)
   if (parsed.pathname === '/api/music/art') {
     const rawUrl = parsed.searchParams.get('u') ?? ''
     try {
       const imgUrl = new URL(rawUrl)
       const h = imgUrl.hostname.toLowerCase()
-      if (
-        (imgUrl.protocol === 'https:' || imgUrl.protocol === 'http:') &&
-        (h.endsWith('dzcdn.net') ||
-          h.endsWith('saavncdn.com') ||
-          h.endsWith('jamendo.com') ||
-          h.endsWith('sndcdn.com') ||
-          h.endsWith('mzstatic.com'))
-      ) {
+      if ((imgUrl.protocol === 'https:' || imgUrl.protocol === 'http:') && (h.endsWith('sndcdn.com') || h.endsWith('saavncdn.com'))) {
         pipeRemoteAudio(imgUrl.toString(), request, response)
         return
       }
     } catch {}
   }
 
-  // Multi-provider search
   if (parsed.pathname === '/api/music/search') {
     const provider = (parsed.searchParams.get('provider') ?? 'auto').toLowerCase()
     const q = (parsed.searchParams.get('q') ?? '').trim()
     const limit = Math.min(50, Math.max(1, Number(parsed.searchParams.get('limit')) || 30))
-    if (provider === 'jiosaavn' || provider === 'deezer' || provider === 'jamendo' || provider === 'soundcloud' || provider === 'apple') {
+    if (provider === 'soundcloud' || provider === 'jiosaavn') {
       void (async () => {
         try {
-          const items =
-            provider === 'jiosaavn'
-              ? await searchJioSaavn(q, limit)
-              : provider === 'deezer'
-                ? await searchDeezer(q, limit)
-                : provider === 'jamendo'
-                  ? await searchJamendo(q, limit)
-                  : provider === 'soundcloud'
-                    ? await searchSoundCloud(q, limit)
-                    : await searchApple(q, limit)
+          const items = provider === 'soundcloud' ? await searchSoundCloud(q, limit) : await searchJioSaavn(q, limit)
           sendJson(response, 200, { items, albums: [], artists: [] })
         } catch {
           sendJson(response, 502, { error: `${provider} search failed` })
@@ -380,23 +253,13 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     }
   }
 
-  // Multi-provider direct stream
   if (parsed.pathname === '/api/music/stream') {
     const source = (parsed.searchParams.get('source') ?? '').toLowerCase()
     const id = parsed.searchParams.get('id') ?? ''
-    if (source === 'jiosaavn' || source === 'deezer' || source === 'jamendo' || source === 'soundcloud' || source === 'apple') {
+    if (source === 'soundcloud' || source === 'jiosaavn') {
       void (async () => {
         try {
-          const audioUrl =
-            source === 'jiosaavn'
-              ? await resolveJioSaavnStream(id)
-              : source === 'deezer'
-                ? await resolveDeezerStream(id)
-                : source === 'jamendo'
-                  ? await resolveJamendoStream(id)
-                  : source === 'soundcloud'
-                    ? await resolveSoundCloudStream(id)
-                    : await resolveAppleStream(id)
+          const audioUrl = source === 'soundcloud' ? await resolveSoundCloudStream(id) : await resolveJioSaavnStream(id)
           if (!audioUrl) return sendJson(response, 404, { error: `track not available on ${source}` })
           pipeRemoteAudio(audioUrl, request, response)
         } catch {
@@ -407,7 +270,6 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     }
   }
 
-  // Default: proxy to x8rr-music upstream (with automatic API fallback if stream returns 502)
   const target = new URL(request.url ?? '/', upstream)
   const send = target.protocol === 'https:' ? httpsRequest : httpRequest
   const headers: Record<string, string> = {}
