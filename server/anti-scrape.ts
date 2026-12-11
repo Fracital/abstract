@@ -30,8 +30,13 @@ function checkBrowserHeaders(request: IncomingMessage, ip: string): string | nul
     return 'automated requests are not allowed'
   }
 
+  const origin = String(request.headers.origin ?? '').trim()
+  const isAllowedStaticOrigin =
+    /^https:\/\/[a-z0-9-]+\.z\d+\.web\.core\.windows\.net$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin)
+
   const secFetchSite = String(request.headers['sec-fetch-site'] ?? '').toLowerCase()
-  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site') {
+  if (!isAllowedStaticOrigin && secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site') {
     return 'cross-site requests are not allowed'
   }
 
@@ -40,9 +45,8 @@ function checkBrowserHeaders(request: IncomingMessage, ip: string): string | nul
     .split(':')[0]
     .trim()
     .toLowerCase()
-  const origin = String(request.headers.origin ?? '').trim()
   const referer = String(request.headers.referer ?? '').trim()
-  if (host) {
+  if (host && !isAllowedStaticOrigin) {
     if (origin) {
       try {
         if (new URL(origin).hostname.toLowerCase() !== host) return 'invalid request origin'

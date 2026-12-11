@@ -171,6 +171,26 @@ createServer((request, response) => {
       })
     })
   }
+  const reqOrigin = String(request.headers.origin ?? '')
+  const allowCrossOrigin =
+    /^https:\/\/[a-z0-9-]+\.z\d+\.web\.core\.windows\.net$/i.test(reqOrigin) ||
+    /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(reqOrigin)
+  if (allowCrossOrigin) {
+    response.setHeader('Access-Control-Allow-Origin', reqOrigin)
+    response.setHeader('Access-Control-Allow-Credentials', 'true')
+    response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-AI-Proof, X-HCaptcha-Token, X-Device-Id, Range')
+    response.setHeader('Vary', 'Origin')
+    if (request.method === 'OPTIONS') {
+      response.statusCode = 204
+      return void response.end()
+    }
+  }
+  if (pathname === '/api/ping') {
+    response.setHeader('Content-Type', 'application/json; charset=utf-8')
+    response.setHeader('Cache-Control', 'no-store')
+    return void response.end('{"ok":true}')
+  }
   if (pathname === '/api/admin/shield' || pathname.startsWith('/api/admin/shield/')) {
     return void handleFilterShieldAdmin(request, response, { isAdmin: (incoming) => handleChat.isAdmin(incoming) })
   }
