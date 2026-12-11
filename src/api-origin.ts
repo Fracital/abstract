@@ -101,19 +101,40 @@ if (isStaticHost) {
 
     const path = urlStr.startsWith('/api/') ? urlStr : urlStr.slice(location.origin.length)
     const origin = await findBestOrigin(false)
+    const isPublic = path.startsWith('/api/gm/') || path.startsWith('/api/music/')
     const nextInit: RequestInit = {
       ...init,
-      credentials: init?.credentials ?? 'include',
+      credentials: isPublic ? 'omit' : (init?.credentials ?? 'include'),
     }
     try {
-      const res = await nativeFetch(`${origin}${path}`, nextInit)
-      return res
+      return await nativeFetch(`${origin}${path}`, nextInit)
     } catch {
-      // Current backend may have been blocked; re-probe and retry once
+      // Only re-probe if we don't have a working origin yet
+      if (isPublic) throw new Error('upstream fetch failed')
       resolvedOrigin = null
       const fresh = await findBestOrigin(true)
       return nativeFetch(`${fresh}${path}`, nextInit)
     }
+  }
+
+  // Route EventSource (/api/chat/events) to the resolved backend origin with credentials
+  const NativeEventSource = window.EventSource
+  if (NativeEventSource) {
+    const PatchedEventSource = function (this: EventSource, url: string | URL, init?: EventSourceInit) {
+      const urlStr = String(url)
+      if (resolvedOrigin && (urlStr.startsWith('/api/') || urlStr.startsWith(`${location.origin}/api/`))) {
+        const path = urlStr.startsWith('/api/') ? urlStr : urlStr.slice(location.origin.length)
+        return new NativeEventSource(`${resolvedOrigin}${path}`, { ...init, withCredentials: true })
+      }
+      return new NativeEventSource(url, init)
+    } as unknown as typeof EventSource
+    PatchedEventSource.prototype = NativeEventSource.prototype
+    Object.assign(PatchedEventSource, {
+      CONNECTING: NativeEventSource.CONNECTING,
+      OPEN: NativeEventSource.OPEN,
+      CLOSED: NativeEventSource.CLOSED,
+    })
+    window.EventSource = PatchedEventSource
   }
 
   // Route /wisp/ and /mwisp/ WebSockets to the best unblocked backend
