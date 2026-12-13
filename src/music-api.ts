@@ -1,3 +1,12 @@
+export type MusicSource = 'audius' | 'openverse' | 'archive' | 'radio'
+
+export const MUSIC_SOURCES: { key: MusicSource; label: string; note: string }[] = [
+  { key: 'audius', label: 'audius', note: '1M+ full songs' },
+  { key: 'openverse', label: 'openverse', note: 'CC full songs' },
+  { key: 'archive', label: 'archive.org', note: 'millions of audio' },
+  { key: 'radio', label: 'radio', note: '40k+ live stations' },
+]
+
 export type MusicTrack = {
   id: number | string
   title: string
@@ -8,7 +17,7 @@ export type MusicTrack = {
   artwork: string
   duration: number
   explicit?: boolean
-  source?: 'tidal' | 'ytm' | 'deezer'
+  source?: MusicSource | 'tidal' | 'ytm'
 }
 
 export type MusicAlbum = {
@@ -49,8 +58,9 @@ async function call<T>(path: string): Promise<T> {
 }
 
 export const musicApi = {
-  browse: () => call<Browse>('browse'),
-  search: (query: string) => call<SearchResults>(`search?q=${encodeURIComponent(query)}&limit=30`),
+  browse: (source: MusicSource = 'audius') => call<Browse>(`browse?source=${encodeURIComponent(source)}`),
+  search: (query: string, source: MusicSource = 'audius') =>
+    call<SearchResults>(`search?q=${encodeURIComponent(query)}&source=${encodeURIComponent(source)}&limit=30`),
   album: (id: number) => call<AlbumPage>(`album/${id}`),
   similarAlbums: (id: number) => call<{ albums: MusicAlbum[] }>(`album/${id}/similar`),
   artist: (id: number) => call<ArtistPage>(`artist/${id}`),
@@ -65,13 +75,13 @@ export const artUrl = (url: string | undefined) => (url ? `/api/music/art?u=${en
 export const streamUrl = (track: MusicTrack) =>
   `/api/music/stream?${new URLSearchParams({
     id: String(track.id),
-    source: track.source ?? 'tidal',
+    source: track.source ?? 'audius',
     title: track.title,
     artist: track.artist,
     duration: String(Math.round(track.duration || 0)),
   })}`
 
-export const trackKey = (track: MusicTrack) => `${track.source ?? 'tidal'}:${track.id}`
+export const trackKey = (track: MusicTrack) => `${track.source ?? 'audius'}:${track.id}`
 
 export const clock = (seconds: number) => {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'

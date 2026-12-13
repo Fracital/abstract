@@ -11,7 +11,7 @@ import { handleLunaApi } from './server/luna.ts'
 import { handleOperations } from './server/operations.ts'
 import { handleUpdates, handleUpdatesAdmin } from './server/updates.ts'
 import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.ts'
-import { DEFAULT_MUSIC_UPSTREAM } from './server/music.ts'
+import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
 function proxies(): Plugin {
@@ -20,6 +20,7 @@ function proxies(): Plugin {
     if (path === '/api/mullvad/locations') void handleMullvadLocations(request, response)
     else if (path.startsWith('/api/gm/')) void handleGameProxy(request, response)
     else if (path === '/api/luna' || path.startsWith('/api/luna/')) void handleLunaApi(request, response)
+    else if (path === '/api/music' || path.startsWith('/api/music/')) proxyMusic(process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, request, response)
     else next()
   }
   return {
@@ -112,7 +113,6 @@ function adminServer(getChat: () => ReturnType<typeof createChat>, ai: AiConfig)
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['ai_', 'CHAT_', 'MUSIC_'])
-  const music = { '/api/music': { target: env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, changeOrigin: true } }
   const allowedHosts = ['.trycloudflare.com', ...(process.env.ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean)]
   let chat: ReturnType<typeof createChat> | null = null
   const getChat = () => {
@@ -140,8 +140,8 @@ export default defineConfig(({ mode }) => {
     getUserId: (request: IncomingMessage) => getChat().getUserId(request),
   }
   return {
-    server: { proxy: music, allowedHosts },
-    preview: { proxy: music, allowedHosts },
+    server: { allowedHosts },
+    preview: { allowedHosts },
     plugins: [
       react(),
       proxies(),

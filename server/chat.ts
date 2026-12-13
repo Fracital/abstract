@@ -1,5 +1,5 @@
 import { checkAntiScrape, verifyChallenge } from './anti-scrape.ts'
-import { hasSlur } from './chat-moderation.ts'
+import { checkAutoMod, hasSlur } from './chat-moderation.ts'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -139,6 +139,10 @@ const SCHEMA = `
     created INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS messages_by_room ON messages (room_id, id);
+  CREATE TABLE IF NOT EXISTS chat_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS reads (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -660,6 +664,12 @@ export function createChat(
     setRoomLocked: db.prepare('UPDATE rooms SET locked = ? WHERE id = ?'),
     clearRoomReactions: db.prepare('DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id = ?)'),
     clearRoomMessages: db.prepare('DELETE FROM messages WHERE room_id = ?'),
+    getMeta: db.prepare('SELECT value FROM chat_meta WHERE key = ?'),
+    setMeta: db.prepare('INSERT INTO chat_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value'),
+    clearPublicRoomReactions: db.prepare(
+      "DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE room_id IN (SELECT id FROM rooms WHERE kind = 'room'))",
+    ),
+    clearPublicRoomMessages: db.prepare("DELETE FROM messages WHERE room_id IN (SELECT id FROM rooms WHERE kind = 'room')"),
     memberCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE banned = 0'),
     staffCount: db.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('owner', 'admin', 'mod')"),
     members: db.prepare(`SELECT ${USER} FROM users u ${AVATAR} WHERE u.banned = 0 ORDER BY u.name COLLATE NOCASE LIMIT 2000`),
@@ -1026,8 +1036,41 @@ export function createChat(
 
   type Place = { id: number; kind: string }
 
+  const lastPostByUser = new Map<number, { text: string; at: number }>()
+
+  const WEEKLY_RESET_MS = 7 * 24 * 60 * 60 * 1000
+  const maybeResetPublicChat = () => {
+    try {
+      const now = Date.now()
+      const row = sql.getMeta.get('last_public_reset') as { value?: string } | undefined
+      const last = row?.value ? Number(row.value) : 0
+      if (!last || !Number.isFinite(last)) {
+        sql.setMeta.run('last_public_reset', String(now))
+        return
+      }
+      if (now - last >= WEEKLY_RESET_MS) {
+        sql.clearPublicRoomReactions.run()
+        sql.clearPublicRoomMessages.run()
+        sql.setMeta.run('last_public_reset', String(now))
+      }
+    } catch {}
+  }
+  maybeResetPublicChat()
+  setInterval(maybeResetPublicChat, 60 * 60 * 1000).unref()
+
   const reviewMessage = async (request: IncomingMessage, author: Account, text: string, roomId?: number) => {
     if (author.role !== 'owner' && hasSlur(text)) throw new ChatError(400, "that message isn't allowed here — no slurs")
+    if (RANK[author.role] < RANK.mod) {
+      const reason = checkAutoMod(text)
+      if (reason) throw new ChatError(400, reason)
+      const norm = text.trim().toLowerCase()
+      const prev = lastPostByUser.get(author.id)
+      const now = Date.now()
+      if (prev && prev.text === norm && now - prev.at < 15_000) {
+        throw new ChatError(429, "please don't repeat the same message")
+      }
+      lastPostByUser.set(author.id, { text: norm, at: now })
+    }
     const current = currentUser(request)
     if (!current || current.id !== author.id || current.role !== author.role) throw new ChatError(403, 'your session changed')
     checkNotMuted(current)

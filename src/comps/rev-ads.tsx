@@ -69,9 +69,10 @@ function registerAdStatus(publisherAds: boolean) {
 // Ads are popunder + interstitial only — no on-page display/banner units anywhere.
 // Adcash AutoTag delivers the popunder/interstitial formats; rev.iq's own popunder
 // runs on main domains while its sticky/display overlays stay hidden via CSS.
-function RevAds({ hidden }: { hidden: boolean; section?: string }) {
+function RevAds({ hidden, section }: { hidden: boolean; section?: string }) {
   const { publisherAds } = usePrivacyChoices()
   const s3Embed = isS3Embed()
+  const inBrowser = section === 'browser'
   const hasRevConfig = !s3Embed && Boolean(getRevScriptElement() || getRevMetaSrc())
 
   // Keep rev.iq sticky/display overlays suppressed everywhere (popunder-only site).
@@ -80,9 +81,30 @@ function RevAds({ hidden }: { hidden: boolean; section?: string }) {
     return () => document.documentElement.removeAttribute('data-popunder-only')
   }, [])
 
+  // Prevent third-party popunder/interstitial overlays from swallowing clicks
+  // over the built-in proxy browser iframe.
+  useEffect(() => {
+    if (!inBrowser) return
+    const stripOverlays = () => {
+      for (const node of Array.from(document.body.children)) {
+        if (!(node instanceof HTMLElement) || node.id === 'root') continue
+        const style = window.getComputedStyle(node)
+        const z = Number.parseInt(style.zIndex || '0', 10)
+        if (style.position === 'fixed' && (z >= 9999 || node.tagName === 'IFRAME' || node.tagName === 'A')) {
+          node.style.setProperty('pointer-events', 'none', 'important')
+          node.style.setProperty('display', 'none', 'important')
+        }
+      }
+    }
+    stripOverlays()
+    const observer = new MutationObserver(stripOverlays)
+    observer.observe(document.body, { childList: true, subtree: false })
+    return () => observer.disconnect()
+  }, [inBrowser])
+
   useEffect(() => {
     registerAdStatus(publisherAds)
-    if (!publisherAds || hidden) return
+    if (!publisherAds || hidden || inBrowser) return
 
     let script = document.getElementById(ADCASH_SCRIPT_ID) as HTMLScriptElement | null
     const startAutoTag = () => {
@@ -135,7 +157,7 @@ function RevAds({ hidden }: { hidden: boolean; section?: string }) {
     const observer = new MutationObserver(removeRewarded)
     observer.observe(document.documentElement, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [publisherAds, hidden, s3Embed, hasRevConfig])
+  }, [publisherAds, hidden, inBrowser, s3Embed, hasRevConfig])
 
   // No rendered ad surface — popunders/interstitials are script-driven only.
   return null

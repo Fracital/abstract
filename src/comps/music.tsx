@@ -13,6 +13,7 @@ import {
   artUrl,
   clock,
   GENRES,
+  MUSIC_SOURCES,
   musicApi,
   trackKey,
   type AlbumPage,
@@ -20,6 +21,7 @@ import {
   type Browse,
   type MusicAlbum,
   type MusicArtist,
+  type MusicSource,
   type MusicTrack,
   type SearchResults,
 } from '../music-api'
@@ -303,10 +305,10 @@ function TrackRow({ track, list, index, go, number = false, art = true, album = 
   )
 }
 
-function HomeView({ go }: { go: Go }) {
+function HomeView({ go, source }: { go: Go; source: MusicSource }) {
   const state = usePlayer()
   const [genre, setGenre] = useState('pop')
-  const browse = useLoad(() => remember<Browse>('browse', musicApi.browse))
+  const browse = useLoad(() => remember<Browse>(`browse:${source}`, () => musicApi.browse(source)))
   if (!browse.data) return <Status error={browse.error} onRetry={browse.retry} />
   const { rows, albums } = browse.data
   const hits = rows.hits ?? []
@@ -374,8 +376,10 @@ function HomeView({ go }: { go: Go }) {
   )
 }
 
-function SearchView({ query, go }: { query: string; go: Go }) {
-  const search = useLoad(() => remember<SearchResults>(`search:${query.toLowerCase()}`, () => musicApi.search(query)))
+function SearchView({ query, source, go }: { query: string; source: MusicSource; go: Go }) {
+  const search = useLoad(() =>
+    remember<SearchResults>(`search:${source}:${query.toLowerCase()}`, () => musicApi.search(query, source)),
+  )
   if (!search.data) return <Status error={search.error} onRetry={search.retry} />
   const { items, albums, artists } = search.data
   const top = artists.find((artist) => artist.name.toLowerCase() === query.trim().toLowerCase())
@@ -893,13 +897,89 @@ function PlayerBar({ go, queueOpen, onQueue, lyricsOpen, onLyrics }: BarProps) {
   )
 }
 
+const SOURCE_KEY = 'abstract:music-source'
+
+function loadSource(): MusicSource {
+  try {
+    const saved = localStorage.getItem(SOURCE_KEY)
+    if (saved === 'audius' || saved === 'openverse' || saved === 'archive' || saved === 'radio') return saved
+  } catch {}
+  return 'audius'
+}
+
+function SourceDropdown({ value, onChange }: { value: MusicSource; onChange: (next: MusicSource) => void }) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const active = MUSIC_SOURCES.find((s) => s.key === value) ?? MUSIC_SOURCES[0]
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div className="music-source-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="music-source-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="music-source-dot" />
+        <span>{active.label}</span>
+        <span className="music-source-caret" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="music-source-menu" role="listbox" aria-label="music source">
+          {MUSIC_SOURCES.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="option"
+              aria-selected={item.key === value}
+              className="music-source-opt"
+              onClick={() => {
+                onChange(item.key)
+                setOpen(false)
+              }}
+            >
+              <span className="music-source-opt_label">{item.label}</span>
+              <span className="music-source-opt_note">{item.note}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Music() {
   const [history, setHistory] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
+  const [source, setSource] = useState<MusicSource>(loadSource)
   const [queueOpen, setQueueOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const view = history[history.length - 1]
+
+  const changeSource = (next: MusicSource) => {
+    setSource(next)
+    try {
+      localStorage.setItem(SOURCE_KEY, next)
+    } catch {}
+  }
 
   const go: Go = (next) => {
     setLyricsOpen(false)
@@ -985,14 +1065,15 @@ function Music() {
               spellCheck={false}
             />
           </form>
+          <SourceDropdown value={source} onChange={changeSource} />
         </header>
 
         <div className="music-body">
           {lyricsOpen && <LyricsPanel />}
           <div ref={scrollRef} className="music-scroll" hidden={lyricsOpen}>
-            {view.kind === 'home' && <HomeView go={go} />}
+            {view.kind === 'home' && <HomeView key={source} go={go} source={source} />}
             {view.kind === 'library' && <LibraryView go={go} />}
-            {view.kind === 'search' && <SearchView key={view.query} query={view.query} go={go} />}
+            {view.kind === 'search' && <SearchView key={`${source}:${view.query}`} query={view.query} source={source} go={go} />}
             {view.kind === 'album' && <AlbumView key={view.id} id={view.id} go={go} />}
             {view.kind === 'artist' && <ArtistView key={view.id} id={view.id} go={go} />}
           </div>
