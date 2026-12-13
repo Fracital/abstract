@@ -208,7 +208,7 @@ createServer((request, response) => {
   if (pathname === '/api/admin/ops' || pathname.startsWith('/api/admin/ops/')) return void handleOps(request, response)
   if (pathname === '/api/admin/ai' || pathname.startsWith('/api/admin/ai/')) return void handleAdminAi(request, response)
   if (pathname.startsWith('/api/chat/')) return void handleChat(request, response)
-  if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response)
+  if (pathname.startsWith('/api/music/')) return proxyMusic(musicUpstream, request, response, () => handleChat.isAdmin(request))
   if (pathname === '/api/mullvad/locations') return void handleMullvadLocations(request, response)
   if (pathname.startsWith('/api/gm/')) return void handleGameProxy(request, response)
   if (pathname === '/api/luna' || pathname.startsWith('/api/luna/')) return void handleLunaApi(request, response)

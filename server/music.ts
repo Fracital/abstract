@@ -1,6 +1,8 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
+import { deezerPreview, deezerSearch, downloadsEnabled, downloadTrack } from './deezer.ts'
+
 const FORWARDED = ['range', 'accept', 'accept-encoding', 'if-none-match', 'if-modified-since', 'if-range', 'content-type']
 
 export const DEFAULT_MUSIC_UPSTREAM = 'http://localhost:2010'
@@ -9,7 +11,7 @@ const AUDIUS_BASE = 'https://api.audius.co/v1'
 const OPENVERSE_BASE = 'https://api.openverse.org/v1/audio/'
 const RADIO_BASE = 'https://de1.api.radio-browser.info/json/stations'
 
-export type MusicSource = 'audius' | 'openverse' | 'archive' | 'radio'
+export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 type TrackItem = {
   id: number | string
@@ -36,7 +38,7 @@ function sendJson(response: ServerResponse, status: number, payload: unknown) {
 
 function parseSource(raw: string | null): MusicSource {
   const s = (raw ?? '').toLowerCase()
-  if (s === 'openverse' || s === 'archive' || s === 'radio' || s === 'audius') return s
+  if (s === 'deezer' || s === 'openverse' || s === 'archive' || s === 'radio' || s === 'audius') return s
   return 'audius'
 }
 
@@ -300,8 +302,18 @@ async function resolveRadioStream(id: string): Promise<string | null> {
 
 // --- Unified search, browse, and stream ---
 
+async function searchDeezer(query: string, limit: number) {
+  const songs = await deezerSearch(query, limit)
+  for (const song of songs) {
+    if (song.preview) cacheStream(`deezer:${song.id}`, song.preview)
+  }
+  return songs
+}
+
 async function searchSource(source: MusicSource, query: string, limit: number): Promise<TrackItem[]> {
   switch (source) {
+    case 'deezer':
+      return searchDeezer(query, limit)
     case 'audius':
       return searchAudius(query, limit)
     case 'openverse':
@@ -318,7 +330,14 @@ async function browseSource(source: MusicSource): Promise<{ rows: Record<string,
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data
 
   const rows: Record<string, TrackItem[]> = {}
-  if (source === 'audius') {
+  if (source === 'deezer') {
+    const artists = ['SZA', 'Daft Punk', 'Radiohead', 'Bad Bunny']
+    const picks = await Promise.all(artists.map(artist =>
+      searchDeezer(`artist:"${artist}"`, 10).catch(() => []),
+    ))
+    artists.forEach((artist, i) => { rows[artist] = picks[i] })
+    if (!picks.some(tracks => tracks.length)) throw new Error('No previews')
+  } else if (source === 'audius') {
     const [hits, pop, hiphop, electronic, rock, rnb] = await Promise.all([
       trendingAudius(undefined, 12).catch(() => []),
       trendingAudius('Pop', 12).catch(() => []),
@@ -436,8 +455,23 @@ function pipeRemoteAudio(audioUrl: string, request: IncomingMessage, response: S
   outgoing.end()
 }
 
-export function proxyMusic(upstream: string, request: IncomingMessage, response: ServerResponse) {
+export function proxyMusic(upstream: string, request: IncomingMessage, response: ServerResponse, isAdmin: () => boolean) {
   const parsed = new URL(request.url ?? '/', 'http://localhost')
+
+  if (parsed.pathname === '/api/music/deezer') {
+    const enabled = downloadsEnabled && isAdmin()
+    if (request.method === 'GET') return sendJson(response, 200, { enabled })
+    if (!enabled || request.method !== 'POST' || request.headers['x-music-action'] !== 'download') {
+      return sendJson(response, 403, { error: 'downloads unavailable' })
+    }
+    const id = parsed.searchParams.get('id') ?? ''
+    if (!/^[1-9]\d{0,14}$/.test(id)) return sendJson(response, 400, { error: 'invalid track' })
+    void downloadTrack(Number(id)).then(
+      () => sendJson(response, 202, { queued: true }),
+      () => sendJson(response, 502, { error: 'download failed' }),
+    )
+    return
+  }
 
   if (parsed.pathname === '/api/music/art') {
     const rawUrl = parsed.searchParams.get('u') ?? ''
@@ -488,7 +522,10 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     void (async () => {
       try {
         let audioUrl: string | null = null
-        if (source === 'audius' && id) {
+        if (source === 'deezer') {
+          const cached = streamCache.get(`deezer:${id}`)
+          audioUrl = cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.url : await deezerPreview(id)
+        } else if (source === 'audius' && id) {
           audioUrl = resolveAudiusStream(id)
         } else if (source === 'openverse' && id) {
           audioUrl = await resolveOpenverseStream(id)

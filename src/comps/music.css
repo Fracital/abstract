@@ -1728,3 +1728,32 @@
     padding: 0 12px 20px;
   }
 }
+
+.music-deezer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 8px 0 12px;
+  color: #b7bbc4;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.music-deezer span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.music-deezer i {
+  width: 3px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.music-deezer i:nth-child(even) { height: 14px; }
+.music-deezer i:nth-child(3) { height: 20px; }
+.music-row_actions .music-download { opacity: 1; }
+.music-row_actions .music-download[data-status='queued'] { color: var(--accent); }
+.music-row_actions .music-download[data-status='failed'] { color: #ff9898; }

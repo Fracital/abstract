@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useEffectEvent,
   useRef,
@@ -8,6 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react'
+import { Check, Download, LoaderCircle, RotateCw } from 'lucide-react'
 import { activeLine, loadLyrics, type Lyrics } from '../lyrics'
 import {
   artUrl,
@@ -106,6 +109,7 @@ function useLoad<T>(load: () => Promise<T>) {
 }
 
 async function openArtistOf(track: MusicTrack, go: Go) {
+  if (track.source === 'deezer') return go({ kind: 'search', query: track.artist })
   if (track.artistId) return go({ kind: 'artist', id: track.artistId })
   try {
     const { id } = await musicApi.lookupArtist(track.artist.split(/,|&| feat/i)[0].trim())
@@ -114,6 +118,7 @@ async function openArtistOf(track: MusicTrack, go: Go) {
 }
 
 async function openAlbumOf(track: MusicTrack, go: Go) {
+  if (track.source === 'deezer' && track.album) return go({ kind: 'search', query: `album:"${track.album}"` })
   if (track.albumId) return go({ kind: 'album', id: track.albumId })
   if (!track.album) return
   try {
@@ -247,6 +252,34 @@ type RowProps = {
   album?: boolean
 }
 
+const DownloadsEnabled = createContext(false)
+
+function DownloadButton({ track }: { track: MusicTrack }) {
+  const enabled = useContext(DownloadsEnabled)
+  const [status, setStatus] = useState<'idle' | 'pending' | 'queued' | 'failed'>('idle')
+  if (!enabled) return null
+  const labels = { idle: 'download to server', pending: 'queueing', queued: 'queued on server', failed: 'download failed · retry' }
+  const Icon = { idle: Download, pending: LoaderCircle, queued: Check, failed: RotateCw }[status]
+  const download = async () => {
+    setStatus('pending')
+    try {
+      const response = await fetch(`/api/music/deezer?id=${encodeURIComponent(track.id)}`, {
+        method: 'POST', headers: { 'X-Music-Action': 'download' },
+      })
+      setStatus(response.status === 202 ? 'queued' : 'failed')
+    } catch {
+      setStatus('failed')
+    }
+  }
+  return (
+    <button type="button" className="music-icon music-download" data-status={status}
+      onClick={download} disabled={status === 'pending' || status === 'queued'}
+      title={labels[status]} aria-label={`${labels[status]}: ${track.title}`}>
+      <Icon size={17} />
+    </button>
+  )
+}
+
 function TrackRow({ track, list, index, go, number = false, art = true, album = true }: RowProps) {
   const state = usePlayer()
   const now = current()
@@ -287,6 +320,7 @@ function TrackRow({ track, list, index, go, number = false, art = true, album = 
         </button>
       )}
       <span className="music-row_actions">
+        {track.source === 'deezer' && <DownloadButton track={track} />}
         <button
           type="button"
           className={`music-icon music-icon--heart ${liked ? 'music-icon--on' : ''}`}
@@ -312,7 +346,9 @@ function HomeView({ go, source }: { go: Go; source: MusicSource }) {
   if (!browse.data) return <Status error={browse.error} onRetry={browse.retry} />
   const { rows, albums } = browse.data
   const hits = rows.hits ?? []
-  const genreTracks = rows[genre] ?? []
+  const tabs = source === 'deezer' ? Object.keys(rows).map(key => ({ key, name: key })) : GENRES
+  const selected = rows[genre]?.length ? genre : Object.keys(rows).find(key => rows[key].length) ?? genre
+  const genreTracks = rows[selected] ?? []
 
   return (
     <div className="music-view">
@@ -344,13 +380,13 @@ function HomeView({ go, source }: { go: Go; source: MusicSource }) {
       )}
 
       <section className="music-shelf">
-        <div className="music-chips" role="tablist" aria-label="genres">
-          {GENRES.filter((item) => item.key !== 'hits' && (rows[item.key]?.length ?? 0) > 0).map((item) => (
+        <div className="music-chips" role="tablist" aria-label={source === 'deezer' ? 'featured artists' : 'genres'}>
+          {tabs.filter((item) => item.key !== 'hits' && (rows[item.key]?.length ?? 0) > 0).map((item) => (
             <button
               key={item.key}
               type="button"
               role="tab"
-              aria-selected={genre === item.key}
+              aria-selected={selected === item.key}
               className="music-chip"
               onClick={() => setGenre(item.key)}
             >
@@ -358,11 +394,17 @@ function HomeView({ go, source }: { go: Go; source: MusicSource }) {
             </button>
           ))}
         </div>
-        <div className="music-shelf_row" key={genre}>
+        {source === 'deezer' ? (
+          <div className="music-list" key={selected}>
+            {genreTracks.map((track, index) => (
+              <TrackRow key={trackKey(track)} track={track} list={genreTracks} index={index} go={go} />
+            ))}
+          </div>
+        ) : <div className="music-shelf_row" key={genre}>
           {genreTracks.map((track, index) => (
             <TrackCard key={trackKey(track)} track={track} list={genreTracks} index={index} go={go} />
           ))}
-        </div>
+        </div>}
       </section>
 
       {state.recent.length > 0 && (
@@ -902,9 +944,9 @@ const SOURCE_KEY = 'abstract:music-source'
 function loadSource(): MusicSource {
   try {
     const saved = localStorage.getItem(SOURCE_KEY)
-    if (saved === 'audius' || saved === 'openverse' || saved === 'archive' || saved === 'radio') return saved
+    if (saved === 'deezer' || saved === 'audius' || saved === 'openverse' || saved === 'archive' || saved === 'radio') return saved
   } catch {}
-  return 'audius'
+  return 'deezer'
 }
 
 function SourceDropdown({ value, onChange }: { value: MusicSource; onChange: (next: MusicSource) => void }) {
@@ -968,6 +1010,11 @@ function SourceDropdown({ value, onChange }: { value: MusicSource; onChange: (ne
 function Music() {
   const [history, setHistory] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
+  const [downloads, setDownloads] = useState(false)
+  useEffect(() => {
+    void fetch('/api/music/deezer').then(response => response.json())
+      .then(data => setDownloads(data.enabled === true)).catch(() => {})
+  }, [])
   const [source, setSource] = useState<MusicSource>(loadSource)
   const [queueOpen, setQueueOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
@@ -982,6 +1029,7 @@ function Music() {
   }
 
   const go: Go = (next) => {
+    if (next.kind === 'search') setQuery(next.query)
     setLyricsOpen(false)
     setHistory((list) => {
       const top = list[list.length - 1]
@@ -1070,13 +1118,21 @@ function Music() {
 
         <div className="music-body">
           {lyricsOpen && <LyricsPanel />}
+          <DownloadsEnabled.Provider value={downloads}>
           <div ref={scrollRef} className="music-scroll" hidden={lyricsOpen}>
+            {source === 'deezer' && (view.kind === 'home' || view.kind === 'search') && (
+              <div className="music-deezer">
+                <span aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                deezer · 30s previews{downloads && ' · downloads save to server'}
+              </div>
+            )}
             {view.kind === 'home' && <HomeView key={source} go={go} source={source} />}
             {view.kind === 'library' && <LibraryView go={go} />}
             {view.kind === 'search' && <SearchView key={`${source}:${view.query}`} query={view.query} source={source} go={go} />}
             {view.kind === 'album' && <AlbumView key={view.id} id={view.id} go={go} />}
             {view.kind === 'artist' && <ArtistView key={view.id} id={view.id} go={go} />}
           </div>
+          </DownloadsEnabled.Provider>
           {queueOpen && <QueuePanel go={go} onClose={() => setQueueOpen(false)} />}
         </div>
       </section>

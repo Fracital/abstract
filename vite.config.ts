@@ -14,13 +14,13 @@ import { handleMullvadLocations, handleMullvadUpgrade } from './server/mullvad.t
 import { DEFAULT_MUSIC_UPSTREAM, proxyMusic } from './server/music.ts'
 import { copyProxyAssets, handleWispUpgrade } from './server/proxy.ts'
 
-function proxies(): Plugin {
+function proxies(getChat: () => ReturnType<typeof createChat>): Plugin {
   const route: Connect.NextHandleFunction = (request, response, next) => {
     const path = request.url?.split('?')[0] ?? ''
     if (path === '/api/mullvad/locations') void handleMullvadLocations(request, response)
     else if (path.startsWith('/api/gm/')) void handleGameProxy(request, response)
     else if (path === '/api/luna' || path.startsWith('/api/luna/')) void handleLunaApi(request, response)
-    else if (path === '/api/music' || path.startsWith('/api/music/')) proxyMusic(process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, request, response)
+    else if (path === '/api/music' || path.startsWith('/api/music/')) proxyMusic(process.env.MUSIC_UPSTREAM || DEFAULT_MUSIC_UPSTREAM, request, response, () => getChat().isAdmin(request))
     else next()
   }
   return {
@@ -144,7 +144,7 @@ export default defineConfig(({ mode }) => {
     preview: { allowedHosts },
     plugins: [
       react(),
-      proxies(),
+      proxies(getChat),
       aiRelay(ai),
       chatServer(getChat),
       adminServer(getChat, ai),

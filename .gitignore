@@ -45,3 +45,5 @@ public/network
 refract-partner-kit-abstract/
 canvas-lms/
 profile11/
+
+.env

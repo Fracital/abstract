@@ -18,6 +18,8 @@ const Browser = lazy(() => import('./comps/browser'))
 const Chat = lazy(() => import('./comps/chat'))
 const ExtensionsPage = lazy(() => import('./comps/extensions-page'))
 const Games = lazy(() => import('./comps/games'))
+const Music = lazy(() => import('./comps/music'))
+const MiniPlayer = lazy(() => import('./comps/music').then((mod) => ({ default: mod.MiniPlayer })))
 const Plans = lazy(() => import('./comps/plans'))
 const Profile = lazy(() => import('./comps/profile'))
 const Settings = lazy(() => import('./comps/settings'))
@@ -29,6 +31,7 @@ const LAZY_SECTIONS = new Set([
   'ai',
   'chat',
   'profile',
+  'music',
   'extensions',
   'plans',
 ])
@@ -119,6 +122,7 @@ function AppShell() {
           {section === 'ai' && <Ai onNavigate={openBrowser} />}
           {section === 'chat' && <Chat onNavigate={openBrowser} onOpenProfile={() => setSection('profile')} />}
           {section === 'profile' && <Profile />}
+          {section === 'music' && <Music />}
           {section === 'extensions' && <ExtensionsPage onOpenInBrowser={openBrowser} />}
           {section === 'plans' && <Plans />}
         </Suspense>
@@ -133,6 +137,11 @@ function AppShell() {
             onClose={closeBrowser}
             onOpenSection={openSection}
           />
+        </Suspense>
+      )}
+      {section !== 'music' && track && (
+        <Suspense fallback={null}>
+          <MiniPlayer onOpen={() => openSection('music')} />
         </Suspense>
       )}
       <RevAds hidden={browserShown} section={section} />
