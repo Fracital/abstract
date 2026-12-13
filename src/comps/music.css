@@ -1755,5 +1755,5 @@
 .music-deezer i:nth-child(even) { height: 14px; }
 .music-deezer i:nth-child(3) { height: 20px; }
 .music-row_actions .music-download { opacity: 1; }
-.music-row_actions .music-download[data-status='queued'] { color: var(--accent); }
+.music-row_actions .music-download[data-status='saved'] { color: var(--accent); }
 .music-row_actions .music-download[data-status='failed'] { color: #ff9898; }

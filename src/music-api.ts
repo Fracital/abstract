@@ -1,7 +1,7 @@
 export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 export const MUSIC_SOURCES: { key: MusicSource; label: string; note: string }[] = [
-  { key: 'deezer', label: 'deezer', note: '30s previews' },
+  { key: 'deezer', label: 'deezer', note: 'songs & artists' },
   { key: 'audius', label: 'audius', note: '1M+ full songs' },
   { key: 'openverse', label: 'openverse', note: 'CC full songs' },
   { key: 'archive', label: 'archive.org', note: 'millions of audio' },
@@ -76,6 +76,7 @@ export const artUrl = (url: string | undefined) => (url ? `/api/music/art?u=${en
 export const streamUrl = (track: MusicTrack) =>
   `/api/music/stream?${new URLSearchParams({
     id: String(track.id),
+    ...(track.source === 'deezer' ? { playback: 'v2' } : {}),
     source: track.source ?? 'audius',
     title: track.title,
     artist: track.artist,

@@ -256,24 +256,24 @@ const DownloadsEnabled = createContext(false)
 
 function DownloadButton({ track }: { track: MusicTrack }) {
   const enabled = useContext(DownloadsEnabled)
-  const [status, setStatus] = useState<'idle' | 'pending' | 'queued' | 'failed'>('idle')
+  const [status, setStatus] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle')
   if (!enabled) return null
-  const labels = { idle: 'download to server', pending: 'queueing', queued: 'queued on server', failed: 'download failed · retry' }
-  const Icon = { idle: Download, pending: LoaderCircle, queued: Check, failed: RotateCw }[status]
+  const labels = { idle: 'download to server', pending: 'downloading', saved: 'saved on server', failed: 'download failed · retry' }
+  const Icon = { idle: Download, pending: LoaderCircle, saved: Check, failed: RotateCw }[status]
   const download = async () => {
     setStatus('pending')
     try {
       const response = await fetch(`/api/music/deezer?id=${encodeURIComponent(track.id)}`, {
         method: 'POST', headers: { 'X-Music-Action': 'download' },
       })
-      setStatus(response.status === 202 ? 'queued' : 'failed')
+      setStatus(response.status === 200 ? 'saved' : 'failed')
     } catch {
       setStatus('failed')
     }
   }
   return (
     <button type="button" className="music-icon music-download" data-status={status}
-      onClick={download} disabled={status === 'pending' || status === 'queued'}
+      onClick={download} disabled={status === 'pending' || status === 'saved'}
       title={labels[status]} aria-label={`${labels[status]}: ${track.title}`}>
       <Icon size={17} />
     </button>
@@ -281,6 +281,7 @@ function DownloadButton({ track }: { track: MusicTrack }) {
 }
 
 function TrackRow({ track, list, index, go, number = false, art = true, album = true }: RowProps) {
+  const full = useContext(DownloadsEnabled) && track.source === 'deezer'
   const state = usePlayer()
   const now = current()
   const active = now !== null && trackKey(now) === trackKey(track)
@@ -334,7 +335,7 @@ function TrackRow({ track, list, index, go, number = false, art = true, album = 
           <PlusIcon className="music-icon_svg" />
         </button>
       </span>
-      <span className="music-row_time">{clock(track.duration)}</span>
+      <span className="music-row_time">{full ? active && state.duration ? clock(state.duration) : '—' : clock(track.duration)}</span>
     </div>
   )
 }
@@ -1123,7 +1124,7 @@ function Music() {
             {source === 'deezer' && (view.kind === 'home' || view.kind === 'search') && (
               <div className="music-deezer">
                 <span aria-hidden="true"><i /><i /><i /><i /><i /></span>
-                deezer · 30s previews{downloads && ' · downloads save to server'}
+                deezer · {downloads ? 'full tracks · saved on play' : '30s previews'}
               </div>
             )}
             {view.kind === 'home' && <HomeView key={source} go={go} source={source} />}

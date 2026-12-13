@@ -89,7 +89,7 @@ function describe(track: MusicTrack) {
 }
 
 function prefetch(track: MusicTrack | undefined) {
-  if (!track || prefetched.has(trackKey(track))) return
+  if (!track || track.source === 'deezer' || prefetched.has(trackKey(track))) return
   prefetched.add(trackKey(track))
   fetch(streamUrl(track), { headers: { range: 'bytes=0-1' } })
     .then((response) => response.body?.cancel())
@@ -101,7 +101,7 @@ function load(index: number) {
   if (!track) return
   window.clearTimeout(skipTimer)
   const recent = [track, ...state.recent.filter((item) => trackKey(item) !== trackKey(track))].slice(0, 50)
-  set({ index, time: 0, duration: track.duration || 0, loading: true, error: '', recent })
+  set({ index, time: 0, duration: track.source === 'deezer' ? 0 : track.duration || 0, loading: true, error: '', recent })
   save(RECENT_KEY, recent)
   prefetched.add(trackKey(track))
   audio.src = streamUrl(track)
@@ -133,6 +133,7 @@ export const player = {
     set({ queue: [...state.queue, track] })
   },
   toggle() {
+    if (state.error && state.index >= 0) return load(state.index)
     if (!audio.src) return
     if (audio.paused) audio.play().catch(() => {})
     else audio.pause()
@@ -218,7 +219,7 @@ audio.addEventListener('ended', () => player.next(true))
 audio.addEventListener('error', () => {
   if (!audio.src) return
   set({ loading: false, playing: false, error: "couldn't play this one" })
-  if (state.index + 1 < state.queue.length) skipTimer = window.setTimeout(() => player.next(), 2500)
+  if (current()?.source !== 'deezer' && state.index + 1 < state.queue.length) skipTimer = window.setTimeout(() => player.next(), 2500)
 })
 
 if ('mediaSession' in navigator) {

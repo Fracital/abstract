@@ -443,7 +443,7 @@ function pipeRemoteAudio(audioUrl: string, request: IncomingMessage, response: S
       const v = incoming.headers[key]
       if (v) outHeaders[key] = v
     }
-    outHeaders['cache-control'] = 'public, max-age=3600'
+    outHeaders['cache-control'] = 'private, no-store'
     response.writeHead(incoming.statusCode ?? 200, outHeaders)
     incoming.pipe(response)
   })
@@ -459,7 +459,7 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
   const parsed = new URL(request.url ?? '/', 'http://localhost')
 
   if (parsed.pathname === '/api/music/deezer') {
-    const enabled = downloadsEnabled && isAdmin()
+    const enabled = downloadsEnabled() && isAdmin()
     if (request.method === 'GET') return sendJson(response, 200, { enabled })
     if (!enabled || request.method !== 'POST' || request.headers['x-music-action'] !== 'download') {
       return sendJson(response, 403, { error: 'downloads unavailable' })
@@ -467,7 +467,7 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     const id = parsed.searchParams.get('id') ?? ''
     if (!/^[1-9]\d{0,14}$/.test(id)) return sendJson(response, 400, { error: 'invalid track' })
     void downloadTrack(Number(id)).then(
-      () => sendJson(response, 202, { queued: true }),
+      () => sendJson(response, 200, { saved: true }),
       () => sendJson(response, 502, { error: 'download failed' }),
     )
     return
@@ -522,7 +522,12 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     void (async () => {
       try {
         let audioUrl: string | null = null
-        if (source === 'deezer') {
+        if (source === 'deezer' && downloadsEnabled() && isAdmin()) {
+          if (!/^[1-9]\d{0,14}$/.test(id)) return sendJson(response, 400, { error: 'invalid track' })
+          if (request.headers['sec-fetch-site'] === 'cross-site') return sendJson(response, 403, { error: 'invalid origin' })
+          audioUrl = await downloadTrack(Number(id))
+          if (response.destroyed) return
+        } else if (source === 'deezer') {
           const cached = streamCache.get(`deezer:${id}`)
           audioUrl = cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.url : await deezerPreview(id)
         } else if (source === 'audius' && id) {

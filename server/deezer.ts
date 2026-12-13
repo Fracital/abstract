@@ -1,5 +1,5 @@
-const downloader = process.env.MUSIC_DEEZER_URL?.replace(/\/+$/, '')
-export const downloadsEnabled = Boolean(downloader)
+const baseUrl = () => process.env.MUSIC_DEEZER_URL?.replace(/\/+$/, '')
+export const downloadsEnabled = () => Boolean(baseUrl())
 
 async function json<T>(url: string, body?: object) {
   const response = await fetch(url, {
@@ -23,6 +23,7 @@ type Song = {
 }
 
 export async function deezerSearch(query: string, limit: number) {
+  const downloader = baseUrl()
   const songs: Song[] = downloader
     ? await json<Song[]>(`${downloader}/search`, { type: 'track', query })
     : (await json<{ data: Song[] }>(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${limit}`)).data
@@ -43,9 +44,53 @@ export async function deezerPreview(id: string) {
   return (await json<{ preview?: string }>(`https://api.deezer.com/track/${id}`)).preview || null
 }
 
-export async function downloadTrack(id: number) {
-  const result = await json<{ task_id: number }>(`${downloader}/download`, {
+type Task = { id: number; result: string; state: string; exception: string }
+const pending = new Map<number, Promise<string>>()
+const saved = new Map<number, string>()
+
+// The downloader returns an HTML-escaped Python list containing one relative path.
+function audioPath(result: string) {
+  const decoded = result.replaceAll('&#39;', "'").replaceAll('&#34;', '"')
+    .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+  const file = /^\[(['"])songs\/([^/]+\.(?:mp3|flac))\1\]$/i.exec(decoded)?.[2]
+  if (!file) throw new Error('No audio file returned')
+  return `/downloads/songs/${encodeURIComponent(file.replace(/\\(['"\\])/g, '$1'))}?as_attachment=false`
+}
+
+async function prepare(id: number) {
+  const downloader = baseUrl()
+  if (!downloader) throw new Error('Downloader unavailable')
+  const cached = saved.get(id)
+  if (cached) {
+    const check = await fetch(cached, { method: 'HEAD', signal: AbortSignal.timeout(5000) })
+    if (check.ok) return cached
+    saved.delete(id)
+  }
+  const { task_id } = await json<{ task_id: number }>(`${downloader}/download`, {
     type: 'track', music_id: id, add_to_playlist: false, create_zip: false,
   })
-  if (!result.task_id) throw new Error('Download rejected')
+  if (!task_id) throw new Error('Download rejected')
+  const deadline = Date.now() + 90000
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 600))
+    const tasks = await json<Task[]>(`${downloader}/queue`)
+    const task = tasks.find(item => item.id === task_id)
+    if (!task) throw new Error('Download disappeared')
+    if (task.exception && task.exception !== 'None') throw new Error('Download failed')
+    if (task.state === 'mission accomplished') {
+      const url = downloader + audioPath(task.result)
+      if (saved.size >= 1000) saved.delete(saved.keys().next().value!)
+      saved.set(id, url)
+      return url
+    }
+  }
+  throw new Error('Download timed out')
+}
+
+export function downloadTrack(id: number) {
+  const existing = pending.get(id)
+  if (existing) return existing
+  const job = prepare(id).finally(() => pending.delete(id))
+  pending.set(id, job)
+  return job
 }

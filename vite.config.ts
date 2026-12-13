@@ -113,6 +113,7 @@ function adminServer(getChat: () => ReturnType<typeof createChat>, ai: AiConfig)
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['ai_', 'CHAT_', 'MUSIC_'])
+  if (env.MUSIC_DEEZER_URL) process.env.MUSIC_DEEZER_URL = env.MUSIC_DEEZER_URL
   const allowedHosts = ['.trycloudflare.com', ...(process.env.ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean)]
   let chat: ReturnType<typeof createChat> | null = null
   const getChat = () => {
