@@ -15,4 +15,4 @@ For development, run `npm run dev` in the same shell instead of building and sta
 
 To persist this setting, put `MUSIC_DEEZER_URL=http://127.0.0.1:15000` in `.env.local` and restart the app. The downloader must expose its `/downloads/songs/` route privately to the app server.
 
-Sign in as an owner or admin. Press Play to save and play the full track, or use the download button to save without playing. A checkmark means the download finished. The first play waits for the file; subsequent plays reuse it. The downloader stores tracks in `data/deezer/songs` until you remove them. Other listeners get previews.
+All listeners can press Play to save and play the full track. Owners and admins can also use the download button to save without playing. A checkmark means the download finished. The first play waits for the file; subsequent plays reuse it. The downloader stores tracks in `data/deezer/songs` until you remove them. Without a configured downloader, all listeners get previews.

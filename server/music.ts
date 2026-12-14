@@ -522,7 +522,8 @@ export function proxyMusic(upstream: string, request: IncomingMessage, response:
     void (async () => {
       try {
         let audioUrl: string | null = null
-        if (source === 'deezer' && downloadsEnabled() && isAdmin()) {
+        if (source === 'deezer' && downloadsEnabled()) {
+          if (request.method !== 'GET' && request.method !== 'HEAD') return sendJson(response, 405, { error: 'invalid method' })
           if (!/^[1-9]\d{0,14}$/.test(id)) return sendJson(response, 400, { error: 'invalid track' })
           if (request.headers['sec-fetch-site'] === 'cross-site') return sendJson(response, 403, { error: 'invalid origin' })
           audioUrl = await downloadTrack(Number(id))

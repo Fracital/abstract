@@ -1,3 +1,5 @@
+import { statfs } from 'node:fs/promises'
+
 const baseUrl = () => process.env.MUSIC_DEEZER_URL?.replace(/\/+$/, '')
 export const downloadsEnabled = () => Boolean(baseUrl())
 
@@ -15,27 +17,25 @@ async function json<T>(url: string, body?: object) {
 type Song = {
   id: number | string
   title: string
-  artist: string | { name: string }
-  album: string | { title: string; cover_medium: string }
-  img_url?: string
-  preview_url?: string
+  artist: { name: string }
+  album: { title: string; cover_medium: string }
+  duration: number
   preview?: string
 }
 
 export async function deezerSearch(query: string, limit: number) {
-  const downloader = baseUrl()
-  const songs: Song[] = downloader
-    ? await json<Song[]>(`${downloader}/search`, { type: 'track', query })
-    : (await json<{ data: Song[] }>(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${limit}`)).data
-  return songs.filter(song => song.preview_url || song.preview).slice(0, limit).map(song => ({
+  // The downloader's search response omits track lengths. Use catalog metadata for the list.
+  const { data } = await json<{ data: Song[] }>(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${limit}`)
+  const full = downloadsEnabled()
+  return data.filter(song => full || song.preview).map(song => ({
     source: 'deezer' as const,
     id: song.id,
     title: song.title,
-    artist: typeof song.artist === 'string' ? song.artist : song.artist.name,
-    album: typeof song.album === 'string' ? song.album : song.album.title,
-    artwork: typeof song.album === 'string' ? song.img_url ?? '' : song.album.cover_medium,
-    duration: 30,
-    preview: song.preview_url || song.preview,
+    artist: song.artist.name,
+    album: song.album.title,
+    artwork: song.album.cover_medium,
+    duration: full ? song.duration : 30,
+    preview: song.preview,
   }))
 }
 
@@ -66,6 +66,9 @@ async function prepare(id: number) {
     if (check.ok) return cached
     saved.delete(id)
   }
+  // Leave room for the app and chat database on the shared VPS volume.
+  const disk = await statfs(process.cwd())
+  if (disk.bavail * disk.bsize < 1024 ** 3) throw new Error('Insufficient space for new tracks')
   const { task_id } = await json<{ task_id: number }>(`${downloader}/download`, {
     type: 'track', music_id: id, add_to_playlist: false, create_zip: false,
   })
@@ -90,6 +93,7 @@ async function prepare(id: number) {
 export function downloadTrack(id: number) {
   const existing = pending.get(id)
   if (existing) return existing
+  if (pending.size >= 12) return Promise.reject(new Error('Playback queue busy'))
   const job = prepare(id).finally(() => pending.delete(id))
   pending.set(id, job)
   return job
