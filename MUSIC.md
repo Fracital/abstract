@@ -1,6 +1,6 @@
 # Music
 
-Deezer search and 30-second previews work without a downloader. The source menu also offers Audius, Openverse, Internet Archive and live radio.
+Deezer search and 30-second previews work without a downloader. Music uses Deezer for browsing and search.
 
 To enable server downloads with [kmille/deezer-downloader](https://github.com/kmille/deezer-downloader), add `DEEZER_COOKIE_ARL` to the host's ignored `.env` file. Keep this account cookie private. Run:
 

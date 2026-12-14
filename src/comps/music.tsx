@@ -16,7 +16,6 @@ import {
   artUrl,
   clock,
   GENRES,
-  MUSIC_SOURCES,
   musicApi,
   trackKey,
   type AlbumPage,
@@ -940,74 +939,6 @@ function PlayerBar({ go, queueOpen, onQueue, lyricsOpen, onLyrics }: BarProps) {
   )
 }
 
-const SOURCE_KEY = 'abstract:music-source'
-
-function loadSource(): MusicSource {
-  try {
-    const saved = localStorage.getItem(SOURCE_KEY)
-    if (saved === 'deezer' || saved === 'audius' || saved === 'openverse' || saved === 'archive' || saved === 'radio') return saved
-  } catch {}
-  return 'deezer'
-}
-
-function SourceDropdown({ value, onChange }: { value: MusicSource; onChange: (next: MusicSource) => void }) {
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const active = MUSIC_SOURCES.find((s) => s.key === value) ?? MUSIC_SOURCES[0]
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  return (
-    <div className="music-source-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className="music-source-btn"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="music-source-dot" />
-        <span>{active.label}</span>
-        <span className="music-source-caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div className="music-source-menu" role="listbox" aria-label="music source">
-          {MUSIC_SOURCES.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={item.key === value}
-              className="music-source-opt"
-              onClick={() => {
-                onChange(item.key)
-                setOpen(false)
-              }}
-            >
-              <span className="music-source-opt_label">{item.label}</span>
-              <span className="music-source-opt_note">{item.note}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function Music() {
   const [history, setHistory] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
@@ -1016,18 +947,11 @@ function Music() {
     void fetch('/api/music/deezer').then(response => response.json())
       .then(data => setDownloads(data.enabled === true)).catch(() => {})
   }, [])
-  const [source, setSource] = useState<MusicSource>(loadSource)
+  const source = 'deezer'
   const [queueOpen, setQueueOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const view = history[history.length - 1]
-
-  const changeSource = (next: MusicSource) => {
-    setSource(next)
-    try {
-      localStorage.setItem(SOURCE_KEY, next)
-    } catch {}
-  }
 
   const go: Go = (next) => {
     if (next.kind === 'search') setQuery(next.query)
@@ -1114,19 +1038,12 @@ function Music() {
               spellCheck={false}
             />
           </form>
-          <SourceDropdown value={source} onChange={changeSource} />
         </header>
 
         <div className="music-body">
           {lyricsOpen && <LyricsPanel />}
           <DownloadsEnabled.Provider value={downloads}>
           <div ref={scrollRef} className="music-scroll" hidden={lyricsOpen}>
-            {source === 'deezer' && (view.kind === 'home' || view.kind === 'search') && (
-              <div className="music-deezer">
-                <span aria-hidden="true"><i /><i /><i /><i /><i /></span>
-                deezer · {downloads ? 'full tracks · saved on play' : '30s previews'}
-              </div>
-            )}
             {view.kind === 'home' && <HomeView key={source} go={go} source={source} />}
             {view.kind === 'library' && <LibraryView go={go} />}
             {view.kind === 'search' && <SearchView key={`${source}:${view.query}`} query={view.query} source={source} go={go} />}

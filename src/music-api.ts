@@ -1,13 +1,5 @@
 export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
-export const MUSIC_SOURCES: { key: MusicSource; label: string; note: string }[] = [
-  { key: 'deezer', label: 'deezer', note: 'songs & artists' },
-  { key: 'audius', label: 'audius', note: '1M+ full songs' },
-  { key: 'openverse', label: 'openverse', note: 'CC full songs' },
-  { key: 'archive', label: 'archive.org', note: 'millions of audio' },
-  { key: 'radio', label: 'radio', note: '40k+ live stations' },
-]
-
 export type MusicTrack = {
   id: number | string
   title: string
