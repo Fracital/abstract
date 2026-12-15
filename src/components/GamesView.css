@@ -1,0 +1,238 @@
+.gv {
+  position: relative;
+  z-index: 10;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 96px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: page-fade 0.32s var(--ease) backwards;
+}
+
+.gv__head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gv__title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gv__title-row h1 {
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+.gv__count {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gv__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gv__search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 240px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  transition: background 0.18s var(--ease);
+}
+
+.gv__search:focus-within {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gv__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.gv__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gv__chip {
+  height: 36px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.25s var(--spring);
+}
+
+.gv__chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.gv__chip--active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 500;
+}
+
+.gv__status {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.gv__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+
+.gv__card {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: none;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), transform 0.3s var(--spring);
+}
+
+.gv__card:hover {
+  background: var(--surface-hover);
+  transform: translateY(-3px);
+}
+
+.gv__cover {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 15px;
+  background: var(--input-bg);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.gv__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gv__fallback {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.gv__meta {
+  padding: 10px 6px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gv__name {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv__col {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.gv-player {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100vh;
+  padding: 78px 18px 18px;
+}
+
+.gv-player__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.gv-player__title {
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.gv-pill:hover {
+  background: var(--surface-active);
+}
+
+.gv-player__wrap {
+  flex: 1;
+  min-height: 0;
+  border-radius: 24px;
+  background: #000000;
+  overflow: hidden;
+}
+
+.gv-player__frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+}

@@ -1,0 +1,114 @@
+.dd {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.dd__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 170px;
+  height: 38px;
+  padding: 0 14px 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), transform 0.26s var(--spring);
+}
+
+.dd__trigger:hover,
+.dd__trigger--open {
+  background: var(--surface-hover);
+}
+
+.dd__trigger:active {
+  transform: scale(0.97);
+}
+
+.dd__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dd__arrow {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.24s var(--spring);
+}
+
+.dd__trigger--open .dd__arrow {
+  transform: rotate(180deg);
+}
+
+.dd__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 100%;
+  padding: 6px;
+  border: none;
+  border-radius: 18px;
+  background: var(--rail-bg);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: dd-pop 0.2s var(--spring);
+}
+
+.dd__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.dd__item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.dd__item--selected {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 500;
+}
+
+.dd__item--selected:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+  opacity: 0.94;
+}
+
+@keyframes dd-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

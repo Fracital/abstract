@@ -2,56 +2,77 @@
   position: relative;
   z-index: 10;
   display: flex;
-  flex-direction: column;
   gap: 10px;
   height: 100vh;
   padding: 78px 18px 18px;
   animation: page-fade 0.3s var(--ease) backwards;
 }
 
-.bv__chrome {
+/* Vertical pill tab rail */
+.bv__rail {
+  width: 210px;
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 22px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 24px;
   background: var(--surface);
 }
 
-.bv__tabs {
+.bv__rail-list {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 6px;
-  overflow-x: auto;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
-.bv__tab {
-  display: inline-flex;
+.bv__rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+.bv__vtab {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  height: 32px;
-  max-width: 190px;
-  padding: 0 10px 0 14px;
+  gap: 9px;
+  height: 38px;
+  padding: 0 8px 0 13px;
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
-  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+  animation: tab-pop 0.24s var(--spring);
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.25s var(--spring);
 }
 
-.bv__tab:hover {
+.bv__vtab:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-.bv__tab--active {
-  background: var(--surface-active);
-  color: var(--text);
+.bv__vtab--active {
+  background: var(--accent);
+  color: var(--accent-fg);
   font-weight: 500;
 }
 
+.bv__vtab--active:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+  opacity: 0.94;
+}
+
+.bv__tab-icon {
+  flex: none;
+  opacity: 0.78;
+}
+
 .bv__tab-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -60,25 +81,64 @@
 .bv__tab-close {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  flex: none;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: inherit;
   cursor: pointer;
   opacity: 0.65;
+  transition: opacity 0.16s var(--ease), background 0.16s var(--ease);
 }
 
 .bv__tab-close:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(128, 128, 128, 0.24);
 }
 
+.bv__new-vtab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.26s var(--spring);
+}
+
+.bv__new-vtab:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.bv__new-vtab:active {
+  transform: scale(0.96);
+}
+
+.bv__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Separate floating pill URL bar */
 .bv__toolbar {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--surface);
 }
 
 .bv__icon-btn {
@@ -93,12 +153,16 @@
   color: var(--text-muted);
   text-decoration: none;
   cursor: pointer;
-  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+  transition: background 0.16s var(--ease), color 0.16s var(--ease), transform 0.25s var(--spring);
 }
 
 .bv__icon-btn:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+.bv__icon-btn:active {
+  transform: scale(0.92);
 }
 
 .bv__address {
@@ -108,10 +172,16 @@
   flex: 1;
   min-width: 0;
   height: 36px;
-  padding: 0 14px;
+  padding: 0 8px 0 14px;
   border-radius: 999px;
-  background: var(--surface-hover);
+  background: var(--input-bg);
   color: var(--text-muted);
+  transition: background 0.18s var(--ease);
+}
+
+.bv__address:focus-within {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .bv__address-icon {
@@ -129,10 +199,20 @@
   font-size: 13.5px;
 }
 
+.bv__engine-badge {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-active);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .bv__viewport {
   flex: 1;
   min-height: 0;
-  border-radius: 22px;
+  border-radius: 24px;
   background: var(--surface);
   overflow: hidden;
   display: flex;
@@ -163,4 +243,21 @@
 .bv__ntp-sub {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+@keyframes tab-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .bv { flex-direction: column; }
+  .bv__rail { width: 100%; flex-direction: row; align-items: center; }
+  .bv__rail-list { flex-direction: row; }
 }

@@ -45,6 +45,7 @@ export type V3Settings = {
   panicKey: string
   panicUrl: string
   // Proxy
+  proxyEngine: 'powermouse' | 'scramjet'
   wispServer: string
   transport: 'epoxy' | 'libcurl'
   scramjetLegacy: boolean
@@ -105,6 +106,7 @@ const DEFAULTS: V3Settings = {
   confirmBeforeLeaving: false,
   panicKey: '',
   panicUrl: 'https://classroom.google.com',
+  proxyEngine: 'powermouse',
   wispServer: '',
   transport: 'epoxy',
   scramjetLegacy: false,
@@ -142,7 +144,17 @@ function setFavicon(href: string) {
 
 function apply(next: V3Settings) {
   const root = document.documentElement
-  root.style.setProperty('--accent', ACCENTS[next.accent]?.color ?? '#f4f4f5')
+  const prefersLight = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches
+  const resolvedTheme = next.appearance === 'system' ? (prefersLight ? 'light' : 'dark') : next.appearance
+  root.dataset.theme = resolvedTheme
+  const accentColor =
+    next.accent === 'default'
+      ? resolvedTheme === 'light'
+        ? '#18181b'
+        : '#f4f4f5'
+      : ACCENTS[next.accent]?.color ?? '#f4f4f5'
+  root.style.setProperty('--accent', accentColor)
+  root.style.setProperty('--accent-fg', resolvedTheme === 'light' && next.accent === 'default' ? '#ffffff' : '#0a0a0b')
   root.style.setProperty('--font', FONTS[next.font]?.family ?? FONTS.lexend.family)
   root.style.fontSize = next.uiScale === 'compact' ? '14px' : next.uiScale === 'large' ? '18px' : '16px'
   root.toggleAttribute('data-reduce-motion', next.reduceMotion || !next.animations)

@@ -25,6 +25,7 @@ import {
   type UiScale,
   type WidgetMode,
 } from '../store/settings'
+import { Dropdown } from './Dropdown'
 import './SettingsModal.css'
 
 export type SettingsTab = 'account' | 'general' | 'appearance' | 'cloaking' | 'panic' | 'proxy' | 'credits'
@@ -262,32 +263,34 @@ export function SettingsModal({
                     <div className="sm-label">Search engine</div>
                     <div className="sm-desc">Where homepage and address bar searches are sent.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Search engine"
                     value={s.searchEngine}
-                    onChange={(e) => updateV3Settings({ searchEngine: e.target.value as SearchEngine })}
-                  >
-                    <option value="google">Google</option>
-                    <option value="duckduckgo">DuckDuckGo</option>
-                    <option value="bing">Bing</option>
-                    <option value="brave">Brave</option>
-                  </select>
+                    options={[
+                      { value: 'google', label: 'Google' },
+                      { value: 'duckduckgo', label: 'DuckDuckGo' },
+                      { value: 'bing', label: 'Bing' },
+                      { value: 'brave', label: 'Brave' },
+                    ]}
+                    onChange={(searchEngine) => updateV3Settings({ searchEngine: searchEngine as SearchEngine })}
+                  />
                 </div>
                 <div className="sm-row">
                   <div>
                     <div className="sm-label">Center widget</div>
                     <div className="sm-desc">Choose what appears in the top center pill.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Center widget"
                     value={s.widgetMode}
-                    onChange={(e) => updateV3Settings({ widgetMode: e.target.value as WidgetMode })}
-                  >
-                    <option value="clock">Clock</option>
-                    <option value="greeting">Greeting</option>
-                    <option value="status">Custom status</option>
-                    <option value="hidden">Hidden</option>
-                  </select>
+                    options={[
+                      { value: 'clock', label: 'Clock' },
+                      { value: 'greeting', label: 'Greeting' },
+                      { value: 'status', label: 'Custom status' },
+                      { value: 'hidden', label: 'Hidden' },
+                    ]}
+                    onChange={(widgetMode) => updateV3Settings({ widgetMode: widgetMode as WidgetMode })}
+                  />
                 </div>
                 {s.widgetMode === 'clock' && (
                   <>
@@ -375,17 +378,12 @@ export function SettingsModal({
                     <div className="sm-label">Background</div>
                     <div className="sm-desc">React Bits monochrome canvas background.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Background"
                     value={s.background}
-                    onChange={(e) => updateV3Settings({ background: e.target.value as BackgroundId })}
-                  >
-                    {BACKGROUNDS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={BACKGROUNDS.map((b) => ({ value: b.id, label: b.label }))}
+                    onChange={(background) => updateV3Settings({ background: background as BackgroundId })}
+                  />
                 </div>
 
                 <div className="sm-row">
@@ -393,17 +391,12 @@ export function SettingsModal({
                     <div className="sm-label">Font</div>
                     <div className="sm-desc">Used across the interface.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Font"
                     value={s.font}
-                    onChange={(e) => updateV3Settings({ font: e.target.value as FontId })}
-                  >
-                    {(Object.keys(FONTS) as FontId[]).map((f) => (
-                      <option key={f} value={f}>
-                        {FONTS[f].label}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(FONTS) as FontId[]).map((f) => ({ value: f, label: FONTS[f].label }))}
+                    onChange={(font) => updateV3Settings({ font: font as FontId })}
+                  />
                 </div>
 
                 <div className="sm-row">
@@ -411,15 +404,16 @@ export function SettingsModal({
                     <div className="sm-label">Interface size</div>
                     <div className="sm-desc">Scale text and controls up or down together.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Interface size"
                     value={s.uiScale}
-                    onChange={(e) => updateV3Settings({ uiScale: e.target.value as UiScale })}
-                  >
-                    <option value="compact">Compact</option>
-                    <option value="default">Default</option>
-                    <option value="large">Large</option>
-                  </select>
+                    options={[
+                      { value: 'compact', label: 'Compact' },
+                      { value: 'default', label: 'Default' },
+                      { value: 'large', label: 'Large' },
+                    ]}
+                    onChange={(uiScale) => updateV3Settings({ uiScale: uiScale as UiScale })}
+                  />
                 </div>
 
                 <div className="sm-row">
@@ -432,10 +426,10 @@ export function SettingsModal({
 
                 <div className="sm-row">
                   <div>
-                    <div className="sm-label">Glass</div>
-                    <div className="sm-desc">Frosted, see-through panels, buttons and menus.</div>
+                    <div className="sm-label">Transparent UI</div>
+                    <div className="sm-desc">Makes panels, pills, tabs and menus frosted and transparent over your background.</div>
                   </div>
-                  <Switch on={s.glass} onChange={(glass) => updateV3Settings({ glass })} label="Glass" />
+                  <Switch on={s.glass} onChange={(glass) => updateV3Settings({ glass })} label="Transparent UI" />
                 </div>
               </div>
             )}
@@ -447,24 +441,25 @@ export function SettingsModal({
                     <div className="sm-label">Preset</div>
                     <div className="sm-desc">Fills in the title and icon below in one click.</div>
                   </div>
-                  <select
-                    className="sm-select"
+                  <Dropdown
+                    label="Preset"
                     value={s.tabCloak}
-                    onChange={(e) => {
-                      const val = e.target.value as TabCloak
-                      if (val === 'custom') return updateV3Settings({ tabCloak: 'custom' })
+                    options={[
+                      { value: 'custom', label: 'Custom' },
+                      { value: 'docs', label: 'Google Docs' },
+                      { value: 'classroom', label: 'Classroom' },
+                      { value: 'drive', label: 'Google Drive' },
+                    ]}
+                    onChange={(val) => {
+                      const next = val as TabCloak
+                      if (next === 'custom') return updateV3Settings({ tabCloak: 'custom' })
                       updateV3Settings({
-                        tabCloak: val,
-                        cloakTitle: CLOAK_PRESETS[val].title,
-                        cloakIcon: CLOAK_PRESETS[val].icon,
+                        tabCloak: next,
+                        cloakTitle: CLOAK_PRESETS[next].title,
+                        cloakIcon: CLOAK_PRESETS[next].icon,
                       })
                     }}
-                  >
-                    <option value="custom">Custom</option>
-                    <option value="docs">Google Docs</option>
-                    <option value="classroom">Classroom</option>
-                    <option value="drive">Google Drive</option>
-                  </select>
+                  />
                 </div>
                 <div className="sm-row">
                   <div>
@@ -496,15 +491,16 @@ export function SettingsModal({
                     <div className="sm-desc">Reopen abstract inside an about:blank or blob tab.</div>
                   </div>
                   <div className="sm-inline">
-                    <select
-                      className="sm-select"
+                    <Dropdown
+                      label="Launch mode"
                       value={s.launchMode}
-                      onChange={(e) => updateV3Settings({ launchMode: e.target.value as LaunchMode })}
-                    >
-                      <option value="off">Off</option>
-                      <option value="about:blank">about:blank</option>
-                      <option value="blob">blob</option>
-                    </select>
+                      options={[
+                        { value: 'off', label: 'Off' },
+                        { value: 'about:blank', label: 'about:blank' },
+                        { value: 'blob', label: 'blob' },
+                      ]}
+                      onChange={(launchMode) => updateV3Settings({ launchMode: launchMode as LaunchMode })}
+                    />
                     <button type="button" className="sm-btn sm-btn--primary" onClick={launchAboutBlank}>
                       Launch
                     </button>
@@ -580,6 +576,25 @@ export function SettingsModal({
               <div className="sm-stack">
                 <div className="sm-row">
                   <div>
+                    <div className="sm-label">Proxy engine</div>
+                    <div className="sm-desc">powerMouse (Fracital) is the primary proxy engine.</div>
+                  </div>
+                  <div className="sm-seg">
+                    {(['powermouse', 'scramjet'] as const).map((eng) => (
+                      <button
+                        key={eng}
+                        type="button"
+                        className={`sm-seg__btn ${s.proxyEngine === eng ? 'sm-seg__btn--on' : ''}`}
+                        onClick={() => updateV3Settings({ proxyEngine: eng })}
+                      >
+                        {s.proxyEngine === eng && <Check size={12} />}
+                        <span>{eng === 'powermouse' ? 'powerMouse' : 'Scramjet'}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="sm-row">
+                  <div>
                     <div className="sm-label">Wisp server</div>
                     <div className="sm-desc">The websocket server the proxy connects through. Blank uses default.</div>
                   </div>
@@ -639,7 +654,8 @@ export function SettingsModal({
                   <div className="sm-label" style={{ fontSize: 17 }}>abstract</div>
                   <div className="sm-desc">v3 · monochrome edition</div>
                 </div>
-                <div className="sm-credit"><span>Mercury Workshop</span><span>Web proxy engine</span></div>
+                <div className="sm-credit"><span>Fracital / powerMouse</span><span>Primary proxy engine</span></div>
+                <div className="sm-credit"><span>Mercury Workshop</span><span>Wisp &amp; Scramjet</span></div>
                 <div className="sm-credit"><span>React Bits</span><span>Interactive backgrounds</span></div>
                 <div className="sm-credit"><span>Lucide</span><span>Icon set</span></div>
                 <a

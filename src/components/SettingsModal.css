@@ -5,9 +5,9 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(10px);
-  animation: sm-fade 0.18s var(--ease);
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(12px);
+  animation: sm-fade 0.2s var(--ease);
 }
 
 .sm-modal {
@@ -16,16 +16,17 @@
   height: min(620px, 88vh);
   border: none;
   border-radius: 24px;
-  background: #08080a;
+  background: var(--modal-bg);
+  color: var(--text);
   overflow: hidden;
-  animation: sm-pop 0.28s var(--spring);
+  animation: sm-pop 0.3s var(--spring);
 }
 
 .sm-rail {
   width: 210px;
   flex: none;
   padding: 16px 12px;
-  background: #0c0c0f;
+  background: var(--rail-bg);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -44,23 +45,29 @@
   font-family: inherit;
   font-size: 13.5px;
   cursor: pointer;
-  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.28s var(--spring);
 }
 
 .sm-nav:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-hover);
   color: var(--text);
+  transform: translateX(2px);
+}
+
+.sm-nav:active {
+  transform: scale(0.96);
 }
 
 .sm-nav--active {
-  background: #f4f4f5;
-  color: #0a0a0b;
+  background: var(--accent);
+  color: var(--accent-fg);
   font-weight: 500;
 }
 
 .sm-nav--active:hover {
-  background: #ffffff;
-  color: #0a0a0b;
+  background: var(--accent);
+  color: var(--accent-fg);
+  opacity: 0.94;
 }
 
 .sm-content {
@@ -103,11 +110,13 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.25s var(--spring);
 }
 
 .sm-close:hover {
   background: var(--surface-hover);
   color: var(--text);
+  transform: rotate(90deg);
 }
 
 .sm-body {
@@ -120,6 +129,7 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  animation: sm-tab-in 0.24s var(--ease);
 }
 
 .sm-row {
@@ -160,18 +170,37 @@
 .sm-textarea {
   border: none;
   outline: none;
-  background: #141418;
+  background: var(--input-bg);
   color: var(--text);
   font-family: inherit;
   font-size: 13.5px;
+  transition: background 0.18s var(--ease);
 }
 
-.sm-input,
-.sm-select {
+.sm-input {
   height: 38px;
-  padding: 0 14px;
+  padding: 0 15px;
   border-radius: 999px;
+  min-width: 180px;
+}
+
+.sm-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 38px;
   min-width: 170px;
+  padding: 0 36px 0 15px;
+  border-radius: 999px;
+  line-height: 38px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8a93' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+}
+
+.sm-select:hover,
+.sm-input:hover {
+  background-color: var(--surface-hover);
 }
 
 .sm-input--full {
@@ -191,28 +220,27 @@
   padding: 0 18px;
   border: none;
   border-radius: 999px;
-  background: #16161b;
+  background: var(--input-bg);
   color: var(--text-muted);
   font-family: inherit;
   font-size: 13.5px;
   cursor: pointer;
-  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.28s var(--spring);
 }
 
 .sm-btn:hover {
-  background: #222229;
+  background: var(--surface-hover);
   color: var(--text);
 }
 
-.sm-btn--primary {
-  background: #e4e4e7;
-  color: #0a0a0b;
-  font-weight: 500;
+.sm-btn:active {
+  transform: scale(0.95);
 }
 
-.sm-btn--primary:hover {
-  background: #ffffff;
-  color: #0a0a0b;
+.sm-btn--primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 500;
 }
 
 .sm-actions {
@@ -222,18 +250,22 @@
 
 .sm-switch {
   position: relative;
-  width: 44px;
+  width: 46px;
   height: 26px;
   flex: none;
   border: none;
   border-radius: 999px;
-  background: #232329;
+  background: var(--surface-active);
   cursor: pointer;
-  transition: background 0.18s var(--ease);
+  transition: background 0.24s var(--ease), transform 0.28s var(--spring);
+}
+
+.sm-switch:active {
+  transform: scale(0.92);
 }
 
 .sm-switch--on {
-  background: #f4f4f5;
+  background: var(--accent);
 }
 
 .sm-switch__knob {
@@ -245,21 +277,27 @@
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: #71717a;
-  color: #f4f4f5;
-  transition: transform 0.22s var(--spring), background 0.18s var(--ease);
+  background: var(--text-muted);
+  color: var(--accent);
+  transition: transform 0.32s var(--spring), background 0.22s var(--ease), width 0.18s var(--ease);
+}
+
+.sm-switch:active .sm-switch__knob {
+  width: 23px;
 }
 
 .sm-switch--on .sm-switch__knob {
-  transform: translateX(18px);
-  background: #0a0a0b;
+  transform: translateX(20px);
+  background: var(--accent-fg);
 }
 
 .sm-seg {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  background: #141418;
+  background: var(--input-bg);
 }
 
 .sm-seg__btn {
@@ -275,11 +313,20 @@
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition: background 0.22s var(--ease), color 0.22s var(--ease), transform 0.28s var(--spring);
+}
+
+.sm-seg__btn:hover {
+  color: var(--text);
+}
+
+.sm-seg__btn:active {
+  transform: scale(0.94);
 }
 
 .sm-seg__btn--on {
-  background: #f4f4f5;
-  color: #0a0a0b;
+  background: var(--accent);
+  color: var(--accent-fg);
   font-weight: 500;
 }
 
@@ -297,33 +344,45 @@
   padding: 0 13px 0 9px;
   border: none;
   border-radius: 999px;
-  background: #141418;
+  background: var(--input-bg);
   color: var(--text-muted);
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.28s var(--spring);
+}
+
+.sm-chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.sm-chip:active {
+  transform: scale(0.94);
 }
 
 .sm-chip--on {
-  background: #2a2a32;
+  background: var(--surface-active);
   color: var(--text);
+  font-weight: 500;
 }
 
 .sm-chip__dot {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 999px;
 }
 
 .sm-profile-card {
   border-radius: 18px;
-  background: #111115;
+  background: var(--surface);
   overflow: hidden;
 }
 
 .sm-profile-banner {
   height: 92px;
-  background: #27272d;
+  background: var(--surface-active);
 }
 
 .sm-profile-meta {
@@ -337,8 +396,8 @@
   width: 64px;
   height: 64px;
   border-radius: 999px;
-  background: #f4f4f5;
-  color: #0a0a0b;
+  background: var(--accent);
+  color: var(--accent-fg);
   font-size: 24px;
   font-weight: 600;
   overflow: hidden;
@@ -367,7 +426,7 @@
   align-items: center;
   padding: 14px 18px;
   border-radius: 16px;
-  background: #131317;
+  background: var(--surface);
   font-size: 13.5px;
 }
 
@@ -380,17 +439,18 @@
   align-items: center;
   justify-content: center;
   height: 44px;
-  border-radius: 14px;
+  border-radius: 999px;
   background: #5865f2;
   color: #ffffff;
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
-  transition: opacity 0.18s var(--ease);
+  transition: opacity 0.18s var(--ease), transform 0.28s var(--spring);
 }
 
 .sm-discord:hover {
-  opacity: 0.9;
+  opacity: 0.92;
+  transform: translateY(-1px);
 }
 
 @keyframes sm-fade {
@@ -399,8 +459,13 @@
 }
 
 @keyframes sm-pop {
-  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes sm-tab-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (max-width: 680px) {

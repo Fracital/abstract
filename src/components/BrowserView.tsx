@@ -1,5 +1,6 @@
-import { ArrowLeft, ArrowRight, ExternalLink, Maximize2, Plus, RotateCw, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, Maximize2, Plus, RotateCw, Search, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
+import { useV3Settings, type SearchEngine } from '../store/settings'
 import './BrowserView.css'
 
 type Tab = {
@@ -8,13 +9,22 @@ type Tab = {
   url: string
 }
 
+const SEARCH_URLS: Record<SearchEngine, string> = {
+  google: 'https://www.google.com/search?q=',
+  duckduckgo: 'https://duckduckgo.com/?q=',
+  bing: 'https://www.bing.com/search?q=',
+  brave: 'https://search.brave.com/search?q=',
+}
+
 let nextId = 2
 
 export function BrowserView() {
+  const settings = useV3Settings()
   const [tabs, setTabs] = useState<Tab[]>([{ id: 1, title: 'New Tab', url: '' }])
   const [activeId, setActiveId] = useState(1)
   const [input, setInput] = useState('')
   const frameWrapRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
 
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0]
 
@@ -32,15 +42,18 @@ export function BrowserView() {
 
   const closeTab = (id: number) => {
     if (tabs.length === 1) {
-      setTabs([{ id: nextId++, title: 'New Tab', url: '' }])
+      const fresh = nextId++
+      setTabs([{ id: fresh, title: 'New Tab', url: '' }])
+      setActiveId(fresh)
       setInput('')
       return
     }
     const next = tabs.filter((t) => t.id !== id)
     setTabs(next)
     if (activeId === id) {
-      setActiveId(next[next.length - 1].id)
-      setInput(next[next.length - 1].url)
+      const last = next[next.length - 1]
+      setActiveId(last.id)
+      setInput(last.url)
     }
   }
 
@@ -52,7 +65,7 @@ export function BrowserView() {
       ? raw
       : /^[\w-]+(\.[\w-]+)+/.test(raw)
         ? `https://${raw}`
-        : `https://www.google.com/search?q=${encodeURIComponent(raw)}`
+        : `${SEARCH_URLS[settings.searchEngine]}${encodeURIComponent(raw)}`
     let title = raw
     try {
       title = new URL(target).hostname.replace(/^www\./, '')
@@ -61,45 +74,76 @@ export function BrowserView() {
     setInput(target)
   }
 
+  const frameSrc = active.url
+    ? settings.proxyEngine === 'powermouse'
+      ? `/pm/${encodeURIComponent(active.url)}`
+      : `/~/sj/${encodeURIComponent(active.url)}`
+    : ''
+
   return (
     <section className="bv" aria-label="Browser">
-      <div className="bv__chrome">
-        <div className="bv__tabs" role="tablist">
-          {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              role="tab"
-              aria-selected={tab.id === active.id}
-              className={`bv__tab ${tab.id === active.id ? 'bv__tab--active' : ''}`}
-              onClick={() => selectTab(tab)}
-            >
-              <span className="bv__tab-title">{tab.title}</span>
-              <button
-                type="button"
-                className="bv__tab-close"
-                aria-label={`Close ${tab.title}`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  closeTab(tab.id)
-                }}
+      {/* Vertical pill tab rail */}
+      <aside className="bv__rail" role="tablist" aria-label="Browser tabs">
+        <div className="bv__rail-list">
+          {tabs.map((tab) => {
+            const isActive = tab.id === active.id
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isActive}
+                className={`bv__vtab ${isActive ? 'bv__vtab--active' : ''}`}
+                onClick={() => selectTab(tab)}
               >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-          <button type="button" className="bv__icon-btn" onClick={addTab} aria-label="New tab">
-            <Plus size={15} />
-          </button>
+                <Globe size={14} className="bv__tab-icon" aria-hidden="true" />
+                <span className="bv__tab-title">{tab.title}</span>
+                <button
+                  type="button"
+                  className="bv__tab-close"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    closeTab(tab.id)
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )
+          })}
         </div>
 
+        <button type="button" className="bv__new-vtab" onClick={addTab}>
+          <Plus size={15} />
+          <span>New tab</span>
+        </button>
+      </aside>
+
+      {/* Main browser column: separate floating URL toolbar + rounded viewport */}
+      <div className="bv__main">
         <div className="bv__toolbar">
-          <button type="button" className="bv__icon-btn" aria-label="Back">
+          <button
+            type="button"
+            className="bv__icon-btn"
+            aria-label="Back"
+            onClick={() => frameRef.current?.contentWindow?.history.back()}
+          >
             <ArrowLeft size={15} />
           </button>
-          <button type="button" className="bv__icon-btn" aria-label="Forward">
+          <button
+            type="button"
+            className="bv__icon-btn"
+            aria-label="Forward"
+            onClick={() => frameRef.current?.contentWindow?.history.forward()}
+          >
             <ArrowRight size={15} />
           </button>
-          <button type="button" className="bv__icon-btn" aria-label="Reload">
+          <button
+            type="button"
+            className="bv__icon-btn"
+            aria-label="Reload"
+            onClick={() => frameRef.current?.contentWindow?.location.reload()}
+          >
             <RotateCw size={14} />
           </button>
 
@@ -111,6 +155,9 @@ export function BrowserView() {
               placeholder="Search or enter web address"
               spellCheck={false}
             />
+            <span className="bv__engine-badge">
+              {settings.proxyEngine === 'powermouse' ? 'powerMouse' : 'Scramjet'}
+            </span>
           </form>
 
           {active.url && (
@@ -133,17 +180,19 @@ export function BrowserView() {
             <Maximize2 size={14} />
           </button>
         </div>
-      </div>
 
-      <div className="bv__viewport" ref={frameWrapRef}>
-        {active.url ? (
-          <iframe className="bv__frame" src={active.url} title={active.title} />
-        ) : (
-          <div className="bv__ntp">
-            <span className="bv__ntp-brand">abstract</span>
-            <span className="bv__ntp-sub">Enter any URL above to browse</span>
-          </div>
-        )}
+        <div className="bv__viewport" ref={frameWrapRef}>
+          {frameSrc ? (
+            <iframe ref={frameRef} className="bv__frame" src={frameSrc} title={active.title} />
+          ) : (
+            <div className="bv__ntp">
+              <span className="bv__ntp-brand">abstract</span>
+              <span className="bv__ntp-sub">
+                Powered by {settings.proxyEngine === 'powermouse' ? 'powerMouse' : 'Scramjet'} · enter a URL above
+              </span>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   )

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { BackgroundLayer } from './components/Backgrounds'
 import { BrowserView } from './components/BrowserView'
+import { GamesView } from './components/GamesView'
 import { HomePage } from './components/HomePage'
-import { AiPage, ChatPage, GamesPage } from './components/Pages'
+import { AiPage, ChatPage } from './components/Pages'
 import { SettingsModal, type SettingsTab } from './components/SettingsModal'
 import { Sidebar, type NavId } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
@@ -19,7 +20,7 @@ export default function App() {
       <main className="canvas">
         {active === 'home' && <HomePage />}
         {active === 'browser' && <BrowserView />}
-        {active === 'games' && <GamesPage />}
+        {active === 'games' && <GamesView />}
         {active === 'ai' && <AiPage />}
         {active === 'chat' && <ChatPage />}
       </main>
