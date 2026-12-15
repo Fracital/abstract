@@ -6,11 +6,17 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   user-select: none;
+  pointer-events: none;
+}
+
+.sidebar--open {
+  pointer-events: auto;
 }
 
 .sidebar__orb {
+  pointer-events: auto;
   display: grid;
   place-items: center;
   width: 46px;
@@ -24,7 +30,7 @@
 }
 
 .sidebar__orb:hover,
-.sidebar:hover .sidebar__orb {
+.sidebar--open .sidebar__orb {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -46,8 +52,7 @@
   pointer-events: none;
 }
 
-.sidebar:hover .sidebar__nav,
-.sidebar:focus-within .sidebar__nav {
+.sidebar--open .sidebar__nav {
   pointer-events: auto;
 }
 
@@ -69,14 +74,13 @@
   opacity: 0;
   transform: translateY(-8px) scale(0.96);
   transition:
-    opacity 0.22s var(--ease),
-    transform 0.32s var(--spring),
+    opacity 0.2s var(--ease),
+    transform 0.3s var(--spring),
     background 0.2s var(--ease),
     color 0.2s var(--ease);
 }
 
-.sidebar:hover .sidebar__pill,
-.sidebar:focus-within .sidebar__pill {
+.sidebar--open .sidebar__pill {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
@@ -96,10 +100,6 @@
   background: var(--surface-active);
   color: var(--text);
   font-weight: 500;
-}
-
-.sidebar__pill--active:hover {
-  background: #303038;
 }
 
 .sidebar__icon {

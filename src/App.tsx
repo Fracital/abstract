@@ -1,15 +1,29 @@
 import { useState } from 'react'
+import { BackgroundLayer } from './components/Backgrounds'
+import { BrowserView } from './components/BrowserView'
+import { HomePage } from './components/HomePage'
+import { AiPage, ChatPage, GamesPage } from './components/Pages'
+import { SettingsModal, type SettingsTab } from './components/SettingsModal'
 import { Sidebar, type NavId } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 
 export default function App() {
   const [active, setActive] = useState<NavId>('home')
+  const [modalTab, setModalTab] = useState<SettingsTab | null>(null)
 
   return (
     <div className="app">
+      <BackgroundLayer />
       <Sidebar active={active} onSelect={setActive} />
-      <TopBar active={active} onSelect={setActive} />
-      <main className="canvas" />
+      <TopBar onOpenModal={setModalTab} />
+      <main className="canvas">
+        {active === 'home' && <HomePage />}
+        {active === 'browser' && <BrowserView />}
+        {active === 'games' && <GamesPage />}
+        {active === 'ai' && <AiPage />}
+        {active === 'chat' && <ChatPage />}
+      </main>
+      {modalTab && <SettingsModal initialTab={modalTab} onClose={() => setModalTab(null)} />}
     </div>
   )
 }

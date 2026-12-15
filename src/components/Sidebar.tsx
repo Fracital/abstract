@@ -1,8 +1,8 @@
 import { Gamepad2, Globe, Home, MessageSquare, Sparkles } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import './Sidebar.css'
 
-export type NavId = 'home' | 'browser' | 'games' | 'ai' | 'chat' | 'settings' | 'account'
+export type NavId = 'home' | 'browser' | 'games' | 'ai' | 'chat'
 
 type NavItem = {
   id: 'browser' | 'games' | 'ai' | 'chat'
@@ -18,11 +18,19 @@ const ITEMS: NavItem[] = [
 ]
 
 export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: NavId) => void }) {
+  const [open, setOpen] = useState(false)
+
   return (
-    <aside className="sidebar" aria-label="Primary navigation">
+    <aside
+      className={`sidebar ${open ? 'sidebar--open' : ''}`}
+      aria-label="Primary navigation"
+      onMouseLeave={() => setOpen(false)}
+    >
       <button
         type="button"
         className={`sidebar__orb ${active === 'home' ? 'sidebar__orb--active' : ''}`}
+        onMouseEnter={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
         onClick={() => onSelect('home')}
         aria-label="Home"
         aria-current={active === 'home' ? 'page' : undefined}
@@ -30,7 +38,7 @@ export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: Na
         <Home size={19} strokeWidth={1.9} />
       </button>
 
-      <nav className="sidebar__nav">
+      <nav className="sidebar__nav" aria-hidden={!open}>
         {ITEMS.map((item, index) => {
           const isActive = active === item.id
           return (
@@ -38,9 +46,13 @@ export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: Na
               key={item.id}
               type="button"
               className={`sidebar__pill ${isActive ? 'sidebar__pill--active' : ''}`}
-              style={{ transitionDelay: `${index * 30}ms` }}
+              style={{ transitionDelay: open ? `${index * 30}ms` : '0ms' }}
               aria-current={isActive ? 'page' : undefined}
-              onClick={() => onSelect(item.id)}
+              tabIndex={open ? 0 : -1}
+              onClick={() => {
+                onSelect(item.id)
+                setOpen(false)
+              }}
             >
               <span className="sidebar__icon" aria-hidden="true">
                 {item.icon}

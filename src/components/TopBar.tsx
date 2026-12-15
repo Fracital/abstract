@@ -1,15 +1,18 @@
 import { Settings, User } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { NavId } from './Sidebar'
+import { useV3Settings } from '../store/settings'
+import type { SettingsTab } from './SettingsModal'
 import './TopBar.css'
 
-function formatClock(date: Date) {
-  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  const day = date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-  return { time, day }
+function greetingOf(hour: number) {
+  if (hour < 5) return 'late night'
+  if (hour < 12) return 'good morning'
+  if (hour < 18) return 'good afternoon'
+  return 'good evening'
 }
 
-export function TopBar({ active, onSelect }: { active: NavId; onSelect: (id: NavId) => void }) {
+export function TopBar({ onOpenModal }: { onOpenModal: (tab: SettingsTab) => void }) {
+  const settings = useV3Settings()
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -17,35 +20,56 @@ export function TopBar({ active, onSelect }: { active: NavId; onSelect: (id: Nav
     return () => window.clearInterval(id)
   }, [])
 
-  const { time, day } = formatClock(now)
+  const time = now.toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: settings.showSeconds ? '2-digit' : undefined,
+    hour12: !settings.clock24h,
+  })
+  const day = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
 
   return (
     <>
-      <div className="topbar__clock" aria-live="off">
-        <span className="topbar__time">{time}</span>
-        <span className="topbar__dot" aria-hidden="true" />
-        <span className="topbar__date">{day}</span>
-      </div>
-
-      <div className="topbar__actions">
+      {settings.widgetMode !== 'hidden' && (
         <button
           type="button"
-          className={`topbar__pill ${active === 'settings' ? 'topbar__pill--active' : ''}`}
-          aria-current={active === 'settings' ? 'page' : undefined}
-          onClick={() => onSelect('settings')}
+          className="topbar__clock"
+          onClick={() => onOpenModal('general')}
+          title="Customize widget in Settings"
         >
+          {settings.widgetMode === 'clock' && (
+            <>
+              <span className="topbar__time">{time}</span>
+              {settings.showDate && (
+                <>
+                  <span className="topbar__dot" aria-hidden="true" />
+                  <span className="topbar__date">{day}</span>
+                </>
+              )}
+            </>
+          )}
+          {settings.widgetMode === 'greeting' && (
+            <>
+              <span className="topbar__time">{greetingOf(now.getHours())}</span>
+              <span className="topbar__dot" aria-hidden="true" />
+              <span className="topbar__date">{time}</span>
+            </>
+          )}
+          {settings.widgetMode === 'status' && (
+            <span className="topbar__time">{settings.customStatus || 'abstract'}</span>
+          )}
+        </button>
+      )}
+
+      <div className="topbar__actions">
+        <button type="button" className="topbar__pill" onClick={() => onOpenModal('general')}>
           <Settings size={16} strokeWidth={1.9} aria-hidden="true" />
           <span>Settings</span>
         </button>
 
-        <button
-          type="button"
-          className={`topbar__pill ${active === 'account' ? 'topbar__pill--active' : ''}`}
-          aria-current={active === 'account' ? 'page' : undefined}
-          onClick={() => onSelect('account')}
-        >
+        <button type="button" className="topbar__pill" onClick={() => onOpenModal('account')}>
           <User size={16} strokeWidth={1.9} aria-hidden="true" />
-          <span>Account</span>
+          <span>{settings.account ? settings.account.displayName : 'Account'}</span>
         </button>
       </div>
     </>

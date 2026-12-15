@@ -1,0 +1,238 @@
+.home {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 96px 24px 48px;
+  gap: 14px;
+}
+
+.home__brand {
+  font-size: clamp(2.4rem, 5vw, 3.5rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  color: var(--text);
+  user-select: none;
+  animation: home-rise 0.45s var(--ease) backwards;
+}
+
+.home__search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(560px, 100%);
+  height: 52px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  animation: home-rise 0.5s var(--ease) 40ms backwards;
+  transition: background 0.22s var(--ease), transform 0.3s var(--spring);
+}
+
+.home__search:hover,
+.home__search:focus-within {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.home__search:focus-within {
+  transform: scale(1.012);
+}
+
+.home__search-icon {
+  flex: none;
+}
+
+.home__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.home__search input::placeholder {
+  color: #6b6b74;
+}
+
+.home__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: min(620px, 100%);
+}
+
+.shortcut {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  animation: home-rise 0.42s var(--ease) backwards;
+  transition:
+    background 0.2s var(--ease),
+    color 0.2s var(--ease),
+    transform 0.32s var(--spring);
+}
+
+.shortcut:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  transform: translateY(-2px);
+}
+
+.shortcut:active {
+  transform: scale(0.96);
+}
+
+.shortcut__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.shortcut--add {
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px 0 12px;
+  cursor: pointer;
+}
+
+.shortcut__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #1f1f25;
+  overflow: hidden;
+  flex: none;
+}
+
+.shortcut__icon img {
+  width: 15px;
+  height: 15px;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s var(--ease);
+}
+
+.shortcut:hover .shortcut__icon img {
+  filter: grayscale(0%);
+}
+
+.shortcut__icon--add {
+  color: var(--text-muted);
+}
+
+.shortcut__title {
+  font-size: 13.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.shortcut__remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: #27272d;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.16s var(--ease), transform 0.22s var(--spring), background 0.16s var(--ease);
+}
+
+.shortcut:hover .shortcut__remove {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.shortcut__remove:hover {
+  background: #3a3a44;
+  color: var(--text);
+}
+
+.home__add-form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  animation: home-rise 0.28s var(--ease) backwards;
+}
+
+.home__add-form input {
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  outline: none;
+  background: var(--surface-hover);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  width: 160px;
+}
+
+.home__add-form input::placeholder {
+  color: #6b6b74;
+}
+
+.home__add-submit {
+  height: 36px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-active);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), transform 0.25s var(--spring);
+}
+
+.home__add-submit:hover {
+  background: #34343d;
+}
+
+.home__add-submit:active {
+  transform: scale(0.95);
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
