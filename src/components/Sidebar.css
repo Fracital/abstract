@@ -1,0 +1,115 @@
+.sidebar {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  user-select: none;
+}
+
+.sidebar__orb {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.22s var(--ease), color 0.22s var(--ease), transform 0.35s var(--spring);
+}
+
+.sidebar__orb:hover,
+.sidebar:hover .sidebar__orb {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sidebar__orb--active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.sidebar__orb:active {
+  transform: scale(0.93);
+}
+
+.sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.sidebar:hover .sidebar__nav,
+.sidebar:focus-within .sidebar__nav {
+  pointer-events: auto;
+}
+
+.sidebar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 18px 0 15px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
+  transition:
+    opacity 0.22s var(--ease),
+    transform 0.32s var(--spring),
+    background 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+
+.sidebar:hover .sidebar__pill,
+.sidebar:focus-within .sidebar__pill {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.sidebar__pill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  transform: translateX(4px) scale(1) !important;
+  transition-delay: 0ms !important;
+}
+
+.sidebar__pill:active {
+  transform: translateX(4px) scale(0.96) !important;
+}
+
+.sidebar__pill--active {
+  background: var(--surface-active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.sidebar__pill--active:hover {
+  background: #303038;
+}
+
+.sidebar__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: inherit;
+}
+
+.sidebar__label {
+  white-space: nowrap;
+}

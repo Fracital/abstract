@@ -1,0 +1,121 @@
+.topbar__clock {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  animation: topbar-in 0.4s var(--ease) backwards;
+  transition: background 0.22s var(--ease);
+}
+
+.topbar__clock:hover {
+  background: var(--surface-hover);
+}
+
+.topbar__time {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.topbar__dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: #52525b;
+}
+
+.topbar__date {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.topbar__actions {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  animation: topbar-in 0.4s var(--ease) backwards;
+}
+
+.topbar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 18px 0 15px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition:
+    background 0.22s var(--ease),
+    color 0.22s var(--ease),
+    transform 0.32s var(--spring);
+}
+
+.topbar__pill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.topbar__pill:active {
+  transform: scale(0.95);
+}
+
+.topbar__pill--active {
+  background: var(--surface-active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.topbar__pill--active:hover {
+  background: #303038;
+}
+
+@keyframes topbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.topbar__clock {
+  animation-name: clock-in;
+}
+
+@keyframes clock-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
