@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useV3Settings } from '../store/settings'
 
 type Dot = {
   bx: number
@@ -9,15 +10,32 @@ type Dot = {
   vy: number
 }
 
-// React Bits–inspired monochrome interactive DotGrid background
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.trim().replace('#', '')
+  if (clean.length === 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ]
+  }
+  return [228, 228, 231]
+}
+
+// React Bits–inspired interactive DotGrid synced with active theme & accent
 export function DotGrid() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const { appearance, accent } = useV3Settings()
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+
+    const style = getComputedStyle(document.documentElement)
+    const [r, g, b] = hexToRgb(style.getPropertyValue('--accent') || '#f4f4f5')
+    const isLight = document.documentElement.dataset.theme === 'light'
 
     const gap = 28
     const radius = 1.35
@@ -44,11 +62,11 @@ export function DotGrid() {
       const rows = Math.ceil(height / gap) + 1
       const offsetX = (width - (cols - 1) * gap) / 2
       const offsetY = (height - (rows - 1) * gap) / 2
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
           dots.push({
-            bx: offsetX + c * gap,
-            by: offsetY + r * gap,
+            bx: offsetX + col * gap,
+            by: offsetY + row * gap,
             ox: 0,
             oy: 0,
             vx: 0,
@@ -94,11 +112,12 @@ export function DotGrid() {
         d.ox += d.vx
         d.oy += d.vy
 
-        const alpha = 0.14 + boost * 0.62
-        const r = radius + boost * 1.15
-        ctx.fillStyle = `rgba(228, 228, 231, ${alpha.toFixed(3)})`
+        const baseAlpha = isLight ? 0.22 : 0.15
+        const alpha = baseAlpha + boost * 0.65
+        const dotR = radius + boost * 1.15
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
         ctx.beginPath()
-        ctx.arc(d.bx + d.ox, d.by + d.oy, r, 0, Math.PI * 2)
+        ctx.arc(d.bx + d.ox, d.by + d.oy, dotR, 0, Math.PI * 2)
         ctx.fill()
       }
     }
@@ -115,7 +134,7 @@ export function DotGrid() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerleave', onLeave)
     }
-  }, [])
+  }, [appearance, accent])
 
   return (
     <canvas

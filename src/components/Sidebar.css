@@ -36,8 +36,8 @@
 }
 
 .sidebar__orb--active {
-  background: var(--surface-active);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 
 .sidebar__orb:active {
@@ -97,8 +97,8 @@
 }
 
 .sidebar__pill--active {
-  background: var(--surface-active);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--accent-fg);
   font-weight: 500;
 }
 
