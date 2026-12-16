@@ -113,3 +113,24 @@
 .sidebar__label {
   white-space: nowrap;
 }
+
+.sidebar__scrim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 340px;
+  height: 460px;
+  z-index: -1;
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-mask-image: radial-gradient(ellipse 100% 100% at 0 0, #000 45%, transparent 100%);
+  mask-image: radial-gradient(ellipse 100% 100% at 0 0, #000 45%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease);
+}
+
+.sidebar--open .sidebar__scrim {
+  opacity: 1;
+}

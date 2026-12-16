@@ -8,7 +8,7 @@ import {
   Radio,
   SlidersHorizontal,
   User,
-  X,
+  ArrowLeft,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
@@ -18,7 +18,6 @@ import {
   updateV3Settings,
   useV3Settings,
   type AccentId,
-  type BackgroundId,
   type FontId,
   type LaunchMode,
   type SearchEngine,
@@ -27,7 +26,7 @@ import {
   type WidgetMode,
 } from '../store/settings'
 import { Dropdown } from './Dropdown'
-import './SettingsModal.css'
+import './SettingsPage.css'
 
 export type SettingsTab = 'account' | 'general' | 'appearance' | 'cloaking' | 'panic' | 'proxy' | 'credits'
 
@@ -39,15 +38,6 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: 'panic', label: 'Panic', icon: <AlertTriangle size={14} /> },
   { id: 'proxy', label: 'Proxy', icon: <Radio size={14} /> },
   { id: 'credits', label: 'Credits', icon: <Heart size={14} /> },
-]
-
-const BACKGROUNDS: { id: BackgroundId; label: string }[] = [
-  { id: 'dotgrid', label: 'Dot Grid' },
-  { id: 'starfield', label: 'Starfield' },
-  { id: 'waves', label: 'Waves' },
-  { id: 'mesh', label: 'Ambient Mesh' },
-  { id: 'gridlines', label: 'Grid Lines' },
-  { id: 'minimal', label: 'Minimal' },
 ]
 
 function ToggleTile({
@@ -80,7 +70,7 @@ function ToggleTile({
   )
 }
 
-export function SettingsModal({
+export function SettingsPage({
   initialTab,
   onClose,
 }: {
@@ -90,7 +80,6 @@ export function SettingsModal({
   const s = useV3Settings()
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [statusMsg, setStatusMsg] = useState('')
   const [recordingPanic, setRecordingPanic] = useState(false)
 
@@ -114,19 +103,18 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, recordingPanic])
 
-  const submitAuth = (e: FormEvent, mode: 'signin' | 'signup') => {
+  const createProfile = (e: FormEvent) => {
     e.preventDefault()
     const clean = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')
-    if (!clean || password.length < 3) {
-      setStatusMsg('Enter a username & password')
+    if (!/[a-z0-9]/.test(clean)) {
+      setStatusMsg('Enter a username with at least one letter or number.')
       return
     }
     updateV3Settings({
       account: { username: clean, displayName: username.trim(), bio: '', avatarUrl: '' },
     })
-    setStatusMsg(mode === 'signup' ? 'Account created' : 'Signed in')
+    setStatusMsg('')
     setUsername('')
-    setPassword('')
   }
 
   const launchAboutBlank = () => {
@@ -146,31 +134,14 @@ export function SettingsModal({
   }
 
   return (
-    <div className="sm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sm-shell" role="dialog" aria-modal="true" aria-label="Settings">
-        {/* Top pill dock navigation */}
-        <header className="sm-top">
-          <nav className="sm-dock" role="tablist">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`sm-dock__item ${tab === t.id ? 'sm-dock__item--active' : ''}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <button type="button" className="sm-x" onClick={onClose} aria-label="Close settings">
-            <X size={16} />
+    <div className="sp">
+      <div className="sp__main">
+        <header className="sp__head">
+          <button type="button" className="sp__back" onClick={onClose} aria-label="Close settings">
+            <ArrowLeft size={16} />
           </button>
+          <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
         </header>
-
         {/* Scrollable bento workspace */}
         <div className="sm-stage">
           {tab === 'account' && (
@@ -198,22 +169,23 @@ export function SettingsModal({
                       setStatusMsg('')
                     }}
                   >
-                    Sign out
+                    Remove profile
                   </button>
                 </div>
 
-                <div className="sm-card">
+                <label className="sm-card">
                   <span className="sm-card__title">Display name</span>
                   <input
                     className="sm-field"
                     value={s.account.displayName}
+                    maxLength={60}
                     onChange={(e) =>
                       updateV3Settings({ account: { ...s.account!, displayName: e.target.value } })
                     }
                   />
-                </div>
+                </label>
 
-                <div className="sm-card">
+                <label className="sm-card">
                   <span className="sm-card__title">Avatar URL</span>
                   <input
                     className="sm-field"
@@ -223,9 +195,26 @@ export function SettingsModal({
                       updateV3Settings({ account: { ...s.account!, avatarUrl: e.target.value } })
                     }
                   />
-                </div>
+                </label>
 
-                <div className="sm-card sm-card--span2">
+                {([
+                  ['pronouns', 'Pronouns', 'e.g. they/them', 40],
+                  ['location', 'Location', 'City or region', 80],
+                  ['website', 'Website', 'https://example.com', 250],
+                ] as const).map(([field, label, placeholder, maxLength]) => (
+                  <label key={field} className="sm-card">
+                    <span className="sm-card__title">{label}</span>
+                    <input
+                      className="sm-field"
+                      placeholder={placeholder}
+                      maxLength={maxLength}
+                      value={s.account?.[field] ?? ''}
+                      onChange={(e) => updateV3Settings({ account: { ...s.account!, [field]: e.target.value } })}
+                    />
+                  </label>
+                ))}
+
+                <label className="sm-card sm-card--span2">
                   <span className="sm-card__title">Bio</span>
                   <textarea
                     className="sm-area"
@@ -235,37 +224,30 @@ export function SettingsModal({
                     value={s.account.bio}
                     onChange={(e) => updateV3Settings({ account: { ...s.account!, bio: e.target.value } })}
                   />
-                </div>
+                </label>
               </div>
             ) : (
-              <form className="sm-auth" onSubmit={(e) => submitAuth(e, 'signin')}>
+              <form className="sm-auth" onSubmit={createProfile}>
                 <div className="sm-card sm-card--span2 sm-auth__card">
-                  <h3>Sign in to Abstract</h3>
+                  <h3>Create a local profile</h3>
                   <p className="sm-card__desc">
-                    Sync your profile, bookmarks, and preferences with just a username and password.
+                    Your profile and preferences are stored in this browser.
                   </p>
                   <div className="sm-auth__inputs">
                     <input
                       className="sm-field"
                       placeholder="Username"
+                      aria-label="Username"
+                      maxLength={32}
+                      required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                    />
-                    <input
-                      className="sm-field"
-                      type="password"
-                      placeholder="Password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
                   {statusMsg && <span className="sm-note">{statusMsg}</span>}
                   <div className="sm-auth__btns">
                     <button type="submit" className="sm-pill-btn sm-pill-btn--accent">
-                      Sign in
-                    </button>
-                    <button type="button" className="sm-pill-btn" onClick={(e) => submitAuth(e, 'signup')}>
-                      Create account
+                      Create profile
                     </button>
                   </div>
                 </div>
@@ -382,23 +364,6 @@ export function SettingsModal({
                     >
                       <span className="sm-swatch__dot" style={{ background: ACCENTS[id].color }} />
                       <span>{ACCENTS[id].label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm-card sm-card--span2">
-                <span className="sm-card__title">Background</span>
-                <div className="sm-bg-grid">
-                  {BACKGROUNDS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      className={`sm-bg-card ${s.background === b.id ? 'sm-bg-card--on' : ''}`}
-                      onClick={() => updateV3Settings({ background: b.id })}
-                    >
-                      <span className={`sm-bg-thumb sm-bg-thumb--${b.id}`} aria-hidden="true" />
-                      <span className="sm-bg-label">{b.label}</span>
                     </button>
                   ))}
                 </div>
@@ -561,46 +526,14 @@ export function SettingsModal({
 
           {tab === 'proxy' && (
             <div className="sm-bento">
-              <div className="sm-card sm-card--row">
-                <div className="sm-card__text">
-                  <span className="sm-card__title">Proxy engine</span>
-                  <span className="sm-card__desc">powerMouse primary</span>
-                </div>
-                <div className="sm-seg">
-                  {(['powermouse', 'scramjet'] as const).map((eng) => (
-                    <button
-                      key={eng}
-                      type="button"
-                      className={`sm-seg__btn ${s.proxyEngine === eng ? 'sm-seg__btn--on' : ''}`}
-                      onClick={() => updateV3Settings({ proxyEngine: eng })}
-                    >
-                      {eng === 'powermouse' ? 'powerMouse' : 'Scramjet'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sm-card sm-card--row">
-                <div className="sm-card__text">
-                  <span className="sm-card__title">Transport</span>
-                  <span className="sm-card__desc">Wisp transport layer</span>
-                </div>
-                <div className="sm-seg">
-                  {(['epoxy', 'libcurl'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      className={`sm-seg__btn ${s.transport === t ? 'sm-seg__btn--on' : ''}`}
-                      onClick={() => updateV3Settings({ transport: t })}
-                    >
-                      {t === 'epoxy' ? 'Epoxy' : 'libcurl'}
-                    </button>
-                  ))}
-                </div>
+              <div className="sm-card sm-card--span2">
+                <span className="sm-card__title">powerMouse</span>
+                <span className="sm-card__desc">Loads websites through the Epoxy transport and Wisp relay.</span>
               </div>
 
               <div className="sm-card sm-card--span2">
                 <span className="sm-card__title">Custom Wisp server</span>
+                <span className="sm-card__desc">Reload Abstract after changing the relay.</span>
                 <input
                   className="sm-field"
                   placeholder="wss://example.com/wisp/ (leave blank for default)"
@@ -609,12 +542,6 @@ export function SettingsModal({
                 />
               </div>
 
-              <ToggleTile
-                title="Scramjet 1.1.0"
-                desc="Use legacy 1.1.0 engine if a site breaks"
-                on={s.scramjetLegacy}
-                onChange={(scramjetLegacy) => updateV3Settings({ scramjetLegacy })}
-              />
               <ToggleTile
                 title="Catch pop-ups"
                 desc="Open pop-ups as browser tabs"
@@ -642,7 +569,7 @@ export function SettingsModal({
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">React Bits</span>
-                <span className="sm-card__desc">Interactive backgrounds</span>
+                <span className="sm-card__desc">Open-source UI kit</span>
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">Lucide</span>
@@ -660,6 +587,22 @@ export function SettingsModal({
           )}
         </div>
       </div>
+
+      <aside className="sp__tabs" role="tablist" aria-label="Settings sections">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`sp__tab ${tab === t.id ? 'sp__tab--active' : ''}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.icon}
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </aside>
     </div>
   )
 }

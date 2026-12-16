@@ -63,6 +63,14 @@
 [data-glass] .gv__search,
 [data-glass] .gv__chip,
 [data-glass] .gv-player__bar,
+[data-glass] .mv__tabs,
+[data-glass] .mv__search,
+[data-glass] .mv-hero,
+[data-glass] .mv__chip,
+[data-glass] .mv__list,
+[data-glass] .mv-queue,
+[data-glass] .mv-dock,
+[data-glass] .mv-mini,
 [data-glass] .sm-shell,
 [data-glass] .v3-surface,
 [data-glass] .v3-bar,
@@ -77,6 +85,18 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html,

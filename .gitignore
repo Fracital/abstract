@@ -6,4 +6,6 @@ build/
 .env.*.local
 .DS_Store
 *.log
-graphify-out/graph.html
+graphify-out/
+.waf/
+*.tsbuildinfo

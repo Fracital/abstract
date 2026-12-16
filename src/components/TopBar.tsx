@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronUp, Settings, User } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useV3Settings } from '../store/settings'
-import type { SettingsTab } from './SettingsModal'
+import { BrowserBar } from './BrowserBar'
+import type { SettingsTab } from './SettingsPage'
 import './TopBar.css'
 
 function greetingOf(hour: number) {
@@ -15,10 +16,12 @@ export function TopBar({
   hidden,
   onToggleHidden,
   onOpenModal,
+  browserMode = false,
 }: {
   hidden: boolean
   onToggleHidden: () => void
   onOpenModal: (tab: SettingsTab) => void
+  browserMode?: boolean
 }) {
   const settings = useV3Settings()
   const [now, setNow] = useState(() => new Date())
@@ -52,13 +55,17 @@ export function TopBar({
 
   return (
     <>
-      {settings.widgetMode !== 'hidden' && (
-        <button
-          type="button"
-          className="topbar__clock"
-          onClick={() => onOpenModal('general')}
-          title="Customize widget in Settings"
-        >
+      {(settings.widgetMode !== 'hidden' || browserMode) && (
+        <div className={`topbar__clock ${browserMode ? 'topbar__clock--url' : ''}`}>
+          {browserMode ? (
+            <BrowserBar />
+          ) : (
+            <button
+              type="button"
+              className="topbar__clock-inner"
+              onClick={() => onOpenModal('general')}
+              title="Customize widget in Settings"
+            >
           {settings.widgetMode === 'clock' && (
             <>
               <span className="topbar__time">{time}</span>
@@ -80,7 +87,9 @@ export function TopBar({
           {settings.widgetMode === 'status' && (
             <span className="topbar__time">{settings.customStatus || 'abstract'}</span>
           )}
-        </button>
+            </button>
+          )}
+        </div>
       )}
 
       <div className="topbar__actions">

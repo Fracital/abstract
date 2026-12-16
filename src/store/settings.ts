@@ -14,6 +14,9 @@ export type LocalAccount = {
   displayName: string
   bio: string
   avatarUrl: string
+  pronouns?: string
+  website?: string
+  location?: string
 }
 
 export type V3Settings = {
@@ -45,10 +48,7 @@ export type V3Settings = {
   panicKey: string
   panicUrl: string
   // Proxy
-  proxyEngine: 'powermouse' | 'scramjet'
   wispServer: string
-  transport: 'epoxy' | 'libcurl'
-  scramjetLegacy: boolean
   catchPopups: boolean
   holdTabs: boolean
   // Account
@@ -106,10 +106,7 @@ const DEFAULTS: V3Settings = {
   confirmBeforeLeaving: false,
   panicKey: '',
   panicUrl: 'https://classroom.google.com',
-  proxyEngine: 'powermouse',
   wispServer: '',
-  transport: 'epoxy',
-  scramjetLegacy: false,
   catchPopups: false,
   holdTabs: false,
   account: null,
