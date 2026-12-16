@@ -1,4 +1,4 @@
-import { Settings, User } from 'lucide-react'
+import { ChevronDown, ChevronUp, Settings, User } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useV3Settings } from '../store/settings'
 import type { SettingsTab } from './SettingsModal'
@@ -11,7 +11,15 @@ function greetingOf(hour: number) {
   return 'good evening'
 }
 
-export function TopBar({ onOpenModal }: { onOpenModal: (tab: SettingsTab) => void }) {
+export function TopBar({
+  hidden,
+  onToggleHidden,
+  onOpenModal,
+}: {
+  hidden: boolean
+  onToggleHidden: () => void
+  onOpenModal: (tab: SettingsTab) => void
+}) {
   const settings = useV3Settings()
   const [now, setNow] = useState(() => new Date())
 
@@ -27,6 +35,20 @@ export function TopBar({ onOpenModal }: { onOpenModal: (tab: SettingsTab) => voi
     hour12: !settings.clock24h,
   })
   const day = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
+
+  if (hidden) {
+    return (
+      <button
+        type="button"
+        className="topbar__reveal"
+        onClick={onToggleHidden}
+        aria-label="Show top bar"
+        title="Show top bar"
+      >
+        <ChevronDown size={15} />
+      </button>
+    )
+  }
 
   return (
     <>
@@ -62,6 +84,16 @@ export function TopBar({ onOpenModal }: { onOpenModal: (tab: SettingsTab) => voi
       )}
 
       <div className="topbar__actions">
+        <button
+          type="button"
+          className="topbar__icon"
+          onClick={onToggleHidden}
+          aria-label="Hide top bar"
+          title="Hide top bar"
+        >
+          <ChevronUp size={16} />
+        </button>
+
         <button type="button" className="topbar__pill" onClick={() => onOpenModal('general')}>
           <Settings size={16} strokeWidth={1.9} aria-hidden="true" />
           <span>Settings</span>

@@ -18,7 +18,7 @@ const SEARCH_URLS: Record<SearchEngine, string> = {
 
 let nextId = 2
 
-export function BrowserView() {
+export function BrowserView({ topBarHidden }: { topBarHidden: boolean }) {
   const settings = useV3Settings()
   const [tabs, setTabs] = useState<Tab[]>([{ id: 1, title: 'New Tab', url: '' }])
   const [activeId, setActiveId] = useState(1)
@@ -81,71 +81,74 @@ export function BrowserView() {
     : ''
 
   return (
-    <section className="bv" aria-label="Browser">
-      {/* Vertical pill tab rail */}
-      <aside className="bv__rail" role="tablist" aria-label="Browser tabs">
-        <div className="bv__rail-list">
-          {tabs.map((tab) => {
-            const isActive = tab.id === active.id
-            return (
-              <div
-                key={tab.id}
-                role="tab"
-                aria-selected={isActive}
-                className={`bv__vtab ${isActive ? 'bv__vtab--active' : ''}`}
-                onClick={() => selectTab(tab)}
-              >
-                <Globe size={14} className="bv__tab-icon" aria-hidden="true" />
-                <span className="bv__tab-title">{tab.title}</span>
-                <button
-                  type="button"
-                  className="bv__tab-close"
-                  aria-label={`Close ${tab.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    closeTab(tab.id)
-                  }}
+    <section className={`bv ${topBarHidden ? 'bv--compact-top' : ''}`} aria-label="Browser">
+      {/* Left column: collapsed vertical pill tabs + unnested + button */}
+      <div className="bv__left">
+        <aside className="bv__rail" role="tablist" aria-label="Browser tabs">
+          <div className="bv__rail-list">
+            {tabs.map((tab) => {
+              const isActive = tab.id === active.id
+              return (
+                <div
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`bv__vtab ${isActive ? 'bv__vtab--active' : ''}`}
+                  onClick={() => selectTab(tab)}
                 >
-                  <X size={12} />
-                </button>
-              </div>
-            )
-          })}
-        </div>
+                  <Globe size={14} className="bv__tab-icon" aria-hidden="true" />
+                  <span className="bv__tab-title">{tab.title}</span>
+                  <button
+                    type="button"
+                    className="bv__tab-close"
+                    aria-label={`Close ${tab.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      closeTab(tab.id)
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </aside>
 
-        <button type="button" className="bv__new-vtab" onClick={addTab}>
-          <Plus size={15} />
-          <span>New tab</span>
+        <button type="button" className="bv__add-pill" onClick={addTab} aria-label="New tab" title="New tab">
+          <Plus size={17} />
         </button>
-      </aside>
+      </div>
 
-      {/* Main browser column: separate floating URL toolbar + rounded viewport */}
+      {/* Main browser column: unnested floating controls + rounded viewport */}
       <div className="bv__main">
-        <div className="bv__toolbar">
-          <button
-            type="button"
-            className="bv__icon-btn"
-            aria-label="Back"
-            onClick={() => frameRef.current?.contentWindow?.history.back()}
-          >
-            <ArrowLeft size={15} />
-          </button>
-          <button
-            type="button"
-            className="bv__icon-btn"
-            aria-label="Forward"
-            onClick={() => frameRef.current?.contentWindow?.history.forward()}
-          >
-            <ArrowRight size={15} />
-          </button>
-          <button
-            type="button"
-            className="bv__icon-btn"
-            aria-label="Reload"
-            onClick={() => frameRef.current?.contentWindow?.location.reload()}
-          >
-            <RotateCw size={14} />
-          </button>
+        <div className="bv__controls">
+          <div className="bv__nav-group">
+            <button
+              type="button"
+              className="bv__icon-btn"
+              aria-label="Back"
+              onClick={() => frameRef.current?.contentWindow?.history.back()}
+            >
+              <ArrowLeft size={15} />
+            </button>
+            <button
+              type="button"
+              className="bv__icon-btn"
+              aria-label="Forward"
+              onClick={() => frameRef.current?.contentWindow?.history.forward()}
+            >
+              <ArrowRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="bv__icon-btn"
+              aria-label="Reload"
+              onClick={() => frameRef.current?.contentWindow?.location.reload()}
+            >
+              <RotateCw size={14} />
+            </button>
+          </div>
 
           <form className="bv__address" onSubmit={navigate}>
             <Search size={14} className="bv__address-icon" />
@@ -155,29 +158,26 @@ export function BrowserView() {
               placeholder="Search or enter web address"
               spellCheck={false}
             />
-            <span className="bv__engine-badge">
-              {settings.proxyEngine === 'powermouse' ? 'powerMouse' : 'Scramjet'}
-            </span>
           </form>
 
           {active.url && (
             <a
-              className="bv__icon-btn"
+              className="bv__float-btn"
               href={active.url}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open in new tab"
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={15} />
             </a>
           )}
           <button
             type="button"
-            className="bv__icon-btn"
+            className="bv__float-btn"
             aria-label="Fullscreen"
             onClick={() => frameWrapRef.current?.requestFullscreen?.()}
           >
-            <Maximize2 size={14} />
+            <Maximize2 size={15} />
           </button>
         </div>
 
@@ -187,9 +187,7 @@ export function BrowserView() {
           ) : (
             <div className="bv__ntp">
               <span className="bv__ntp-brand">abstract</span>
-              <span className="bv__ntp-sub">
-                Powered by {settings.proxyEngine === 'powermouse' ? 'powerMouse' : 'Scramjet'} · enter a URL above
-              </span>
+              <span className="bv__ntp-sub">Enter any URL above to browse</span>
             </div>
           )}
         </div>

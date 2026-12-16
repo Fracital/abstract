@@ -11,15 +11,20 @@ import { TopBar } from './components/TopBar'
 export default function App() {
   const [active, setActive] = useState<NavId>('home')
   const [modalTab, setModalTab] = useState<SettingsTab | null>(null)
+  const [topBarHidden, setTopBarHidden] = useState(false)
 
   return (
     <div className="app">
       <BackgroundLayer />
       <Sidebar active={active} onSelect={setActive} />
-      <TopBar onOpenModal={setModalTab} />
+      <TopBar
+        hidden={topBarHidden}
+        onToggleHidden={() => setTopBarHidden((v) => !v)}
+        onOpenModal={setModalTab}
+      />
       <main className="canvas">
         {active === 'home' && <HomePage />}
-        {active === 'browser' && <BrowserView />}
+        {active === 'browser' && <BrowserView topBarHidden={topBarHidden} />}
         {active === 'games' && <GamesView />}
         {active === 'ai' && <AiPage />}
         {active === 'chat' && <ChatPage />}
