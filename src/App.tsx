@@ -16,7 +16,7 @@ export default function App() {
   return (
     <div className="app">
       <BackgroundLayer />
-      <Sidebar active={active} onSelect={setActive} />
+      {!topBarHidden && <Sidebar active={active} onSelect={setActive} />}
       <TopBar
         hidden={topBarHidden}
         onToggleHidden={() => setTopBarHidden((v) => !v)}

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Check,
+  ExternalLink,
   EyeOff,
   Heart,
   Palette,
@@ -31,13 +32,13 @@ import './SettingsModal.css'
 export type SettingsTab = 'account' | 'general' | 'appearance' | 'cloaking' | 'panic' | 'proxy' | 'credits'
 
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'account', label: 'Account', icon: <User size={16} /> },
-  { id: 'general', label: 'General', icon: <SlidersHorizontal size={16} /> },
-  { id: 'appearance', label: 'Appearance', icon: <Palette size={16} /> },
-  { id: 'cloaking', label: 'Cloaking', icon: <EyeOff size={16} /> },
-  { id: 'panic', label: 'Panic', icon: <AlertTriangle size={16} /> },
-  { id: 'proxy', label: 'Proxy', icon: <Radio size={16} /> },
-  { id: 'credits', label: 'Credits', icon: <Heart size={16} /> },
+  { id: 'account', label: 'Account', icon: <User size={14} /> },
+  { id: 'general', label: 'General', icon: <SlidersHorizontal size={14} /> },
+  { id: 'appearance', label: 'Appearance', icon: <Palette size={14} /> },
+  { id: 'cloaking', label: 'Cloaking', icon: <EyeOff size={14} /> },
+  { id: 'panic', label: 'Panic', icon: <AlertTriangle size={14} /> },
+  { id: 'proxy', label: 'Proxy', icon: <Radio size={14} /> },
+  { id: 'credits', label: 'Credits', icon: <Heart size={14} /> },
 ]
 
 const BACKGROUNDS: { id: BackgroundId; label: string }[] = [
@@ -49,17 +50,32 @@ const BACKGROUNDS: { id: BackgroundId; label: string }[] = [
   { id: 'minimal', label: 'Minimal' },
 ]
 
-function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+function ToggleTile({
+  title,
+  desc,
+  on,
+  onChange,
+}: {
+  title: string
+  desc: string
+  on: boolean
+  onChange: (next: boolean) => void
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
-      aria-label={label}
-      className={`sm-switch ${on ? 'sm-switch--on' : ''}`}
+      className={`sm-card sm-card--toggle ${on ? 'sm-card--on' : ''}`}
       onClick={() => onChange(!on)}
     >
-      <span className="sm-switch__knob">{on && <Check size={11} strokeWidth={3} />}</span>
+      <div className="sm-card__text">
+        <span className="sm-card__title">{title}</span>
+        <span className="sm-card__desc">{desc}</span>
+      </div>
+      <span className={`sm-pill-switch ${on ? 'sm-pill-switch--on' : ''}`} aria-hidden="true">
+        <span className="sm-pill-switch__knob">{on && <Check size={10} strokeWidth={3} />}</span>
+      </span>
     </button>
   )
 }
@@ -102,13 +118,13 @@ export function SettingsModal({
     e.preventDefault()
     const clean = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '')
     if (!clean || password.length < 3) {
-      setStatusMsg('enter a username and password')
+      setStatusMsg('Enter a username & password')
       return
     }
     updateV3Settings({
       account: { username: clean, displayName: username.trim(), bio: '', avatarUrl: '' },
     })
-    setStatusMsg(mode === 'signup' ? 'account created' : 'signed in')
+    setStatusMsg(mode === 'signup' ? 'Account created' : 'Signed in')
     setUsername('')
     setPassword('')
   }
@@ -130,545 +146,518 @@ export function SettingsModal({
   }
 
   return (
-    <div className="sm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sm-modal" role="dialog" aria-modal="true" aria-label="Settings">
-        <aside className="sm-rail">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`sm-nav ${tab === t.id ? 'sm-nav--active' : ''}`}
-              onClick={() => setTab(t.id)}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </aside>
-
-        <div className="sm-content">
-          <header className="sm-header">
-            <h2>{TABS.find((t) => t.id === tab)?.label}</h2>
-            <div className="sm-header__right">
-              {statusMsg && <span className="sm-status">{statusMsg}</span>}
-              <button type="button" className="sm-close" onClick={onClose} aria-label="Close">
-                <X size={18} />
+    <div className="sm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sm-shell" role="dialog" aria-modal="true" aria-label="Settings">
+        {/* Top pill dock navigation */}
+        <header className="sm-top">
+          <nav className="sm-dock" role="tablist">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`sm-dock__item ${tab === t.id ? 'sm-dock__item--active' : ''}`}
+                onClick={() => setTab(t.id)}
+              >
+                {t.icon}
+                <span>{t.label}</span>
               </button>
-            </div>
-          </header>
+            ))}
+          </nav>
 
-          <div className="sm-body">
-            {tab === 'account' && (
-              s.account ? (
-                <div className="sm-stack">
-                  <div className="sm-profile-card">
-                    <div className="sm-profile-banner" />
-                    <div className="sm-profile-meta">
-                      <div className="sm-profile-avatar">
-                        {s.account.avatarUrl ? (
-                          <img src={s.account.avatarUrl} alt="" />
-                        ) : (
-                          s.account.displayName.slice(0, 1).toUpperCase()
-                        )}
-                      </div>
-                      <div className="sm-profile-name">{s.account.displayName}</div>
-                      <div className="sm-profile-handle">@{s.account.username}</div>
+          <button type="button" className="sm-x" onClick={onClose} aria-label="Close settings">
+            <X size={16} />
+          </button>
+        </header>
+
+        {/* Scrollable bento workspace */}
+        <div className="sm-stage">
+          {tab === 'account' && (
+            s.account ? (
+              <div className="sm-bento">
+                <div className="sm-card sm-card--span2 sm-hero">
+                  <div className="sm-hero__left">
+                    <div className="sm-avatar">
+                      {s.account.avatarUrl ? (
+                        <img src={s.account.avatarUrl} alt="" />
+                      ) : (
+                        s.account.displayName.slice(0, 1).toUpperCase()
+                      )}
                     </div>
-                  </div>
-                  <div className="sm-row">
                     <div>
-                      <div className="sm-label">Display name</div>
-                      <div className="sm-desc">Shown above your username.</div>
+                      <div className="sm-hero__name">{s.account.displayName}</div>
+                      <div className="sm-hero__handle">@{s.account.username}</div>
                     </div>
-                    <input
-                      className="sm-input"
-                      value={s.account.displayName}
-                      onChange={(e) =>
-                        updateV3Settings({ account: { ...s.account!, displayName: e.target.value } })
-                      }
-                    />
                   </div>
-                  <div className="sm-col">
-                    <div className="sm-label">Bio</div>
-                    <div className="sm-desc">A few words about you, up to 300 characters.</div>
-                    <textarea
-                      className="sm-textarea"
-                      maxLength={300}
-                      rows={3}
-                      value={s.account.bio}
-                      onChange={(e) => updateV3Settings({ account: { ...s.account!, bio: e.target.value } })}
-                    />
-                  </div>
-                  <div className="sm-row">
-                    <div>
-                      <div className="sm-label">Profile picture</div>
-                      <div className="sm-desc">Image URL for your avatar.</div>
-                    </div>
-                    <input
-                      className="sm-input"
-                      placeholder="https://..."
-                      value={s.account.avatarUrl}
-                      onChange={(e) =>
-                        updateV3Settings({ account: { ...s.account!, avatarUrl: e.target.value } })
-                      }
-                    />
-                  </div>
-                  <div className="sm-actions">
-                    <button
-                      type="button"
-                      className="sm-btn"
-                      onClick={() => {
-                        updateV3Settings({ account: null })
-                        setStatusMsg('signed out')
-                      }}
-                    >
-                      Sign out
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="sm-pill-btn"
+                    onClick={() => {
+                      updateV3Settings({ account: null })
+                      setStatusMsg('')
+                    }}
+                  >
+                    Sign out
+                  </button>
                 </div>
-              ) : (
-                <form className="sm-stack" onSubmit={(e) => submitAuth(e, 'signin')}>
-                  <p className="sm-desc">
-                    Sign in to get a profile and keep your saves, bookmarks and settings synced. Just a username and a password, no email.
+
+                <div className="sm-card">
+                  <span className="sm-card__title">Display name</span>
+                  <input
+                    className="sm-field"
+                    value={s.account.displayName}
+                    onChange={(e) =>
+                      updateV3Settings({ account: { ...s.account!, displayName: e.target.value } })
+                    }
+                  />
+                </div>
+
+                <div className="sm-card">
+                  <span className="sm-card__title">Avatar URL</span>
+                  <input
+                    className="sm-field"
+                    placeholder="https://..."
+                    value={s.account.avatarUrl}
+                    onChange={(e) =>
+                      updateV3Settings({ account: { ...s.account!, avatarUrl: e.target.value } })
+                    }
+                  />
+                </div>
+
+                <div className="sm-card sm-card--span2">
+                  <span className="sm-card__title">Bio</span>
+                  <textarea
+                    className="sm-area"
+                    rows={3}
+                    maxLength={300}
+                    placeholder="A few words about you..."
+                    value={s.account.bio}
+                    onChange={(e) => updateV3Settings({ account: { ...s.account!, bio: e.target.value } })}
+                  />
+                </div>
+              </div>
+            ) : (
+              <form className="sm-auth" onSubmit={(e) => submitAuth(e, 'signin')}>
+                <div className="sm-card sm-card--span2 sm-auth__card">
+                  <h3>Sign in to Abstract</h3>
+                  <p className="sm-card__desc">
+                    Sync your profile, bookmarks, and preferences with just a username and password.
                   </p>
-                  <input
-                    className="sm-input sm-input--full"
-                    placeholder="Username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                  />
-                  <input
-                    className="sm-input sm-input--full"
-                    type="password"
-                    placeholder="Password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <div className="sm-actions">
-                    <button type="submit" className="sm-btn sm-btn--primary">
+                  <div className="sm-auth__inputs">
+                    <input
+                      className="sm-field"
+                      placeholder="Username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                    />
+                    <input
+                      className="sm-field"
+                      type="password"
+                      placeholder="Password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                  {statusMsg && <span className="sm-note">{statusMsg}</span>}
+                  <div className="sm-auth__btns">
+                    <button type="submit" className="sm-pill-btn sm-pill-btn--accent">
                       Sign in
                     </button>
-                    <button type="button" className="sm-btn" onClick={(e) => submitAuth(e, 'signup')}>
+                    <button type="button" className="sm-pill-btn" onClick={(e) => submitAuth(e, 'signup')}>
                       Create account
                     </button>
                   </div>
-                </form>
-              )
-            )}
+                </div>
+              </form>
+            )
+          )}
 
-            {tab === 'general' && (
-              <div className="sm-stack">
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Search engine</div>
-                    <div className="sm-desc">Where homepage and address bar searches are sent.</div>
-                  </div>
-                  <Dropdown
-                    label="Search engine"
-                    value={s.searchEngine}
-                    options={[
-                      { value: 'google', label: 'Google' },
-                      { value: 'duckduckgo', label: 'DuckDuckGo' },
-                      { value: 'bing', label: 'Bing' },
-                      { value: 'brave', label: 'Brave' },
-                    ]}
-                    onChange={(searchEngine) => updateV3Settings({ searchEngine: searchEngine as SearchEngine })}
-                  />
+          {tab === 'general' && (
+            <div className="sm-bento">
+              <div className="sm-card sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Search engine</span>
+                  <span className="sm-card__desc">Default engine for homepage & browser</span>
                 </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Center widget</div>
-                    <div className="sm-desc">Choose what appears in the top center pill.</div>
-                  </div>
-                  <Dropdown
-                    label="Center widget"
-                    value={s.widgetMode}
-                    options={[
-                      { value: 'clock', label: 'Clock' },
-                      { value: 'greeting', label: 'Greeting' },
-                      { value: 'status', label: 'Custom status' },
-                      { value: 'hidden', label: 'Hidden' },
-                    ]}
-                    onChange={(widgetMode) => updateV3Settings({ widgetMode: widgetMode as WidgetMode })}
-                  />
-                </div>
-                {s.widgetMode === 'clock' && (
-                  <>
-                    <div className="sm-row">
-                      <div>
-                        <div className="sm-label">24-hour clock</div>
-                        <div className="sm-desc">Use 24-hour format in the center widget.</div>
-                      </div>
-                      <Switch on={s.clock24h} onChange={(clock24h) => updateV3Settings({ clock24h })} label="24-hour clock" />
-                    </div>
-                    <div className="sm-row">
-                      <div>
-                        <div className="sm-label">Show date</div>
-                        <div className="sm-desc">Display the current weekday and date beside the time.</div>
-                      </div>
-                      <Switch on={s.showDate} onChange={(showDate) => updateV3Settings({ showDate })} label="Show date" />
-                    </div>
-                  </>
-                )}
-                {s.widgetMode === 'status' && (
-                  <div className="sm-row">
-                    <div>
-                      <div className="sm-label">Status text</div>
-                      <div className="sm-desc">Shown inside the top center pill.</div>
-                    </div>
-                    <input
-                      className="sm-input"
-                      value={s.customStatus}
-                      onChange={(e) => updateV3Settings({ customStatus: e.target.value })}
-                    />
-                  </div>
-                )}
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Music player</div>
-                    <div className="sm-desc">Play, pause and skip from the toolbar while music is queued.</div>
-                  </div>
-                  <Switch on={s.musicPlayer} onChange={(musicPlayer) => updateV3Settings({ musicPlayer })} label="Music player" />
-                </div>
+                <Dropdown
+                  label="Search engine"
+                  value={s.searchEngine}
+                  options={[
+                    { value: 'google', label: 'Google' },
+                    { value: 'duckduckgo', label: 'DuckDuckGo' },
+                    { value: 'bing', label: 'Bing' },
+                    { value: 'brave', label: 'Brave' },
+                  ]}
+                  onChange={(searchEngine) => updateV3Settings({ searchEngine: searchEngine as SearchEngine })}
+                />
               </div>
-            )}
 
-            {tab === 'appearance' && (
-              <div className="sm-stack">
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Appearance</div>
-                    <div className="sm-desc">Light, dark, or follow your device.</div>
-                  </div>
-                  <div className="sm-seg">
-                    {(['system', 'light', 'dark'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        className={`sm-seg__btn ${s.appearance === m ? 'sm-seg__btn--on' : ''}`}
-                        onClick={() => updateV3Settings({ appearance: m })}
-                      >
-                        {s.appearance === m && <Check size={12} />}
-                        <span>{m[0].toUpperCase() + m.slice(1)}</span>
-                      </button>
-                    ))}
-                  </div>
+              <div className="sm-card sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Top widget</span>
+                  <span className="sm-card__desc">Center pill display mode</span>
                 </div>
-
-                <div className="sm-col">
-                  <div className="sm-label">Accent</div>
-                  <div className="sm-desc">The color used for selected and active items.</div>
-                  <div className="sm-chips">
-                    {(Object.keys(ACCENTS) as AccentId[]).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`sm-chip ${s.accent === id ? 'sm-chip--on' : ''}`}
-                        onClick={() => updateV3Settings({ accent: id })}
-                      >
-                        <span className="sm-chip__dot" style={{ background: ACCENTS[id].color }} />
-                        <span>{ACCENTS[id].label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Background</div>
-                    <div className="sm-desc">React Bits monochrome canvas background.</div>
-                  </div>
-                  <Dropdown
-                    label="Background"
-                    value={s.background}
-                    options={BACKGROUNDS.map((b) => ({ value: b.id, label: b.label }))}
-                    onChange={(background) => updateV3Settings({ background: background as BackgroundId })}
-                  />
-                </div>
-
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Font</div>
-                    <div className="sm-desc">Used across the interface.</div>
-                  </div>
-                  <Dropdown
-                    label="Font"
-                    value={s.font}
-                    options={(Object.keys(FONTS) as FontId[]).map((f) => ({ value: f, label: FONTS[f].label }))}
-                    onChange={(font) => updateV3Settings({ font: font as FontId })}
-                  />
-                </div>
-
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Interface size</div>
-                    <div className="sm-desc">Scale text and controls up or down together.</div>
-                  </div>
-                  <Dropdown
-                    label="Interface size"
-                    value={s.uiScale}
-                    options={[
-                      { value: 'compact', label: 'Compact' },
-                      { value: 'default', label: 'Default' },
-                      { value: 'large', label: 'Large' },
-                    ]}
-                    onChange={(uiScale) => updateV3Settings({ uiScale: uiScale as UiScale })}
-                  />
-                </div>
-
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Animations</div>
-                    <div className="sm-desc">Motion when menus, tabs and pages open.</div>
-                  </div>
-                  <Switch on={s.animations} onChange={(animations) => updateV3Settings({ animations })} label="Animations" />
-                </div>
-
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Transparent UI</div>
-                    <div className="sm-desc">Makes panels, pills, tabs and menus frosted and transparent over your background.</div>
-                  </div>
-                  <Switch on={s.glass} onChange={(glass) => updateV3Settings({ glass })} label="Transparent UI" />
-                </div>
+                <Dropdown
+                  label="Top widget"
+                  value={s.widgetMode}
+                  options={[
+                    { value: 'clock', label: 'Clock' },
+                    { value: 'greeting', label: 'Greeting' },
+                    { value: 'status', label: 'Custom status' },
+                    { value: 'hidden', label: 'Hidden' },
+                  ]}
+                  onChange={(widgetMode) => updateV3Settings({ widgetMode: widgetMode as WidgetMode })}
+                />
               </div>
-            )}
 
-            {tab === 'cloaking' && (
-              <div className="sm-stack">
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Preset</div>
-                    <div className="sm-desc">Fills in the title and icon below in one click.</div>
-                  </div>
-                  <Dropdown
-                    label="Preset"
-                    value={s.tabCloak}
-                    options={[
-                      { value: 'custom', label: 'Custom' },
-                      { value: 'docs', label: 'Google Docs' },
-                      { value: 'classroom', label: 'Classroom' },
-                      { value: 'drive', label: 'Google Drive' },
-                    ]}
-                    onChange={(val) => {
-                      const next = val as TabCloak
-                      if (next === 'custom') return updateV3Settings({ tabCloak: 'custom' })
-                      updateV3Settings({
-                        tabCloak: next,
-                        cloakTitle: CLOAK_PRESETS[next].title,
-                        cloakIcon: CLOAK_PRESETS[next].icon,
-                      })
-                    }}
+              {s.widgetMode === 'clock' && (
+                <>
+                  <ToggleTile
+                    title="24-hour clock"
+                    desc="Display time in 24-hour format"
+                    on={s.clock24h}
+                    onChange={(clock24h) => updateV3Settings({ clock24h })}
                   />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Tab title</div>
-                    <div className="sm-desc">Shown instead of "abstract". Blank keeps it.</div>
-                  </div>
+                  <ToggleTile
+                    title="Show date"
+                    desc="Show weekday and date beside time"
+                    on={s.showDate}
+                    onChange={(showDate) => updateV3Settings({ showDate })}
+                  />
+                </>
+              )}
+
+              {s.widgetMode === 'status' && (
+                <div className="sm-card sm-card--span2">
+                  <span className="sm-card__title">Custom status text</span>
                   <input
-                    className="sm-input"
-                    placeholder="Google Docs"
-                    value={s.cloakTitle}
-                    onChange={(e) => updateV3Settings({ tabCloak: 'custom', cloakTitle: e.target.value })}
+                    className="sm-field"
+                    value={s.customStatus}
+                    onChange={(e) => updateV3Settings({ customStatus: e.target.value })}
+                    placeholder="Type a short status..."
                   />
                 </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Tab icon</div>
-                    <div className="sm-desc">An image url to use as the tab's icon.</div>
-                  </div>
-                  <input
-                    className="sm-input"
-                    placeholder="https://.../favicon.ico"
-                    value={s.cloakIcon}
-                    onChange={(e) => updateV3Settings({ tabCloak: 'custom', cloakIcon: e.target.value })}
-                  />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Launch mode</div>
-                    <div className="sm-desc">Reopen abstract inside an about:blank or blob tab.</div>
-                  </div>
-                  <div className="sm-inline">
-                    <Dropdown
-                      label="Launch mode"
-                      value={s.launchMode}
-                      options={[
-                        { value: 'off', label: 'Off' },
-                        { value: 'about:blank', label: 'about:blank' },
-                        { value: 'blob', label: 'blob' },
-                      ]}
-                      onChange={(launchMode) => updateV3Settings({ launchMode: launchMode as LaunchMode })}
-                    />
-                    <button type="button" className="sm-btn sm-btn--primary" onClick={launchAboutBlank}>
-                      Launch
-                    </button>
-                  </div>
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Disguise when away</div>
-                    <div className="sm-desc">Only disguise while you are on another tab.</div>
-                  </div>
-                  <Switch
-                    on={s.disguiseWhenAway}
-                    onChange={(disguiseWhenAway) => updateV3Settings({ disguiseWhenAway })}
-                    label="Disguise when away"
-                  />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Confirm before leaving</div>
-                    <div className="sm-desc">Ask before the tab closes or navigates away.</div>
-                  </div>
-                  <Switch
-                    on={s.confirmBeforeLeaving}
-                    onChange={(confirmBeforeLeaving) => updateV3Settings({ confirmBeforeLeaving })}
-                    label="Confirm before leaving"
-                  />
-                </div>
-              </div>
-            )}
+              )}
 
-            {tab === 'panic' && (
-              <div className="sm-stack">
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Panic key</div>
-                    <div className="sm-desc">Sends you somewhere safe instantly. Esc cancels recording.</div>
-                  </div>
-                  <div className="sm-inline">
+              <ToggleTile
+                title="Music player"
+                desc="Show mini playback controls when music is queued"
+                on={s.musicPlayer}
+                onChange={(musicPlayer) => updateV3Settings({ musicPlayer })}
+              />
+            </div>
+          )}
+
+          {tab === 'appearance' && (
+            <div className="sm-bento">
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Theme mode</span>
+                  <span className="sm-card__desc">Switch between dark, light, or system</span>
+                </div>
+                <div className="sm-seg">
+                  {(['system', 'light', 'dark'] as const).map((m) => (
                     <button
+                      key={m}
                       type="button"
-                      className="sm-btn"
-                      onClick={() => setRecordingPanic(true)}
+                      className={`sm-seg__btn ${s.appearance === m ? 'sm-seg__btn--on' : ''}`}
+                      onClick={() => updateV3Settings({ appearance: m })}
                     >
-                      {recordingPanic ? 'Press a key…' : s.panicKey || 'not set'}
+                      {m[0].toUpperCase() + m.slice(1)}
                     </button>
-                    {s.panicKey && (
-                      <button
-                        type="button"
-                        className="sm-close"
-                        aria-label="Clear panic key"
-                        onClick={() => updateV3Settings({ panicKey: '' })}
-                      >
-                        <X size={15} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Panic url</div>
-                    <div className="sm-desc">Where the panic key sends you.</div>
-                  </div>
-                  <input
-                    className="sm-input"
-                    value={s.panicUrl}
-                    onChange={(e) => updateV3Settings({ panicUrl: e.target.value })}
-                  />
+                  ))}
                 </div>
               </div>
-            )}
 
-            {tab === 'proxy' && (
-              <div className="sm-stack">
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Proxy engine</div>
-                    <div className="sm-desc">powerMouse (Fracital) is the primary proxy engine.</div>
-                  </div>
-                  <div className="sm-seg">
-                    {(['powermouse', 'scramjet'] as const).map((eng) => (
-                      <button
-                        key={eng}
-                        type="button"
-                        className={`sm-seg__btn ${s.proxyEngine === eng ? 'sm-seg__btn--on' : ''}`}
-                        onClick={() => updateV3Settings({ proxyEngine: eng })}
-                      >
-                        {s.proxyEngine === eng && <Check size={12} />}
-                        <span>{eng === 'powermouse' ? 'powerMouse' : 'Scramjet'}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Wisp server</div>
-                    <div className="sm-desc">The websocket server the proxy connects through. Blank uses default.</div>
-                  </div>
-                  <input
-                    className="sm-input"
-                    placeholder="wss://example.com/wisp/"
-                    value={s.wispServer}
-                    onChange={(e) => updateV3Settings({ wispServer: e.target.value })}
-                  />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Transport</div>
-                    <div className="sm-desc">How the proxy talks to the wisp server.</div>
-                  </div>
-                  <div className="sm-seg">
-                    {(['epoxy', 'libcurl'] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className={`sm-seg__btn ${s.transport === t ? 'sm-seg__btn--on' : ''}`}
-                        onClick={() => updateV3Settings({ transport: t })}
-                      >
-                        {s.transport === t && <Check size={12} />}
-                        <span>{t === 'epoxy' ? 'Epoxy' : 'libcurl'}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Scramjet 1.1.0</div>
-                    <div className="sm-desc">Run the browser on the older, stable 1.1.0 engine instead of 2.x.</div>
-                  </div>
-                  <Switch on={s.scramjetLegacy} onChange={(scramjetLegacy) => updateV3Settings({ scramjetLegacy })} label="Scramjet 1.1.0" />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Catch pop-ups</div>
-                    <div className="sm-desc">Open pop-ups and new-window links as tabs here.</div>
-                  </div>
-                  <Switch on={s.catchPopups} onChange={(catchPopups) => updateV3Settings({ catchPopups })} label="Catch pop-ups" />
-                </div>
-                <div className="sm-row">
-                  <div>
-                    <div className="sm-label">Hold my Tabs</div>
-                    <div className="sm-desc">Keep your tabs open and loaded when you leave the browser.</div>
-                  </div>
-                  <Switch on={s.holdTabs} onChange={(holdTabs) => updateV3Settings({ holdTabs })} label="Hold my Tabs" />
+              <div className="sm-card sm-card--span2">
+                <span className="sm-card__title">Accent</span>
+                <div className="sm-swatches">
+                  {(Object.keys(ACCENTS) as AccentId[]).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`sm-swatch ${s.accent === id ? 'sm-swatch--on' : ''}`}
+                      onClick={() => updateV3Settings({ accent: id })}
+                    >
+                      <span className="sm-swatch__dot" style={{ background: ACCENTS[id].color }} />
+                      <span>{ACCENTS[id].label}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {tab === 'credits' && (
-              <div className="sm-stack">
-                <div>
-                  <div className="sm-label" style={{ fontSize: 17 }}>abstract</div>
-                  <div className="sm-desc">v3 · monochrome edition</div>
+              <div className="sm-card sm-card--span2">
+                <span className="sm-card__title">Background</span>
+                <div className="sm-bg-grid">
+                  {BACKGROUNDS.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={`sm-bg-card ${s.background === b.id ? 'sm-bg-card--on' : ''}`}
+                      onClick={() => updateV3Settings({ background: b.id })}
+                    >
+                      <span className={`sm-bg-thumb sm-bg-thumb--${b.id}`} aria-hidden="true" />
+                      <span className="sm-bg-label">{b.label}</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="sm-credit"><span>Fracital / powerMouse</span><span>Primary proxy engine</span></div>
-                <div className="sm-credit"><span>Mercury Workshop</span><span>Wisp &amp; Scramjet</span></div>
-                <div className="sm-credit"><span>React Bits</span><span>Interactive backgrounds</span></div>
-                <div className="sm-credit"><span>Lucide</span><span>Icon set</span></div>
-                <a
-                  className="sm-discord"
-                  href="https://discord.gg/wasm"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Join our Discord
-                </a>
               </div>
-            )}
-          </div>
+
+              <div className="sm-card sm-card--row">
+                <span className="sm-card__title">Font</span>
+                <Dropdown
+                  label="Font"
+                  value={s.font}
+                  options={(Object.keys(FONTS) as FontId[]).map((f) => ({ value: f, label: FONTS[f].label }))}
+                  onChange={(font) => updateV3Settings({ font: font as FontId })}
+                />
+              </div>
+
+              <div className="sm-card sm-card--row">
+                <span className="sm-card__title">Interface size</span>
+                <Dropdown
+                  label="Interface size"
+                  value={s.uiScale}
+                  options={[
+                    { value: 'compact', label: 'Compact' },
+                    { value: 'default', label: 'Default' },
+                    { value: 'large', label: 'Large' },
+                  ]}
+                  onChange={(uiScale) => updateV3Settings({ uiScale: uiScale as UiScale })}
+                />
+              </div>
+
+              <ToggleTile
+                title="Transparent UI"
+                desc="Frosted see-through pills & panels"
+                on={s.glass}
+                onChange={(glass) => updateV3Settings({ glass })}
+              />
+              <ToggleTile
+                title="Animations"
+                desc="Smooth motion on menus and tabs"
+                on={s.animations}
+                onChange={(animations) => updateV3Settings({ animations })}
+              />
+            </div>
+          )}
+
+          {tab === 'cloaking' && (
+            <div className="sm-bento">
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Tab preset</span>
+                  <span className="sm-card__desc">Apply title & favicon in one click</span>
+                </div>
+                <Dropdown
+                  label="Tab preset"
+                  value={s.tabCloak}
+                  options={[
+                    { value: 'custom', label: 'Custom' },
+                    { value: 'docs', label: 'Google Docs' },
+                    { value: 'classroom', label: 'Classroom' },
+                    { value: 'drive', label: 'Google Drive' },
+                  ]}
+                  onChange={(val) => {
+                    const next = val as TabCloak
+                    if (next === 'custom') return updateV3Settings({ tabCloak: 'custom' })
+                    updateV3Settings({
+                      tabCloak: next,
+                      cloakTitle: CLOAK_PRESETS[next].title,
+                      cloakIcon: CLOAK_PRESETS[next].icon,
+                    })
+                  }}
+                />
+              </div>
+
+              <div className="sm-card">
+                <span className="sm-card__title">Tab title</span>
+                <input
+                  className="sm-field"
+                  placeholder="Google Docs"
+                  value={s.cloakTitle}
+                  onChange={(e) => updateV3Settings({ tabCloak: 'custom', cloakTitle: e.target.value })}
+                />
+              </div>
+
+              <div className="sm-card">
+                <span className="sm-card__title">Tab icon URL</span>
+                <input
+                  className="sm-field"
+                  placeholder="https://.../favicon.ico"
+                  value={s.cloakIcon}
+                  onChange={(e) => updateV3Settings({ tabCloak: 'custom', cloakIcon: e.target.value })}
+                />
+              </div>
+
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Launch in about:blank</span>
+                  <span className="sm-card__desc">Reopen abstract inside an about:blank or blob frame</span>
+                </div>
+                <div className="sm-inline">
+                  <Dropdown
+                    label="Launch mode"
+                    value={s.launchMode}
+                    options={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'about:blank', label: 'about:blank' },
+                      { value: 'blob', label: 'blob' },
+                    ]}
+                    onChange={(launchMode) => updateV3Settings({ launchMode: launchMode as LaunchMode })}
+                  />
+                  <button type="button" className="sm-pill-btn sm-pill-btn--accent" onClick={launchAboutBlank}>
+                    <ExternalLink size={14} />
+                    <span>Launch</span>
+                  </button>
+                </div>
+              </div>
+
+              <ToggleTile
+                title="Disguise when away"
+                desc="Only disguise while on another tab"
+                on={s.disguiseWhenAway}
+                onChange={(disguiseWhenAway) => updateV3Settings({ disguiseWhenAway })}
+              />
+              <ToggleTile
+                title="Confirm before leaving"
+                desc="Prompt before closing or navigating away"
+                on={s.confirmBeforeLeaving}
+                onChange={(confirmBeforeLeaving) => updateV3Settings({ confirmBeforeLeaving })}
+              />
+            </div>
+          )}
+
+          {tab === 'panic' && (
+            <div className="sm-bento">
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Panic hotkey</span>
+                  <span className="sm-card__desc">Instantly redirects you to a safe URL. Esc cancels recording.</span>
+                </div>
+                <div className="sm-inline">
+                  <button type="button" className="sm-pill-btn sm-pill-btn--accent" onClick={() => setRecordingPanic(true)}>
+                    {recordingPanic ? 'Press any key…' : s.panicKey || 'Set key'}
+                  </button>
+                  {s.panicKey && (
+                    <button type="button" className="sm-pill-btn" onClick={() => updateV3Settings({ panicKey: '' })}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="sm-card sm-card--span2">
+                <span className="sm-card__title">Panic redirect URL</span>
+                <input
+                  className="sm-field"
+                  value={s.panicUrl}
+                  onChange={(e) => updateV3Settings({ panicUrl: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === 'proxy' && (
+            <div className="sm-bento">
+              <div className="sm-card sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Proxy engine</span>
+                  <span className="sm-card__desc">powerMouse primary</span>
+                </div>
+                <div className="sm-seg">
+                  {(['powermouse', 'scramjet'] as const).map((eng) => (
+                    <button
+                      key={eng}
+                      type="button"
+                      className={`sm-seg__btn ${s.proxyEngine === eng ? 'sm-seg__btn--on' : ''}`}
+                      onClick={() => updateV3Settings({ proxyEngine: eng })}
+                    >
+                      {eng === 'powermouse' ? 'powerMouse' : 'Scramjet'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm-card sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Transport</span>
+                  <span className="sm-card__desc">Wisp transport layer</span>
+                </div>
+                <div className="sm-seg">
+                  {(['epoxy', 'libcurl'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`sm-seg__btn ${s.transport === t ? 'sm-seg__btn--on' : ''}`}
+                      onClick={() => updateV3Settings({ transport: t })}
+                    >
+                      {t === 'epoxy' ? 'Epoxy' : 'libcurl'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm-card sm-card--span2">
+                <span className="sm-card__title">Custom Wisp server</span>
+                <input
+                  className="sm-field"
+                  placeholder="wss://example.com/wisp/ (leave blank for default)"
+                  value={s.wispServer}
+                  onChange={(e) => updateV3Settings({ wispServer: e.target.value })}
+                />
+              </div>
+
+              <ToggleTile
+                title="Scramjet 1.1.0"
+                desc="Use legacy 1.1.0 engine if a site breaks"
+                on={s.scramjetLegacy}
+                onChange={(scramjetLegacy) => updateV3Settings({ scramjetLegacy })}
+              />
+              <ToggleTile
+                title="Catch pop-ups"
+                desc="Open pop-ups as browser tabs"
+                on={s.catchPopups}
+                onChange={(catchPopups) => updateV3Settings({ catchPopups })}
+              />
+              <ToggleTile
+                title="Hold my Tabs"
+                desc="Keep tabs loaded when leaving Browser"
+                on={s.holdTabs}
+                onChange={(holdTabs) => updateV3Settings({ holdTabs })}
+              />
+            </div>
+          )}
+
+          {tab === 'credits' && (
+            <div className="sm-bento">
+              <div className="sm-card">
+                <span className="sm-card__title">Fracital / powerMouse</span>
+                <span className="sm-card__desc">Primary web proxy engine</span>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">Mercury Workshop</span>
+                <span className="sm-card__desc">Wisp & Scramjet</span>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">React Bits</span>
+                <span className="sm-card__desc">Interactive backgrounds</span>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">Lucide</span>
+                <span className="sm-card__desc">Minimal icon set</span>
+              </div>
+              <a
+                className="sm-discord sm-card--span2"
+                href="https://discord.gg/wasm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Join our Discord
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </div>
