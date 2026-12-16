@@ -1,137 +1,168 @@
 import { ArrowLeft, Maximize2, Search } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { COLLECTIONS, gameUrl, loadGames, type Collection, type Game } from '../gmshelf'
+import { useEffect, useRef, useState } from 'react'
+import { launchLuminGame, loadLuminGames, type LuminGame, type LuminPage } from '../lib/lumin'
+import { GameTile } from './GameTile'
 import './GamesView.css'
 
-export function GamesView() {
-  const [games, setGames] = useState<Game[]>([])
+const FILTERS = ['All', 'Favourites', 'Recent'] as const
+type Filter = (typeof FILTERS)[number]
+
+function readList(key: string): LuminGame[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(`abstract:games:${key}`) ?? '[]')
+    return Array.isArray(value) ? value : []
+  } catch { return [] }
+}
+
+function saveList(key: string, games: LuminGame[]) {
+  try { localStorage.setItem(`abstract:games:${key}`, JSON.stringify(games)) } catch {}
+}
+
+export function GamesView({ topBarHidden }: { topBarHidden: boolean }) {
+  const [catalog, setCatalog] = useState<LuminPage | null>(null)
   const [loading, setLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState(false)
+  const [launchError, setLaunchError] = useState('')
   const [query, setQuery] = useState('')
-  const [collection, setCollection] = useState<Collection | 'all'>('all')
-  const [playing, setPlaying] = useState<Game | null>(null)
+  const [page, setPage] = useState(1)
+  const [retry, setRetry] = useState(0)
+  const [filter, setFilter] = useState<Filter>('All')
+  const [favourites, setFavourites] = useState(() => readList('favourites'))
+  const [recent, setRecent] = useState(() => readList('recent'))
+  const [opening, setOpening] = useState<string | null>(null)
+  const [playing, setPlaying] = useState<{ game: LuminGame; url: string } | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
   const playerRef = useRef<HTMLDivElement>(null)
+  const launchRef = useRef(0)
+  const scrollPosition = useRef(0)
 
   useEffect(() => {
     let alive = true
-    void loadGames()
-      .then((res) => {
-        if (alive) setGames(res.games)
-      })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [])
+    if (filter !== 'All') return
+    setLoading(true)
+    setCatalogError(false)
+    const timer = window.setTimeout(() => {
+      void loadLuminGames(page, query.trim()).then((result) => {
+        if (!alive) return
+        setCatalog((old) => ({
+          ...result,
+          games: page === 1 ? result.games : [...new Map([...(old?.games ?? []), ...result.games].map((game) => [game.id, game])).values()],
+        }))
+      }).catch(() => { if (alive) setCatalogError(true) })
+        .finally(() => { if (alive) setLoading(false) })
+    }, page === 1 && query ? 240 : 0)
+    return () => { alive = false; clearTimeout(timer) }
+  }, [filter, page, query, retry])
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return games.filter((g) => {
-      if (collection !== 'all' && g.collection !== collection) return false
-      if (q && !g.name.toLowerCase().includes(q)) return false
-      return true
-    })
-  }, [games, query, collection])
-
-  if (playing) {
-    return (
-      <section className="gv-player" aria-label={playing.name}>
-        <div className="gv-player__bar">
-          <button type="button" className="gv-pill" onClick={() => setPlaying(null)}>
-            <ArrowLeft size={15} />
-            <span>Back</span>
-          </button>
-          <span className="gv-player__title">{playing.name}</span>
-          <button
-            type="button"
-            className="gv-pill"
-            onClick={() => playerRef.current?.requestFullscreen?.()}
-          >
-            <Maximize2 size={14} />
-            <span>Fullscreen</span>
-          </button>
-        </div>
-        <div className="gv-player__wrap" ref={playerRef}>
-          <iframe
-            className="gv-player__frame"
-            src={gameUrl(playing)}
-            title={playing.name}
-            allow="autoplay; fullscreen; gamepad; clipboard-write"
-          />
-        </div>
-      </section>
-    )
+  const loadMore = () => {
+    if (catalog && !loading && !catalogError && catalog.page < catalog.pages) setPage(catalog.page + 1)
   }
 
-  return (
-    <section className="gv" aria-label="Games">
-      <header className="gv__head">
-        <div className="gv__title-row">
-          <h1>Games</h1>
-          {!loading && <span className="gv__count">{filtered.length}</span>}
-        </div>
+  useEffect(() => {
+    if (!nextRef.current || !scrollRef.current || playing || filter !== 'All' || loading || catalogError || !catalog || catalog.page >= catalog.pages) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setPage(catalog.page + 1)
+    }, { root: scrollRef.current, rootMargin: '240px' })
+    observer.observe(nextRef.current)
+    return () => observer.disconnect()
+  }, [catalog, catalogError, filter, loading, playing])
 
+  useEffect(() => {
+    if (!playing && scrollRef.current) scrollRef.current.scrollTop = scrollPosition.current
+  }, [playing])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || playing) return
+      if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [playing])
+
+  useEffect(() => () => { launchRef.current += 1 }, [])
+  useEffect(() => saveList('favourites', favourites), [favourites])
+  useEffect(() => saveList('recent', recent), [recent])
+
+  function resetCatalog() {
+    setCatalog(null)
+    setCatalogError(false)
+    setLoading(true)
+    setPage(1)
+    scrollPosition.current = 0
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }
+
+  async function play(game: LuminGame) {
+    const launch = ++launchRef.current
+    setLaunchError('')
+    setOpening(game.id)
+    try {
+      const url = await launchLuminGame(game.id)
+      if (launchRef.current !== launch) return
+      scrollPosition.current = scrollRef.current?.scrollTop ?? 0
+      setRecent((games) => [game, ...games.filter(({ id }) => id !== game.id)].slice(0, 50))
+      setPlaying({ game, url })
+    } catch {
+      if (launchRef.current === launch) setLaunchError(`Could not open ${game.name}. Try again.`)
+    } finally {
+      if (launchRef.current === launch) setOpening(null)
+    }
+  }
+
+  const saved = filter === 'Favourites' ? favourites : recent
+  const games = filter === 'All' ? catalog?.games ?? [] : saved.filter((game) => game.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const count = filter === 'All' ? catalog?.total : saved.length
+  const pending = filter === 'All' && loading
+  const error = filter === 'All' && catalogError
+  const compact = topBarHidden ? ' gv--compact' : ''
+
+  if (playing) return (
+    <section className={`gv-player${compact}`} aria-label={playing.game.name}>
+      <div className="gv-player__bar">
+        <button type="button" className="gv-pill" onClick={() => setPlaying(null)}><ArrowLeft size={16} /> Back</button>
+        <span className="gv-player__title">{playing.game.name}</span>
+        <button type="button" className="gv-pill" onClick={() => void playerRef.current?.requestFullscreen?.().catch(() => {})}><Maximize2 size={16} /> Fullscreen</button>
+      </div>
+      <div className="gv-player__wrap" ref={playerRef}>
+        <iframe className="gv-player__frame" src={playing.url} title={playing.game.name} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms" allow="autoplay; fullscreen; gamepad" />
+      </div>
+    </section>
+  )
+
+  return (
+    <section className={`gv${compact}`} aria-label="Games">
+      <header className="gv__head">
+        <h1>Games</h1>
         <div className="gv__controls">
-          <div className="gv__search">
-            <Search size={15} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search games..."
-              spellCheck={false}
-            />
-          </div>
-          <div className="gv__filters">
-            <button
-              type="button"
-              className={`gv__chip ${collection === 'all' ? 'gv__chip--active' : ''}`}
-              onClick={() => setCollection('all')}
-            >
-              All
-            </button>
-            {(Object.keys(COLLECTIONS) as Collection[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={`gv__chip ${collection === key ? 'gv__chip--active' : ''}`}
-                onClick={() => setCollection(key)}
-              >
-                {COLLECTIONS[key].name}
-              </button>
-            ))}
+          <label className="gv__search">
+            <Search size={19} aria-hidden="true" />
+            <input ref={searchRef} value={query} aria-label="Filter games" spellCheck={false} placeholder={count === undefined ? 'Filter games' : `Filter ${count.toLocaleString()} games`} onChange={(e) => { resetCatalog(); setQuery(e.target.value) }} />
+            <kbd aria-hidden="true">/</kbd>
+          </label>
+          <div className="gv__filters" aria-label="Game library filters">
+            {FILTERS.map((option) => <button type="button" key={option} aria-pressed={filter === option} onClick={() => { if (filter !== option) { resetCatalog(); setFilter(option) } }}>{option}</button>)}
           </div>
         </div>
       </header>
-
-      {loading ? (
-        <div className="gv__status">Loading game library…</div>
-      ) : filtered.length === 0 ? (
-        <div className="gv__status">No games found.</div>
-      ) : (
-        <div className="gv__grid">
-          {filtered.slice(0, 120).map((game) => (
-            <button
-              key={game.id}
-              type="button"
-              className="gv__card"
-              onClick={() => setPlaying(game)}
-            >
-              <div className="gv__cover">
-                {game.cover ? (
-                  <img src={game.cover} alt="" loading="lazy" />
-                ) : (
-                  <span className="gv__fallback">{game.name.slice(0, 2).toUpperCase()}</span>
-                )}
-              </div>
-              <div className="gv__meta">
-                <span className="gv__name">{game.name}</span>
-                <span className="gv__col">{COLLECTIONS[game.collection].name}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+      {launchError && <p className="gv__error" role="alert">{launchError}</p>}
+      <div className="gv__scroll" ref={scrollRef} tabIndex={0} role="region" aria-label="Game library" aria-busy={pending}>
+        {!!games.length && (
+          <div className="gv__grid">
+            {games.map((game) => (
+              <GameTile key={game.id} game={game} favourite={favourites.some(({ id }) => id === game.id)} opening={opening === game.id} onPlay={() => void play(game)} onFavourite={() => setFavourites((old) => old.some(({ id }) => id === game.id) ? old.filter(({ id }) => id !== game.id) : [...old, game])} />
+            ))}
+          </div>
+        )}
+        {pending && <p className="gv__status" role="status">Loading games…</p>}
+        {error && <div className="gv__status" role="alert">Could not load games from LuminSDK. <button type="button" className="gv-pill" onClick={() => setRetry((n) => n + 1)}>Retry</button></div>}
+        {!error && !pending && !games.length && <p className="gv__status">{query.trim() ? 'No matching games.' : filter === 'Favourites' ? 'Star a game to find it here.' : filter === 'Recent' ? 'Games you play will appear here.' : 'No games available.'}</p>}
+        {filter === 'All' && !pending && !error && catalog && catalog.page < catalog.pages && <button type="button" ref={nextRef} className="gv-pill gv__more" onClick={loadMore}>Load more games</button>}
+      </div>
     </section>
   )
 }

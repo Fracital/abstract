@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
 
-export type BackgroundId = 'dotgrid' | 'starfield' | 'waves' | 'mesh' | 'gridlines' | 'minimal'
 export type WidgetMode = 'clock' | 'greeting' | 'status' | 'hidden'
 export type TabCloak = 'custom' | 'docs' | 'classroom' | 'drive'
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave'
@@ -31,7 +30,6 @@ export type V3Settings = {
   // Appearance
   appearance: 'system' | 'light' | 'dark'
   accent: AccentId
-  background: BackgroundId
   font: FontId
   uiScale: UiScale
   animations: boolean
@@ -92,7 +90,6 @@ const DEFAULTS: V3Settings = {
   customStatus: 'focus mode',
   appearance: 'dark',
   accent: 'default',
-  background: 'dotgrid',
   font: 'lexend',
   uiScale: 'default',
   animations: true,

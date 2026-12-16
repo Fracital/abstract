@@ -1,164 +1,91 @@
-import { randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { captureResponseCookies, ensureSession, getCookieString, getCycleTLS } from './cycleclient.ts'
-import { getFeVersion } from './fe-version.ts'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
+import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_MESSAGES, AI_MAX_OUTPUT_TOKENS, aiByteLength, findAiModel, type AiModel, type AiTurn } from '../src/lib/ai-config.ts'
+import { limitOpenAiStream } from './openai-stream.ts'
 
-function randomHex(len: number): string {
-  return randomBytes(Math.ceil(len / 2)).toString('hex').slice(0, len)
+const ROUTERA_BASE = 'https://api.routera.one/v1'
+const MAX_BODY_BYTES = 160 * 1024
+
+function sendError(res: ServerResponse, status: number, error: string) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify({ error }))
 }
 
-function buildFeSignals(): string {
-  const signals = {
-    start: Date.now(),
-    events: [
-      { name: 'startNewChat_free', delta: 30 + Math.floor(Math.random() * 50) },
-      { name: 'action', delta: 500 + Math.floor(Math.random() * 500), trusted: true },
-    ],
-    end: 1000 + Math.floor(Math.random() * 2000),
+async function readBody(req: IncomingMessage) {
+  const chunks: Buffer[] = []
+  let bytes = 0
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    bytes += chunk.length
+    if (bytes > MAX_BODY_BYTES) {
+      req.resume()
+      return null
+    }
+    chunks.push(chunk)
   }
-  return Buffer.from(JSON.stringify(signals)).toString('base64')
+  return Buffer.concat(chunks).toString('utf8')
 }
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > 2 * 1024 * 1024) {
-        reject(new Error('Request body too large'))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'))
-      } catch (e) {
-        reject(e)
-      }
-    })
-    req.on('error', reject)
-  })
-}
-
-function sendSseError(res: ServerResponse, message: string) {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  })
-  res.write(`data: ${JSON.stringify({ error: message })}\n\ndata: [DONE]\n\n`)
-  res.end()
+function validateTurns(value: unknown): AiTurn[] | null {
+  if (!Array.isArray(value) || !value.length || value.length > AI_MAX_MESSAGES) return null
+  const turns: AiTurn[] = []
+  let bytes = 0
+  for (const turn of value) {
+    if (!turn || (turn.role !== 'user' && turn.role !== 'assistant') || typeof turn.content !== 'string' || !turn.content.trim()) return null
+    bytes += aiByteLength(turn.content)
+    if (bytes > AI_MAX_CONTEXT_BYTES) return null
+    turns.push({ role: turn.role, content: turn.content })
+  }
+  return turns[0].role === 'user' && turns.at(-1)?.role === 'user' ? turns : null
 }
 
 export async function handleChat(req: IncomingMessage, res: ServerResponse) {
+  let messages: AiTurn[] | null
+  let model: AiModel | undefined = AI_DEFAULT_MODEL
   try {
-    const payload = await readJsonBody(req)
-    const messages = Array.isArray(payload.messages) ? payload.messages : []
-    const model = typeof payload.model === 'string' && payload.model ? payload.model : 'gpt-6-luna'
-    const vqdHash = typeof payload.vqdHash === 'string' ? payload.vqdHash : ''
-    const webSearch = payload.webSearch !== false
-    const reasoning = payload.reasoning === true
+    const raw = await readBody(req)
+    if (raw === null) return sendError(res, 413, 'The request is too large.')
+    const payload = JSON.parse(raw)
+    messages = validateTurns(payload?.messages)
+    if (payload?.model !== undefined) model = findAiModel(payload.model)
+  } catch {
+    if (!res.destroyed) sendError(res, 400, 'Invalid chat request.')
+    return
+  }
+  if (!messages) return sendError(res, 400, 'Send a valid chat history under 24 KB.')
+  if (!model) return sendError(res, 400, 'Select an available AI model.')
 
-    if (!vqdHash) {
-      sendSseError(res, 'Missing VQD hash')
-      return
-    }
+  const key = process.env.ROUTERA_API_KEY?.trim() || process.env.ai_key?.trim()
+  if (!key) return sendError(res, 503, 'Abstract AI is not configured. Set ai_key or ROUTERA_API_KEY on the server.')
 
-    await ensureSession()
-    const feVersion = await getFeVersion()
-    const client = await getCycleTLS()
-    const cookies = getCookieString()
-
-    const duckMessages = messages.map((m: { role?: string; content?: string }) => ({
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content:
-        m.role === 'assistant'
-          ? String(m.content ?? '')
-          : [{ type: 'text', text: String(m.content ?? '') }],
-    }))
-
-    const requestBody = JSON.stringify({
-      model,
-      messages: duckMessages,
-      canUseTools: webSearch,
-      reasoningEffort: reasoning ? 'medium' : 'none',
-      canUseApproxLocation: null,
-      canDelegateImageGeneration: null,
-      replySuggestionsVersion: 1,
-      canShowGreeting: false,
+  const controller = new AbortController()
+  res.once('close', () => controller.abort())
+  try {
+    const anthropic = model.protocol === 'anthropic'
+    const cap = anthropic ? { max_tokens: AI_MAX_OUTPUT_TOKENS } : { max_completion_tokens: AI_MAX_OUTPUT_TOKENS }
+    const upstream = await fetch(`${ROUTERA_BASE}/${anthropic ? 'messages' : 'chat/completions'}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+        authorization: `Bearer ${key}`,
+        ...(anthropic ? { 'anthropic-version': '2023-06-01' } : {}),
+      },
+      body: JSON.stringify({ model: model.id, ...cap, stream: true, messages }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
     })
-
-    const requestHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'Cache-Control': 'no-cache',
-      Pragma: 'no-cache',
-      Origin: 'https://duckduckgo.com',
-      Referer: 'https://duckduckgo.com/',
-      'X-Vqd-Hash-1': vqdHash,
-      'x-duckai-continuation': 'resubmit-context',
-      'x-duckai-consent-purposes': 'user-location,image-generation,web-search',
-      ...(webSearch ? { 'x-duckai-tool-approval': 'web-search' } : {}),
-      'x-duckai-response-id': randomUUID(),
-      'x-fe-version': feVersion,
-      'x-fe-signals': buildFeSignals(),
-      'x-ddg-journey-id': randomHex(32),
-      'Sec-Fetch-Dest': 'empty',
-      'Sec-Fetch-Mode': 'cors',
-      'Sec-Fetch-Site': 'same-origin',
-      'Sec-GPC': '1',
-      Priority: 'u=0',
-      ...(cookies ? { Cookie: cookies } : {}),
+    if (!upstream.ok || !upstream.body || !upstream.headers.get('content-type')?.includes('text/event-stream')) {
+      await upstream.body?.cancel()
+      if (upstream.status === 429) return sendError(res, 429, 'Routera is busy. Try again in a moment.')
+      return sendError(res, 502, 'Routera could not answer this request.')
     }
-
-    const chatRes = await client.post('https://duckduckgo.com/duckchat/v1/chat', {
-      body: requestBody,
-      timeout: 60_000,
-      headers: requestHeaders,
-    })
-
-    captureResponseCookies(chatRes.headers)
-
-    if (chatRes.status !== 200) {
-      const errText = typeof chatRes.data === 'string' ? chatRes.data : JSON.stringify(chatRes.data)
-      sendSseError(res, `duck.ai ${chatRes.status}: ${errText?.slice(0, 300) || 'unknown'}`)
-      return
-    }
-
-    const rawVqdHeader = chatRes.headers['x-vqd-hash-1'] || chatRes.headers['X-Vqd-Hash-1'] || ''
-    const rawNextVqd = Array.isArray(rawVqdHeader) ? rawVqdHeader[0] : rawVqdHeader
-    const body = typeof chatRes.data === 'string' ? chatRes.data : await chatRes.text()
-
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    })
-
-    for (const line of body.split('\n')) {
-      const trimmed = line.trim()
-      if (!trimmed || !trimmed.startsWith('data: ')) continue
-      const data = trimmed.slice(6).trim()
-      if (data === '[DONE]') break
-      if (data.startsWith('[') || !data) continue
-      try {
-        const parsed = JSON.parse(data) as { role?: string; message?: string }
-        if (parsed.role === 'assistant' && parsed.message) {
-          res.write(`data: ${JSON.stringify({ message: parsed.message })}\n\n`)
-        }
-      } catch {}
-    }
-
-    if (rawNextVqd) {
-      res.write(`data: ${JSON.stringify({ nextVqdRaw: rawNextVqd })}\n\n`)
-    }
-    res.write('data: [DONE]\n\n')
-    res.end()
-  } catch (err) {
-    sendSseError(res, `Failed: ${err instanceof Error ? err.message : String(err)}`)
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' })
+    const stream = anthropic
+      ? Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>)
+      : Readable.from(limitOpenAiStream(upstream.body))
+    await pipeline(stream, res)
+  } catch {
+    if (!res.headersSent && !res.destroyed) sendError(res, 502, 'The connection to Routera was interrupted.')
   }
 }

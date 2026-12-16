@@ -1,4 +1,4 @@
-import { ArrowUpRight, Gamepad2, Globe, MessageSquare, Send, Sparkles, User } from 'lucide-react'
+import { ArrowUpRight, Gamepad2, Globe, Send, Sparkles, User } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import './Pages.css'
 
@@ -136,23 +136,6 @@ export function AiPage() {
             <Send size={15} />
           </button>
         </form>
-      </div>
-    </section>
-  )
-}
-
-export function ChatPage() {
-  return (
-    <section className="v3-page" aria-label="Chat">
-      <div className="v3-page__head">
-        <MessageSquare size={20} strokeWidth={1.9} />
-        <h1>Chat</h1>
-      </div>
-      <div className="v3-surface v3-surface--tall">
-        <div className="v3-empty">
-          <p className="v3-empty__title">Community Chat</p>
-          <p className="v3-empty__sub">Monochrome v3 chat view — ready to connect to /api/chat.</p>
-        </div>
       </div>
     </section>
   )

@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { handleApiRequest } from './api/index'
 import { serveVendor, EPOXY_FILE, STOMP_DIR } from './api/vendor'
@@ -51,6 +51,10 @@ function apiMiddleware(): Plugin {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), apiMiddleware()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), ['ROUTERA_', 'ai_'])
+  process.env.ROUTERA_API_KEY ??= env.ROUTERA_API_KEY ?? ''
+  process.env.ai_key ??= env.ai_key ?? ''
+  // Keep server credentials private, including older names that start with VITE_.
+  return { envPrefix: 'PUBLIC_', plugins: [react(), apiMiddleware()] }
 })

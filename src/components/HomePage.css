@@ -250,3 +250,10 @@
 .shortcut__icon img { width: 22px; height: 22px; }
 .shortcut__title { font-size: 12.5px; }
 .shortcut.shortcut--add { width: 104px; height: 104px; padding: 0; gap: 10px; justify-content: center; align-items: center; }
+
+.home { min-height: 100dvh; padding-top: var(--app-top); }
+.home__search { border: 1px solid var(--outline-variant); }
+@media (max-height: 510px) {
+  .home { gap: 18px; }
+  .home__brand { font-size: clamp(36px, 10dvh, 58px); }
+}

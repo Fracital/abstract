@@ -7,14 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "start": "node --experimental-strip-types api/server.ts",
-    "waf:update": "node scripts/update-blocklists.mjs"
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --experimental-strip-types api/server.ts",
+    "waf:update": "node scripts/update-blocklists.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@mercuryworkshop/epoxy-transport": "^3.0.2",
     "@mercuryworkshop/wisp-js": "^0.5.4",
     "@sysce/stomp": "^4.2.0-nightly.202612162058.g97935df",
-    "cycletls": "^2.0.5",
+    "js-tiktoken": "1.0.21",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

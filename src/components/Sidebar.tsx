@@ -1,21 +1,21 @@
-import { Gamepad2, Globe, Home, MessageSquare, Music2, Sparkles } from 'lucide-react'
+import { Gamepad2, Globe, Home, Music2, Sparkles } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import './Sidebar.css'
 
-export type NavId = 'home' | 'browser' | 'games' | 'music' | 'ai' | 'chat'
+export type NavId = 'home' | 'browser' | 'games' | 'music' | 'ai'
 
 type NavItem = {
-  id: 'browser' | 'games' | 'music' | 'ai' | 'chat'
+  id: NavId
   label: string
   icon: ReactNode
 }
 
 const ITEMS: NavItem[] = [
+  { id: 'home', label: 'Home', icon: <Home size={16} strokeWidth={1.9} /> },
   { id: 'browser', label: 'Browser', icon: <Globe size={16} strokeWidth={1.9} /> },
   { id: 'games', label: 'Games', icon: <Gamepad2 size={16} strokeWidth={1.9} /> },
   { id: 'music', label: 'Music', icon: <Music2 size={16} strokeWidth={1.9} /> },
   { id: 'ai', label: 'AI', icon: <Sparkles size={16} strokeWidth={1.9} /> },
-  { id: 'chat', label: 'Chat', icon: <MessageSquare size={16} strokeWidth={1.9} /> },
 ]
 
 export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: NavId) => void }) {
@@ -31,10 +31,14 @@ export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: Na
       <button
         type="button"
         className={`sidebar__orb ${active === 'home' ? 'sidebar__orb--active' : ''}`}
-        onMouseEnter={() => setOpen(true)}
+        onPointerEnter={(event) => { if (event.pointerType === 'mouse') setOpen(true) }}
         onFocus={() => setOpen(true)}
-        onClick={() => onSelect('home')}
-        aria-label="Home"
+        onClick={() => {
+          if (matchMedia('(hover: none)').matches) setOpen(true)
+          else onSelect('home')
+        }}
+        aria-label="Home and navigation"
+        aria-expanded={open}
         aria-current={active === 'home' ? 'page' : undefined}
       >
         <Home size={19} strokeWidth={1.9} />
@@ -47,7 +51,7 @@ export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: Na
             <button
               key={item.id}
               type="button"
-              className={`sidebar__pill ${isActive ? 'sidebar__pill--active' : ''}`}
+              className={`sidebar__pill ${item.id === 'home' ? 'sidebar__pill--home' : ''} ${isActive ? 'sidebar__pill--active' : ''}`}
               style={{ transitionDelay: open ? `${index * 30}ms` : '0ms' }}
               aria-current={isActive ? 'page' : undefined}
               tabIndex={open ? 0 : -1}

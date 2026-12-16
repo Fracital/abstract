@@ -1,66 +1,30 @@
 import {
-  Brain,
+  ArrowUp,
   Check,
-  ChevronDown,
   Copy,
-  GraduationCap,
+  History,
   Plus,
-  RefreshCw,
   Search,
-  SendHorizontal,
   Sparkles,
   Square,
   SquarePen,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import {
-  clearVqdHash,
-  DEFAULT_DUCK_MODEL,
-  DUCK_MODELS,
-  streamDuckChat,
-  type DuckConversation,
-  type DuckMessage,
-} from '../lib/duckai-client'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_OUTPUT_TOKENS, AI_MODELS, aiByteLength, findAiModel, type AiModelId } from '../lib/ai-config'
+import { streamAiChat, type AiConversation, type AiMessage } from '../lib/routera-client'
 import './DuckAiView.css'
+import './AiLayout.css'
 
 const CHATS_KEY = 'abstract-v4:ai:chats'
-const USAGE_KEY = 'abstract-v4:ai:usage'
-const DAILY_CAP = 100
 
-function loadChats(): DuckConversation[] {
+function loadChats(): AiConversation[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(CHATS_KEY) ?? '[]')
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
   }
-}
-
-function getTodayUsage(): number {
-  const day = new Date().toISOString().slice(0, 10)
-  try {
-    const parsed = JSON.parse(localStorage.getItem(USAGE_KEY) ?? '{}') as { day?: string; count?: number }
-    return parsed.day === day ? Number(parsed.count) || 0 : 0
-  } catch {
-    return 0
-  }
-}
-
-function bumpTodayUsage(): number {
-  const day = new Date().toISOString().slice(0, 10)
-  const next = getTodayUsage() + 1
-  try {
-    localStorage.setItem(USAGE_KEY, JSON.stringify({ day, count: next }))
-  } catch {}
-  return next
-}
-
-function hoursUntilMidnight(): number {
-  const now = new Date()
-  const midnight = new Date(now)
-  midnight.setHours(24, 0, 0, 0)
-  return Math.max(1, Math.round((midnight.getTime() - now.getTime()) / 3_600_000))
 }
 
 function renderMessageBody(content: string, onCopyCode: (code: string) => void) {
@@ -99,27 +63,26 @@ function renderMessageBody(content: string, onCopyCode: (code: string) => void) 
   })
 }
 
+const STARTERS = ['Explain something', 'Brainstorm ideas', 'Help me write']
+
 export function DuckAiView() {
-  const [conversations, setConversations] = useState<DuckConversation[]>(loadChats)
+  const [conversations, setConversations] = useState<AiConversation[]>(loadChats)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [modelId, setModelId] = useState(DEFAULT_DUCK_MODEL)
-  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [input, setInput] = useState('')
-  const [thinkMode, setThinkMode] = useState(false)
-  const [tutorMode, setTutorMode] = useState(false)
+  const [modelId, setModelId] = useState<AiModelId>(AI_DEFAULT_MODEL.id)
+  const [requestError, setRequestError] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [usedToday, setUsedToday] = useState(getTodayUsage)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const historyId = useId()
 
   const activeChat = conversations.find((c) => c.id === activeId) ?? null
-  const currentModel = DUCK_MODELS.find((m) => m.id === (activeChat?.model || modelId)) ?? DUCK_MODELS[0]
 
   useEffect(() => {
     try {
@@ -130,21 +93,14 @@ export function DuckAiView() {
   useEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(180, Math.max(46, el.scrollHeight))}px`
-  }, [input])
+    el.style.height = '0px'
+    el.style.height = `${el.scrollHeight}px`
+  }, [input, activeId])
+
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   useEffect(() => {
-    if (!modelMenuOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setModelMenuOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
-  }, [modelMenuOpen])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    bottomRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
   }, [activeChat?.messages.length, streaming])
 
   const filteredChats = useMemo(() => {
@@ -153,7 +109,6 @@ export function DuckAiView() {
     return conversations.filter((c) => c.title.toLowerCase().includes(q))
   }, [conversations, searchQuery])
 
-  const remainingPct = Math.max(0, Math.min(100, Math.round(((DAILY_CAP - usedToday) / DAILY_CAP) * 100)))
 
   const copyText = (id: string, text: string) => {
     void navigator.clipboard?.writeText(text)
@@ -171,59 +126,58 @@ export function DuckAiView() {
     reader.readAsText(file)
   }
 
-  const sendMessage = async (overrideText?: string, overrideModel?: string) => {
-    const raw = (overrideText ?? input).trim()
-    if (!raw || streaming) return
-    const chosenModel = overrideModel ?? activeChat?.model ?? modelId
+  const sendMessage = async () => {
+    const raw = input.trim()
+    if (!raw || abortRef.current) return
+    if (aiByteLength(raw) > AI_MAX_CONTEXT_BYTES) {
+      setRequestError('This message is too long. Keep it under 24 KB.')
+      return
+    }
 
+    setRequestError('')
     setInput('')
-    setUsedToday(bumpTodayUsage())
+    setShowHistory(false)
 
-    const userMsg: DuckMessage = {
+    const userMsg: AiMessage = {
       id: crypto.randomUUID(),
       role: 'user',
       content: raw,
       createdAt: Date.now(),
     }
     const aiMsgId = crypto.randomUUID()
-    const aiMsg: DuckMessage = {
+    const aiMsg: AiMessage = {
       id: aiMsgId,
       role: 'assistant',
       content: '',
-      model: chosenModel,
+      model: modelId,
       createdAt: Date.now(),
     }
-
-    const outgoingContent = tutorMode
-      ? `[Tutor Mode: Guide me step-by-step clearly and concisely.]\n\n${raw}`
-      : raw
 
     let chatId = activeId
     let apiHistory: { role: 'user' | 'assistant'; content: string }[] = []
 
     if (!chatId || !activeChat) {
       chatId = crypto.randomUUID()
-      const fresh: DuckConversation = {
+      const fresh: AiConversation = {
         id: chatId,
         title: raw.slice(0, 42) + (raw.length > 42 ? '…' : ''),
         messages: [userMsg, aiMsg],
-        model: chosenModel,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }
-      apiHistory = [{ role: 'user', content: outgoingContent }]
+      apiHistory = [{ role: 'user', content: raw }]
       setConversations((prev) => [fresh, ...prev])
       setActiveId(chatId)
     } else {
       apiHistory = [
         ...activeChat.messages.filter((m) => m.content.trim()).map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user', content: outgoingContent },
+        { role: 'user', content: raw },
       ]
       const cid = chatId
       setConversations((prev) =>
         prev.map((c) =>
           c.id === cid
-            ? { ...c, model: chosenModel, updatedAt: Date.now(), messages: [...c.messages, userMsg, aiMsg] }
+            ? { ...c, updatedAt: Date.now(), messages: [...c.messages, userMsg, aiMsg] }
             : c,
         ),
       )
@@ -234,39 +188,24 @@ export function DuckAiView() {
     setStreaming(true)
 
     const targetChatId = chatId
-    let acc = ''
-
+    let content = ''
+    let limited = false
+    const updateReply = () => {
+      const snapshot = { content, limited }
+      setConversations((prev) => prev.map((chat) => chat.id === targetChatId
+        ? { ...chat, messages: chat.messages.map((m) => m.id === aiMsgId ? { ...m, ...snapshot } : m) }
+        : chat))
+    }
     try {
-      for await (const ev of streamDuckChat(apiHistory, {
-        model: chosenModel,
-        webSearch: true,
-        reasoning: thinkMode,
-        signal: controller.signal,
-      })) {
-        if (ev.error) {
-          acc = acc ? `${acc}\n\n${ev.error}` : ev.error
-        } else if (ev.message) {
-          acc += ev.message
-        }
-        const snap = acc
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === targetChatId
-              ? { ...c, messages: c.messages.map((m) => (m.id === aiMsgId ? { ...m, content: snap } : m)) }
-              : c,
-          ),
-        )
+      for await (const event of streamAiChat(apiHistory, modelId, controller.signal)) {
+        if (event.text) content += event.text
+        if (event.limited) limited = true
+        updateReply()
       }
+      if (!content) setRequestError('Routera did not return any text.')
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        const msg = err instanceof Error ? err.message : 'Connection interrupted'
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === targetChatId
-              ? { ...c, messages: c.messages.map((m) => (m.id === aiMsgId ? { ...m, content: acc || msg } : m)) }
-              : c,
-          ),
-        )
+      if (!controller.signal.aborted) {
+        setRequestError(err instanceof Error ? err.message : 'Connection interrupted')
       }
     } finally {
       setStreaming(false)
@@ -274,8 +213,16 @@ export function DuckAiView() {
     }
   }
 
+  function newChat() {
+    abortRef.current?.abort()
+    setActiveId(null)
+    setInput('')
+    setRequestError('')
+    setShowHistory(false)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void sendMessage()
     }
@@ -293,6 +240,7 @@ export function DuckAiView() {
         aria-label="Ask anything"
       />
 
+      {requestError && <p className="ai-request-error" role="status">{requestError}</p>}
       <div className="ai-composer__bar">
         <div className="ai-composer__tools">
           <input
@@ -312,65 +260,19 @@ export function DuckAiView() {
             <Plus size={17} />
           </button>
 
-          <button
-            type="button"
-            className={`ai-tool-pill ${thinkMode ? 'ai-tool-pill--on' : ''}`}
-            onClick={() => setThinkMode((v) => !v)}
+          <select
+            className="ai-tool-pill ai-model-select"
+            aria-label="AI model"
+            title={`Up to ${AI_MAX_OUTPUT_TOKENS} tokens per reply`}
+            value={modelId}
+            disabled={streaming}
+            onChange={(e) => {
+              const model = findAiModel(e.target.value)
+              if (model) setModelId(model.id)
+            }}
           >
-            <Brain size={14} />
-            <span>Think</span>
-          </button>
-
-          <button
-            type="button"
-            className={`ai-tool-pill ${tutorMode ? 'ai-tool-pill--on' : ''}`}
-            onClick={() => setTutorMode((v) => !v)}
-          >
-            <GraduationCap size={15} />
-            <span>Tutor</span>
-          </button>
-
-          <div className="ai-model-wrap" ref={menuRef}>
-            <button
-              type="button"
-              className="ai-tool-pill"
-              onClick={() => setModelMenuOpen((v) => !v)}
-              title="Choose AI model"
-            >
-              <span>{currentModel.shortName}</span>
-              <ChevronDown size={13} />
-            </button>
-
-            {modelMenuOpen && (
-              <div className="ai-model-menu" role="menu">
-                {DUCK_MODELS.map((m) => {
-                  const selected = m.id === currentModel.id
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`ai-model-item ${selected ? 'ai-model-item--on' : ''}`}
-                      onClick={() => {
-                        setModelId(m.id)
-                        if (activeChat) {
-                          setConversations((prev) =>
-                            prev.map((c) => (c.id === activeChat.id ? { ...c, model: m.id } : c)),
-                          )
-                        }
-                        setModelMenuOpen(false)
-                      }}
-                    >
-                      <div className="ai-model-item__text">
-                        <span>{m.name}</span>
-                        {m.subtitle && <small>{m.subtitle}</small>}
-                      </div>
-                      {selected && <Check size={14} />}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+            {AI_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+          </select>
         </div>
 
         {streaming ? (
@@ -390,7 +292,7 @@ export function DuckAiView() {
             onClick={() => void sendMessage()}
             aria-label="Send"
           >
-            <SendHorizontal size={15} />
+            <ArrowUp size={18} />
           </button>
         )}
       </div>
@@ -398,17 +300,18 @@ export function DuckAiView() {
   )
 
   return (
-    <section className="ai-shell" aria-label="Abstract AI">
-      <aside className="ai-side">
+    <section className="ai-shell" aria-label="Abstract AI" data-history={showHistory}>
+      <div className="ai-mobile">
+        <button type="button" className="ai-mobile__control" aria-expanded={showHistory} aria-controls={historyId} onClick={() => setShowHistory((show) => !show)}>
+          <History size={17} aria-hidden="true" /> {showHistory ? 'Back to chat' : 'History'}
+        </button>
+        <button type="button" className="ai-mobile__control" onClick={newChat} aria-label="New chat"><SquarePen size={17} /></button>
+      </div>
+      <aside className="ai-side" id={historyId} aria-label="Chat history">
         <button
           type="button"
           className="ai-side__new"
-          onClick={() => {
-            abortRef.current?.abort()
-            clearVqdHash()
-            setActiveId(null)
-            setInput('')
-          }}
+          onClick={newChat}
         >
           <SquarePen size={16} />
           <span>New chat</span>
@@ -417,6 +320,7 @@ export function DuckAiView() {
         <div className="ai-side__search">
           <Search size={14} />
           <input
+            aria-label="Search chats"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search chats"
@@ -432,21 +336,21 @@ export function DuckAiView() {
               <div
                 key={chat.id}
                 className={`ai-chat-row ${chat.id === activeId ? 'ai-chat-row--active' : ''}`}
-                onClick={() => {
-                  clearVqdHash()
-                  setActiveId(chat.id)
-                }}
               >
-                <span className="ai-chat-row__title">{chat.title}</span>
+                <button type="button" className="ai-chat-row__open" onClick={() => {
+                  setActiveId(chat.id)
+                  setRequestError('')
+                  setShowHistory(false)
+                }}>
+                  <span className="ai-chat-row__title">{chat.title}</span>
+                </button>
                 <button
                   type="button"
                   className="ai-chat-row__del"
-                  aria-label="Delete chat"
-                  onClick={(e) => {
-                    e.stopPropagation()
+                  aria-label={`Delete chat: ${chat.title}`}
+                  onClick={() => {
                     if (chat.id === activeId) {
                       abortRef.current?.abort()
-                      clearVqdHash()
                       setActiveId(null)
                     }
                     setConversations((prev) => prev.filter((c) => c.id !== chat.id))
@@ -459,24 +363,20 @@ export function DuckAiView() {
           )}
         </div>
 
-        <div className="ai-side__usage">
-          <div className="ai-side__usage-head">
-            <span>Daily usage</span>
-            <span className="ai-side__usage-pct">{remainingPct}% remaining</span>
-          </div>
-          <div className="ai-side__usage-track">
-            <div className="ai-side__usage-fill" style={{ width: `${remainingPct}%` }} />
-          </div>
-          <span className="ai-side__usage-sub">Resets in {hoursUntilMidnight()} hours</span>
-        </div>
       </aside>
 
-      {/* Main Chat Column */}
       <div className="ai-stage">
         {!activeChat ? (
           <div className="ai-welcome">
+            <div className="ai-welcome__mark" aria-hidden="true"><Sparkles size={23} /></div>
             <h1 className="ai-welcome__title">What can I help with?</h1>
             <div className="ai-welcome__box">{composer}</div>
+            <div className="ai-welcome__starters" aria-label="Prompt suggestions">
+              {STARTERS.map((starter) => <button type="button" key={starter} onClick={() => {
+                setInput(`${starter}: `)
+                textareaRef.current?.focus()
+              }}>{starter}</button>)}
+            </div>
           </div>
         ) : (
           <div className="ai-conversation">
@@ -492,13 +392,11 @@ export function DuckAiView() {
                   }
 
                   const isLast = idx === activeChat.messages.length - 1
-                  const mName =
-                    DUCK_MODELS.find((m) => m.id === (msg.model || activeChat.model))?.name ?? 'Abstract AI'
                   return (
                     <div key={msg.id} className="ai-msg-bot">
                       <div className="ai-msg-bot__head">
                         <Sparkles size={13} />
-                        <span>{mName}</span>
+                        <span>{findAiModel(msg.model)?.label ?? 'Abstract AI'}</span>
                       </div>
                       <div className="ai-msg-bot__body">
                         {msg.content ? (
@@ -521,22 +419,7 @@ export function DuckAiView() {
                           >
                             {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                           </button>
-                          <button
-                            type="button"
-                            className="ai-foot-btn"
-                            title="Retry with next model"
-                            onClick={() => {
-                              const prevUser = [...activeChat.messages.slice(0, idx)]
-                                .reverse()
-                                .find((m) => m.role === 'user')
-                              if (!prevUser) return
-                              const curIdx = DUCK_MODELS.findIndex((m) => m.id === currentModel.id)
-                              const nextM = DUCK_MODELS[(curIdx + 1) % DUCK_MODELS.length]
-                              void sendMessage(prevUser.content, nextM.id)
-                            }}
-                          >
-                            <RefreshCw size={13} />
-                          </button>
+                          {msg.limited && <span className="ai-limit-note">Reply reached the {AI_MAX_OUTPUT_TOKENS}-token limit.</span>}
                         </div>
                       )}
                     </div>
