@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleChat } from './chat.ts'
 import { handleMusic } from './music.ts'
+import { sendRobloxCovers, sendRobloxLauncher } from './roblox.ts'
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const pathname = (req.url ?? '/').split('?')[0]
@@ -12,6 +13,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
   if (pathname.startsWith('/api/music/')) {
     await handleMusic(req, res)
+    return true
+  }
+
+  if (req.method === 'GET' && pathname === '/api/roblox') {
+    sendRobloxLauncher(res)
+    return true
+  }
+
+  if (req.method === 'GET' && pathname === '/api/roblox/covers') {
+    await sendRobloxCovers(res)
     return true
   }
 

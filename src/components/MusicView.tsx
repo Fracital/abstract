@@ -1,5 +1,5 @@
 import { Clock, Compass, Heart, ListMusic, ListPlus, Play, Plus, Search, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   fetchMusicBrowse,
   fetchMusicSearch,
@@ -22,7 +22,27 @@ export { MiniPlayer } from './MusicPlayerBar'
 
 type View = 'browse' | 'liked' | 'queue' | `pl:${string}`
 
-export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
+export function MusicSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="mv-search">
+      <Search size={15} aria-hidden="true" />
+      <input
+        type="search"
+        aria-label="Search music"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Search music"
+        spellCheck={false}
+      />
+    </label>
+  )
+}
+
+export function MusicView({ topBarHidden, query, onSearch }: {
+  topBarHidden: boolean
+  query: string
+  onSearch: (value: string) => void
+}) {
   const store = useMusicStore()
   const current = getCurrentTrack(store)
   const activeKey = current ? trackKey(current) : ''
@@ -30,16 +50,18 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
 
   const [view, setView] = useState<View>('browse')
   const [genre, setGenre] = useState<MusicGenreKey>('hits')
-  const [query, setQuery] = useState('')
+  const [showLibrary, setShowLibrary] = useState(false)
   const [tracks, setTracks] = useState<MusicTrack[]>([])
   const [featured, setFeatured] = useState<MusicTrack[]>([])
-  const [results, setResults] = useState<MusicTrack[] | null>(null)
+  const [results, setResults] = useState<{ term: string; source: MusicSource; tracks: MusicTrack[] } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  const libraryId = useId()
+  const term = query.trim()
 
   useEffect(() => {
     let alive = true
@@ -59,20 +81,23 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
   }, [store.source, genre])
 
   useEffect(() => {
-    const q = query.trim()
-    if (!q) {
+    if (!term) {
       setResults(null)
       return
     }
+    setShowLibrary(false)
+    let alive = true
+    const source = store.source
     const t = window.setTimeout(() => {
-      setLoading(true)
-      void fetchMusicSearch(q, store.source)
-        .then(setResults)
-        .catch(() => setResults([]))
-        .finally(() => setLoading(false))
+      void fetchMusicSearch(term, source)
+        .catch(() => [])
+        .then((tracks) => { if (alive) setResults({ term, source, tracks }) })
     }, 320)
-    return () => window.clearTimeout(t)
-  }, [query, store.source])
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [term, store.source])
 
   useEffect(() => {
     if (creating) nameRef.current?.focus()
@@ -86,13 +111,16 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
   }, [menuFor])
 
   const playlist = view.startsWith('pl:') ? store.playlists.find((p) => p.id === view.slice(3)) : undefined
-  const searching = results !== null
+  const searching = Boolean(term)
+  const searchResults = results?.term === term && results.source === store.source ? results.tracks : null
+  const listLoading = searching ? searchResults === null : view === 'browse' && loading
+  const listError = view === 'browse' && !searching ? error : ''
 
   let heading = 'Browse'
   let list: MusicTrack[] = tracks
   if (searching) {
     heading = 'Search'
-    list = results
+    list = searchResults ?? []
   } else if (view === 'liked') {
     heading = 'Liked songs'
     list = store.liked
@@ -106,8 +134,9 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
 
   const showBrowse = view === 'browse' && !searching
   const go = (v: View) => {
-    setQuery('')
+    onSearch('')
     setView(v)
+    setShowLibrary(false)
   }
 
   const submitPlaylist = () => {
@@ -124,16 +153,20 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
   ]
 
   return (
-    <section className="mv-shell" aria-label="Abstract Music">
-      <aside className="mv-side">
-        <div className={`mv-side__brand ${topBarHidden ? 'mv-side__brand--flat' : ''}`} aria-hidden="true" />
-
-        <nav className="mv-side__nav">
+    <section className={`mv-shell workspace-shell${topBarHidden ? ' workspace-shell--compact' : ''}`} aria-label="Abstract Music" data-library={showLibrary}>
+      <div className="mv-mobile">
+        <button type="button" className="workspace-control" aria-expanded={showLibrary} aria-controls={libraryId} onClick={() => setShowLibrary(!showLibrary)}>
+          <ListMusic size={17} aria-hidden="true" /> {showLibrary ? 'Back to music' : 'Library'}
+        </button>
+      </div>
+      <aside className="mv-side workspace-rail" id={libraryId} aria-label="Music library">
+        <nav className="mv-side__nav" aria-label="Music views">
           {nav.map((n) => (
             <button
               key={n.id}
               type="button"
               className={`mv-nav ${view === n.id && !searching ? 'mv-nav--on' : ''}`}
+              aria-current={view === n.id && !searching ? 'page' : undefined}
               onClick={() => go(n.id)}
             >
               {n.icon}
@@ -200,24 +233,14 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
             value={store.source}
             options={MUSIC_SOURCES}
             onChange={(s) => musicActions.setSource(s)}
+            floating
           />
         </div>
       </aside>
 
       <div className="mv-main">
+        {topBarHidden && <div className="mv-compact-search"><MusicSearch value={query} onChange={onSearch} /></div>}
         <div className="mv-scroll">
-          <div className={`mv-top ${topBarHidden ? '' : 'mv-top--pad'}`}>
-            <label className="mv-search">
-              <Search size={15} />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search music"
-                spellCheck={false}
-              />
-            </label>
-          </div>
-
           <h1 className="mv-h1">{heading}</h1>
 
           {showBrowse && featured.length > 0 && (
@@ -265,9 +288,9 @@ export function MusicView({ topBarHidden }: { topBarHidden: boolean }) {
             </>
           )}
 
-          {error && <div className="mv-note">{error}</div>}
-          {loading && list.length === 0 && <div className="mv-note">Loading…</div>}
-          {!loading && !error && list.length === 0 && (
+          {listError && <div className="mv-note">{listError}</div>}
+          {listLoading && list.length === 0 && <div className="mv-note" role="status">Loading…</div>}
+          {!listLoading && !listError && list.length === 0 && (
             <div className="mv-note">
               {searching ? 'No results' : view === 'liked' ? 'Songs you like appear here' : view === 'queue' ? 'Nothing queued' : 'Nothing here yet'}
             </div>

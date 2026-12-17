@@ -53,16 +53,20 @@ export type V3Settings = {
   account: LocalAccount | null
 }
 
-export const ACCENTS: Record<AccentId, { label: string; color: string }> = {
-  default: { label: 'Default', color: '#f4f4f5' },
-  slate: { label: 'Slate', color: '#94a3b8' },
-  ember: { label: 'Ember', color: '#d6b48a' },
-  moss: { label: 'Moss', color: '#a7c9b0' },
-  rose: { label: 'Rose', color: '#e5b0c4' },
-  violet: { label: 'Violet', color: '#c4b5fd' },
-  ocean: { label: 'Ocean', color: '#93c5fd' },
-  midnight: { label: 'Midnight', color: '#a5b4fc' },
-  crimson: { label: 'Crimson', color: '#fca5a5' },
+export const ACCENTS: Record<AccentId, {
+  label: string
+  color: string
+  aurora: readonly [deep: string, mid: string, light: string]
+}> = {
+  default: { label: 'Default', color: '#f4f4f5', aurora: ['#51515f', '#898996', '#d3d3de'] },
+  slate: { label: 'Slate', color: '#94a3b8', aurora: ['#465a70', '#7f97b2', '#c4d3e4'] },
+  ember: { label: 'Ember', color: '#d6b48a', aurora: ['#92502d', '#d68645', '#f5ca82'] },
+  moss: { label: 'Moss', color: '#a7c9b0', aurora: ['#30664d', '#62996a', '#b2d599'] },
+  rose: { label: 'Rose', color: '#e5b0c4', aurora: ['#8b345d', '#cc6794', '#f4a7cb'] },
+  violet: { label: 'Violet', color: '#c4b5fd', aurora: ['#59339c', '#9566da', '#d7b5ff'] },
+  ocean: { label: 'Ocean', color: '#93c5fd', aurora: ['#2251aa', '#448ee3', '#87d9f7'] },
+  midnight: { label: 'Midnight', color: '#a5b4fc', aurora: ['#373985', '#6b70c6', '#afbbff'] },
+  crimson: { label: 'Crimson', color: '#fca5a5', aurora: ['#8e253d', '#d44953', '#ff8c7b'] },
 }
 
 export const FONTS: Record<FontId, { label: string; family: string }> = {
@@ -141,14 +145,15 @@ function apply(next: V3Settings) {
   const prefersLight = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches
   const resolvedTheme = next.appearance === 'system' ? (prefersLight ? 'light' : 'dark') : next.appearance
   root.dataset.theme = resolvedTheme
-  const accentColor =
-    next.accent === 'default'
-      ? resolvedTheme === 'light'
-        ? '#18181b'
-        : '#f4f4f5'
-      : ACCENTS[next.accent]?.color ?? '#f4f4f5'
+  const accent = Object.hasOwn(ACCENTS, next.accent) ? ACCENTS[next.accent] : ACCENTS.default
+  const isLightDefault = resolvedTheme === 'light' && next.accent === 'default'
+  const accentColor = isLightDefault ? '#18181b' : accent.color
+  const [auroraDeep, auroraMid, auroraLight] = accent.aurora
   root.style.setProperty('--accent', accentColor)
-  root.style.setProperty('--accent-fg', resolvedTheme === 'light' && next.accent === 'default' ? '#ffffff' : '#0a0a0b')
+  root.style.setProperty('--accent-fg', isLightDefault ? '#ffffff' : '#0a0a0b')
+  root.style.setProperty('--aurora-deep', auroraDeep)
+  root.style.setProperty('--aurora-mid', auroraMid)
+  root.style.setProperty('--aurora-light', auroraLight)
   root.style.setProperty('--font', FONTS[next.font]?.family ?? FONTS.lexend.family)
   root.style.fontSize = next.uiScale === 'compact' ? '14px' : next.uiScale === 'large' ? '18px' : '16px'
   root.toggleAttribute('data-reduce-motion', next.reduceMotion || !next.animations)

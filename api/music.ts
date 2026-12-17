@@ -1,12 +1,13 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { deezerPreview, deezerSearch } from './deezer.ts'
 
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
 const AUDIUS_BASE = 'https://api.audius.co/v1'
 const OPENVERSE_BASE = 'https://api.openverse.org/v1/audio/'
 const RADIO_BASE = 'https://de1.api.radio-browser.info/json/stations'
 
-export type MusicSource = 'audius' | 'openverse' | 'archive' | 'radio'
+export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 export type TrackItem = {
   id: string
@@ -33,13 +34,28 @@ function sendJson(res: ServerResponse, status: number, payload: unknown) {
 
 function parseSource(raw: string | null): MusicSource {
   const s = (raw ?? '').toLowerCase()
-  if (s === 'openverse' || s === 'archive' || s === 'radio') return s
-  return 'audius'
+  if (s === 'audius' || s === 'openverse' || s === 'archive' || s === 'radio') return s
+  return 'deezer'
 }
 
 function cacheStream(key: string, url: string) {
   if (streamCache.size > 1500) streamCache.delete(streamCache.keys().next().value!)
   streamCache.set(key, { at: Date.now(), url })
+}
+
+async function searchDeezer(query: string, limit: number): Promise<TrackItem[]> {
+  if (!query.trim()) return []
+  const key = `deezer:${query.trim().toLowerCase()}:${limit}`
+  const hit = searchCache.get(key)
+  if (hit && Date.now() - hit.at < TTL) return hit.items
+
+  const songs = await deezerSearch(query, limit)
+  const items = songs.map(({ preview, ...track }) => {
+    cacheStream(`deezer:${track.id}`, preview)
+    return track
+  })
+  searchCache.set(key, { at: Date.now(), items })
+  return items
 }
 
 type AudiusTrack = {
@@ -195,10 +211,24 @@ async function searchRadio(q: string, limit = 24): Promise<TrackItem[]> {
   return items
 }
 
+const searchBySource = {
+  deezer: { search: searchDeezer, limit: 28 },
+  audius: { search: searchAudius, limit: 28 },
+  openverse: { search: searchOpenverse, limit: 20 },
+  archive: { search: searchArchive, limit: 24 },
+  radio: { search: searchRadio, limit: 24 },
+}
+
 async function resolveStream(source: MusicSource, id: string): Promise<string | null> {
   if (source === 'audius') return `${AUDIUS_BASE}/tracks/${encodeURIComponent(id)}/stream`
   const hit = streamCache.get(`${source}:${id}`)
   if (hit && Date.now() - hit.at < TTL) return hit.url
+
+  if (source === 'deezer') {
+    const preview = await deezerPreview(id)
+    if (preview) cacheStream(`deezer:${id}`, preview)
+    return preview
+  }
 
   if (source === 'openverse') {
     const r = await fetch(`${OPENVERSE_BASE}${encodeURIComponent(id)}/`, {
@@ -339,10 +369,19 @@ const GENRE_QUERIES: Record<string, { audius?: string; query: string }> = {
       ])
       tracks = mainList
       featured = genre === 'hits' ? mainList.slice(0, 12) : topTrending
+    } else if (source === 'deezer' && genre === 'hits') {
+      const artists = ['SZA', 'Daft Punk', 'Radiohead', 'Bad Bunny']
+      const picks = await Promise.allSettled(artists.map((artist) => searchDeezer(`artist:"${artist}"`, 10)))
+      const catalogs = picks.flatMap((pick) => pick.status === 'fulfilled' ? [pick.value] : [])
+      if (!catalogs.length) return sendJson(res, 502, { error: 'Deezer browse failed' })
+      tracks = catalogs.flat()
+      featured = catalogs.flatMap((catalog) => catalog.slice(0, 3))
     } else {
-      const fn =
-        source === 'openverse' ? searchOpenverse : source === 'archive' ? searchArchive : searchRadio
-      tracks = await fn(spec.query, 30).catch(() => [])
+      try {
+        tracks = await searchBySource[source].search(spec.query, 30)
+      } catch {
+        if (source === 'deezer') return sendJson(res, 502, { error: 'Deezer browse failed' })
+      }
       featured = tracks.slice(0, 10)
     }
 
@@ -354,22 +393,20 @@ const GENRE_QUERIES: Record<string, { audius?: string; query: string }> = {
   if (parsed.pathname === '/api/music/search') {
     const q = (parsed.searchParams.get('q') ?? '').trim()
     const source = parseSource(parsed.searchParams.get('source'))
-    const items =
-      source === 'audius'
-        ? await searchAudius(q, 28)
-        : source === 'openverse'
-          ? await searchOpenverse(q, 20)
-          : source === 'archive'
-            ? await searchArchive(q, 24)
-            : await searchRadio(q, 24)
-    return sendJson(res, 200, { items })
+    const { search, limit } = searchBySource[source]
+    try {
+      return sendJson(res, 200, { items: await search(q, limit) })
+    } catch {
+      return sendJson(res, 502, { error: `${source} search failed` })
+    }
   }
 
   if (parsed.pathname === '/api/music/stream') {
     const source = parseSource(parsed.searchParams.get('source'))
     const id = parsed.searchParams.get('id') ?? ''
     if (!id) return sendJson(res, 400, { error: 'missing track id' })
-    const audioUrl = await resolveStream(source, id)
+    const audioUrl = await resolveStream(source, id).catch(() => undefined)
+    if (audioUrl === undefined) return sendJson(res, 502, { error: `${source} stream failed` })
     if (!audioUrl) return sendJson(res, 404, { error: 'stream unavailable' })
     pipeRemote(audioUrl, req, res)
     return

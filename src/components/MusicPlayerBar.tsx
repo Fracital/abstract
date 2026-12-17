@@ -54,7 +54,7 @@ export function PlayerDock({ queueOpen, onToggleQueue }: { queueOpen: boolean; o
           ) : (
             <div className="mv-dock__idle">
               <Radio size={16} />
-              <span>Select any song to stream full-length audio</span>
+              <span>{store.source === 'deezer' ? 'Select a song to play its 30-second preview' : 'Select a song to play'}</span>
             </div>
           )}
         </div>

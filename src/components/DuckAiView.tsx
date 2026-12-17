@@ -13,6 +13,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_OUTPUT_TOKENS, AI_MODELS, aiByteLength, findAiModel, type AiModelId } from '../lib/ai-config'
 import { streamAiChat, type AiConversation, type AiMessage } from '../lib/routera-client'
+import { Dropdown } from './Dropdown'
 import './DuckAiView.css'
 import './AiLayout.css'
 
@@ -64,8 +65,9 @@ function renderMessageBody(content: string, onCopyCode: (code: string) => void) 
 }
 
 const STARTERS = ['Explain something', 'Brainstorm ideas', 'Help me write']
+const MODEL_OPTIONS = AI_MODELS.map(({ id, label }) => ({ value: id, label }))
 
-export function DuckAiView() {
+export function DuckAiView({ topBarHidden }: { topBarHidden: boolean }) {
   const [conversations, setConversations] = useState<AiConversation[]>(loadChats)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -260,19 +262,15 @@ export function DuckAiView() {
             <Plus size={17} />
           </button>
 
-          <select
-            className="ai-tool-pill ai-model-select"
-            aria-label="AI model"
+          <Dropdown
+            label="AI model"
             title={`Up to ${AI_MAX_OUTPUT_TOKENS} tokens per reply`}
             value={modelId}
+            options={MODEL_OPTIONS}
+            onChange={setModelId}
             disabled={streaming}
-            onChange={(e) => {
-              const model = findAiModel(e.target.value)
-              if (model) setModelId(model.id)
-            }}
-          >
-            {AI_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-          </select>
+            floating
+          />
         </div>
 
         {streaming ? (
@@ -300,14 +298,14 @@ export function DuckAiView() {
   )
 
   return (
-    <section className="ai-shell" aria-label="Abstract AI" data-history={showHistory}>
+    <section className={`ai-shell workspace-shell${topBarHidden ? ' workspace-shell--compact' : ''}`} aria-label="Abstract AI" data-history={showHistory}>
       <div className="ai-mobile">
-        <button type="button" className="ai-mobile__control" aria-expanded={showHistory} aria-controls={historyId} onClick={() => setShowHistory((show) => !show)}>
+        <button type="button" className="workspace-control" aria-expanded={showHistory} aria-controls={historyId} onClick={() => setShowHistory((show) => !show)}>
           <History size={17} aria-hidden="true" /> {showHistory ? 'Back to chat' : 'History'}
         </button>
-        <button type="button" className="ai-mobile__control" onClick={newChat} aria-label="New chat"><SquarePen size={17} /></button>
+        <button type="button" className="workspace-control" onClick={newChat} aria-label="New chat"><SquarePen size={17} /></button>
       </div>
-      <aside className="ai-side" id={historyId} aria-label="Chat history">
+      <aside className="ai-side workspace-rail" id={historyId} aria-label="Chat history">
         <button
           type="button"
           className="ai-side__new"
@@ -372,7 +370,7 @@ export function DuckAiView() {
             <h1 className="ai-welcome__title">What can I help with?</h1>
             <div className="ai-welcome__box">{composer}</div>
             <div className="ai-welcome__starters" aria-label="Prompt suggestions">
-              {STARTERS.map((starter) => <button type="button" key={starter} onClick={() => {
+              {STARTERS.map((starter) => <button type="button" className="workspace-control" key={starter} onClick={() => {
                 setInput(`${starter}: `)
                 textareaRef.current?.focus()
               }}>{starter}</button>)}

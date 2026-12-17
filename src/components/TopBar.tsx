@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronUp, Settings, User } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { useV3Settings } from '../store/settings'
 import { BrowserBar } from './BrowserBar'
+import { MusicSearch } from './MusicView'
 import type { SettingsTab } from './SettingsPage'
 import './TopBar.css'
 
@@ -12,12 +13,12 @@ function greetingOf(hour: number) {
   return 'good evening'
 }
 
-export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = false, notchOnly = false }: {
+export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = false, musicSearch }: {
   hidden: boolean
   onToggleHidden: () => void
   onOpenModal: (tab: SettingsTab) => void
   browserMode?: boolean
-  notchOnly?: boolean
+  musicSearch?: ComponentProps<typeof MusicSearch>
 }) {
   const settings = useV3Settings()
   const [now, setNow] = useState(() => new Date())
@@ -49,25 +50,25 @@ export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = fals
     <>
       {browserMode ? (
         <div className="topbar__clock topbar__clock--url"><BrowserBar /></div>
+      ) : musicSearch ? (
+        <div className="topbar__clock topbar__clock--search"><MusicSearch {...musicSearch} /></div>
       ) : settings.widgetMode !== 'hidden' && (
         <button type="button" className="topbar__clock topbar__clock-inner" onClick={() => onOpenModal('general')} title="Customize widget in Settings">
           <span className="topbar__time">{label}</span>
           {detail && <span className="topbar__date">{detail}</span>}
         </button>
       )}
-      {!notchOnly && (
-        <div className="topbar__actions">
-          <button type="button" className="topbar__icon topbar__hide" onClick={onToggleHidden} aria-label="Hide top bar" title="Hide top bar">
-            <ChevronUp size={16} />
-          </button>
-          <button type="button" className="topbar__pill" onClick={() => onOpenModal('general')} aria-label="Settings">
-            <Settings size={18} aria-hidden="true" /><span>Settings</span>
-          </button>
-          <button type="button" className="topbar__pill" onClick={() => onOpenModal('account')} aria-label={account}>
-            <User size={18} aria-hidden="true" /><span>{account}</span>
-          </button>
-        </div>
-      )}
+      <div className={`topbar__actions${browserMode ? ' topbar__actions--browser' : ''}`}>
+        <button type="button" className="topbar__icon topbar__hide" onClick={onToggleHidden} aria-label="Hide top bar" title="Hide top bar">
+          <ChevronUp size={16} />
+        </button>
+        <button type="button" className="topbar__pill" onClick={() => onOpenModal('general')} aria-label="Settings">
+          <Settings size={18} aria-hidden="true" /><span>Settings</span>
+        </button>
+        <button type="button" className="topbar__pill" onClick={() => onOpenModal('account')} aria-label={account}>
+          <User size={18} aria-hidden="true" /><span>{account}</span>
+        </button>
+      </div>
     </>
   )
 }

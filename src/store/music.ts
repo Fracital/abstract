@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type MusicSource = 'audius' | 'openverse' | 'archive' | 'radio'
+export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 export interface MusicTrack {
   id: string
@@ -20,6 +20,7 @@ export interface MusicPlaylist {
 }
 
 export const MUSIC_SOURCES: { value: MusicSource; label: string }[] = [
+  { value: 'deezer', label: 'Deezer · Previews' },
   { value: 'audius', label: 'Audius · 1M+' },
   { value: 'openverse', label: 'Openverse' },
   { value: 'archive', label: 'Archive.org' },
@@ -116,9 +117,9 @@ function readJsonArray<T>(key: string): T[] {
 function readSource(): MusicSource {
   try {
     const s = localStorage.getItem(SOURCE_KEY)
-    if (s === 'audius' || s === 'openverse' || s === 'archive' || s === 'radio') return s
+    if (s === 'deezer' || s === 'audius' || s === 'openverse' || s === 'archive' || s === 'radio') return s
   } catch {}
-  return 'audius'
+  return 'deezer'
 }
 
 function savePlaylists(next: MusicPlaylist[]) {

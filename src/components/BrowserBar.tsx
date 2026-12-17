@@ -32,7 +32,6 @@ export function BrowserBar() {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
           placeholder="Search or enter web address"
           spellCheck={false}
           aria-label="Address"

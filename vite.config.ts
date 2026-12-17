@@ -52,9 +52,11 @@ function apiMiddleware(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['ROUTERA_', 'ai_'])
+  const env = loadEnv(mode, process.cwd(), ['ROUTERA_', 'ai_', 'WEBBLOX_URL'])
   process.env.ROUTERA_API_KEY ??= env.ROUTERA_API_KEY ?? ''
   process.env.ai_key ??= env.ai_key ?? ''
+  process.env.WEBBLOX_URL ??= env.WEBBLOX_URL ?? ''
   // Keep server credentials private, including older names that start with VITE_.
-  return { envPrefix: 'PUBLIC_', plugins: [react(), apiMiddleware()] }
+  const chatProxy = { '/chat-api': { target: 'http://127.0.0.1:8091', timeout: 0 } }
+  return { envPrefix: 'PUBLIC_', plugins: [react(), apiMiddleware()], server: { proxy: chatProxy }, preview: { proxy: chatProxy } }
 })

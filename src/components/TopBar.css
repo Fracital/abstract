@@ -15,6 +15,8 @@
 }
 
 .topbar__clock--url { width: min(640px, max(200px, calc(100vw - 605px))); }
+.topbar__clock--search { width: min(460px, max(220px, calc(100vw - 605px))); }
+.topbar__clock--search:focus-within { border-color: var(--text-muted); }
 .topbar__clock-inner {
   justify-content: center;
   gap: 8px;
@@ -40,8 +42,11 @@
   align-items: center;
   gap: 6px;
   user-select: none;
-  animation: topbar-in 340ms var(--ease) backwards;
 }
+
+.topbar__actions > button { animation: topbar-action-in 380ms var(--spring) backwards; }
+.topbar__actions > button:nth-child(2) { animation-delay: 35ms; }
+.topbar__actions > button:nth-child(3) { animation-delay: 70ms; }
 
 .topbar__pill,
 .topbar__icon,
@@ -66,21 +71,34 @@
 .topbar__pill span { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar__pill:hover, .topbar__icon:hover, .topbar__reveal:hover { background: var(--surface-active); }
 .topbar__pill:active, .topbar__icon:active { transform: scale(.94); }
-.topbar__reveal { position: fixed; top: 8px; left: 50%; translate: -50%; z-index: 60; min-width: 42px; height: 28px; }
+.topbar__actions svg { flex: none; transition: transform 260ms var(--spring); }
+.topbar__pill:hover svg { transform: rotate(-12deg) scale(1.1); }
+.topbar__hide:hover svg { transform: translateY(-2px); }
+.topbar__reveal { position: fixed; top: 8px; left: 50%; translate: -50%; z-index: 60; min-width: 42px; height: 28px; animation: topbar-in 300ms var(--spring) backwards; }
 
 @keyframes topbar-in {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (max-width: 820px) {
+@keyframes topbar-action-in { from { opacity: 0; translate: 6px -5px; scale: .9; } }
+
+@media (max-width: 900px) {
   .topbar__pill { padding: 0; }
-  .topbar__pill span, .topbar__hide { display: none; }
+  .topbar__pill span, .topbar__actions--browser .topbar__hide { display: none; }
   .topbar__clock--url { width: min(560px, max(126px, calc(100vw - 176px))); inset-inline-start: calc(50% - 20px); }
+  .topbar__clock--search { width: min(460px, calc(100vw - 2 * var(--app-edge) - 210px)); inset-inline-start: calc(50% - 49px); }
 }
 
+@media (max-width: 580px) {
+  .topbar__clock-inner { inset-inline-start: calc(50% - 49px); max-width: calc(100vw - 2 * var(--app-edge) - 210px); }
+}
 @media (max-width: 470px) {
-  .topbar__clock-inner { width: clamp(75px, calc(100vw - 224px), 220px); font-size: 12px; }
+  .topbar__clock-inner { font-size: 12px; }
   .topbar__date { display: none; }
+}
+@media (max-width: 360px) {
+  .topbar__clock--search .mv-search { padding-inline: 10px; }
+  .topbar__clock--search .mv-search svg { display: none; }
 }
 @media (max-height: 500px) { .topbar__clock, .topbar__actions { top: 8px; } }

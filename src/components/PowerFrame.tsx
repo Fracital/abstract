@@ -17,6 +17,18 @@ export function PowerFrame({ tabId, url, nav, visible }: { tabId: number; url: s
         const frame = controller.createFrame()
         frame.element.className = 'bv__frame'
         frame.element.title = 'Proxied page'
+        frame.element.addEventListener('load', () => {
+          const page = frame.element.contentDocument
+          if (!page?.head || page.getElementById('abstract-hide-scrollbars')) return
+
+          const style = page.createElement('style')
+          style.id = 'abstract-hide-scrollbars'
+          style.textContent = `
+            :root, * { scrollbar-width: none !important; }
+            :root::-webkit-scrollbar, *::-webkit-scrollbar { display: none !important; }
+          `
+          page.head.appendChild(style)
+        })
         hostRef.current.appendChild(frame.element)
         frameRef.current = frame
         browserActions.setHandle(tabId, {

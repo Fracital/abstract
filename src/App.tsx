@@ -1,3 +1,4 @@
+import { ChatView } from './components/chat/ChatView'
 import { useState } from 'react'
 import { BrowserView } from './components/BrowserView'
 import { DuckAiView } from './components/DuckAiView'
@@ -6,23 +7,31 @@ import { HomePage } from './components/HomePage'
 import { MiniPlayer, MusicView } from './components/MusicView'
 import { SettingsPage, type SettingsTab } from './components/SettingsPage'
 import { Sidebar, type NavId } from './components/Sidebar'
+import { SilkBackground } from './components/SilkBackground'
 import { TopBar } from './components/TopBar'
-import { useV3Settings } from './store/settings'
+import { ACCENTS, useV3Settings } from './store/settings'
 
 export default function App() {
   const settings = useV3Settings()
   const [active, setActive] = useState<NavId>('home')
   const [modalTab, setModalTab] = useState<SettingsTab | null>(null)
   const [topBarHidden, setTopBarHidden] = useState(false)
+  const [musicQuery, setMusicQuery] = useState('')
   const browserVisible = active === 'browser' && !modalTab
+  const musicVisible = active === 'music' && !modalTab
+  const lightMode = document.documentElement.dataset.theme === 'light'
+  const reduceMotion = settings.reduceMotion || !settings.animations
+  const auroraColors = ACCENTS[settings.accent]?.aurora ?? ACCENTS.default.aurora
 
   function selectPage(page: NavId) {
     setModalTab(null)
     setActive(page)
+    if (page !== 'music') setMusicQuery('')
   }
 
   return (
     <div className="app">
+      <SilkBackground colors={auroraColors} lightMode={lightMode} paused={reduceMotion} />
       {!topBarHidden && (
         <Sidebar active={active} onSelect={selectPage} />
       )}
@@ -31,7 +40,7 @@ export default function App() {
         onToggleHidden={() => setTopBarHidden((v) => !v)}
         onOpenModal={setModalTab}
         browserMode={browserVisible}
-        notchOnly={!modalTab && active === 'ai'}
+        musicSearch={musicVisible ? { value: musicQuery, onChange: setMusicQuery } : undefined}
       />
       <main className="canvas">
         {(browserVisible || settings.holdTabs) && (
@@ -45,8 +54,9 @@ export default function App() {
           <>
             {active === 'home' && <HomePage />}
             {active === 'games' && <GamesView topBarHidden={topBarHidden} />}
-            {active === 'music' && <MusicView topBarHidden={topBarHidden} />}
-            {active === 'ai' && <DuckAiView />}
+            {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
+            {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
+            {active === 'chat' && <ChatView topBarHidden={topBarHidden} />}
           </>
         )}
       </main>

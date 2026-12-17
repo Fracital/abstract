@@ -19,17 +19,19 @@
   font-family: inherit;
   font-size: 13.5px;
   cursor: pointer;
-  transition: background 0.18s var(--ease), transform 0.26s var(--spring);
+  transition: background 180ms var(--ease), border-color 180ms var(--ease), transform 260ms var(--spring);
 }
 
-.dd__trigger:hover,
+.dd__trigger:not(:disabled):hover,
 .dd__trigger--open {
   background: var(--surface-hover);
 }
 
-.dd__trigger:active {
+.dd__trigger:not(:disabled):active {
   transform: scale(0.97);
 }
+
+.dd__trigger:disabled { opacity: .55; cursor: not-allowed; }
 
 .dd__value {
   overflow: hidden;
@@ -47,6 +49,20 @@
   transform: rotate(180deg);
 }
 
+.dd--floating { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.dd--floating .dd__trigger {
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding-inline: 12px;
+  border: 1px solid var(--outline-variant);
+  background: transparent;
+}
+.dd--floating .dd__trigger:not(:disabled):hover,
+.dd--floating .dd__trigger--open { background: var(--surface-hover); }
+.dd--floating .dd__trigger--open { border-color: var(--text-muted); }
+.dd--floating .dd__trigger:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 2px; }
+
 .dd__menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -54,7 +70,7 @@
   z-index: 60;
   min-width: 100%;
   padding: 6px;
-  border: none;
+  border: 1px solid var(--outline-variant);
   border-radius: 18px;
   background: var(--rail-bg);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
@@ -63,7 +79,34 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: dd-pop 0.2s var(--spring);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(.94);
+  transform-origin: top right;
+  transition: opacity 160ms var(--ease), transform 180ms var(--ease), visibility 0s 180ms;
+}
+
+.dd__menu--floating {
+  position: fixed;
+  inset: auto;
+  z-index: 95;
+  min-width: 0;
+  overflow-y: auto;
+  transform-origin: top left;
+}
+
+.dd__menu--floating[data-side='top'] {
+  transform: translateY(6px) scale(.94);
+  transform-origin: bottom left;
+}
+
+.dd__menu[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity 170ms var(--ease), transform 320ms var(--spring);
 }
 
 .dd__item {
@@ -72,6 +115,8 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
+  flex: none;
+  min-height: 40px;
   padding: 9px 12px;
   border: none;
   border-radius: 12px;
@@ -82,33 +127,34 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  transition: background 150ms var(--ease), color 150ms var(--ease), transform 230ms var(--spring);
 }
 
-.dd__item:hover {
+.dd__item > span { overflow: hidden; text-overflow: ellipsis; }
+.dd__item > svg { flex: none; }
+.dd__item:hover, .dd__item:focus-visible {
   background: var(--surface-hover);
   color: var(--text);
 }
+.dd__item:hover > span { transform: translateX(2px); }
+.dd__item > span { transition: transform 220ms var(--spring); }
+.dd__item:active { transform: scale(.97); }
+.dd__item:focus-visible { outline-offset: -2px; }
 
-.dd__item--selected {
+.dd__item[aria-selected='true'] {
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 500;
 }
 
-.dd__item--selected:hover {
+.dd__item[aria-selected='true']:hover, .dd__item[aria-selected='true']:focus-visible {
   background: var(--accent);
   color: var(--accent-fg);
   opacity: 0.94;
 }
+.dd__item[aria-selected='true']:focus-visible { outline-color: var(--accent-fg); }
+.dd__menu[data-open='true'] .dd__item { animation: dd-item-in 260ms var(--ease) backwards; }
+.dd__menu[data-open='true'] .dd__item > svg { animation: dd-check-in 380ms var(--spring) backwards; }
 
-@keyframes dd-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+@keyframes dd-item-in { from { opacity: 0; translate: -6px 0; } }
+@keyframes dd-check-in { from { opacity: 0; transform: scale(.45) rotate(-22deg); } }

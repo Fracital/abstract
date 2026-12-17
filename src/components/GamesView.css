@@ -1,7 +1,6 @@
 .gv,
 .gv-player {
   --gv-gutter: clamp(18px, 3.1vw, 64px);
-  --gv-bg: #101010;
   --gv-panel: #202020;
   --gv-border: #343434;
   --gv-text: #f6f6f6;
@@ -12,7 +11,6 @@
   flex-direction: column;
   height: 100dvh;
   padding-top: 82px;
-  background: var(--gv-bg);
   color: var(--gv-text);
   color-scheme: dark;
 }
@@ -158,7 +156,6 @@
   --gv-text: var(--text);
   --gv-muted: var(--text-muted);
   padding-top: var(--app-top);
-  background: var(--bg);
   color-scheme: inherit;
 }
 .gv--compact { padding-top: 40px; }
