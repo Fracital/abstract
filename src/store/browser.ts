@@ -43,6 +43,11 @@ export const browserActions = {
     } catch {}
     set({ tabs: state.tabs.map((t) => (t.id === state.activeId ? { ...t, url, title, shown: url, nav: (t.nav ?? 0) + 1 } : t)) })
   },
+  open(raw: string, engine: SearchEngine) {
+    if (!raw.trim()) return
+    if (state.tabs.find((tab) => tab.id === state.activeId)?.url) browserActions.addTab()
+    browserActions.navigate(raw, engine)
+  },
   setHandle(id: number, h: FrameHandle | null) {
     if (h) handles.set(id, h)
     else handles.delete(id)

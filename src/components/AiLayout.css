@@ -42,17 +42,6 @@
 .ai-welcome > * { flex-shrink: 0; }
 .ai-welcome__title { font-size: clamp(25px, 4.2vw, 52px); font-weight: 500; line-height: 1.12; letter-spacing: -.045em; animation: ai-enter 420ms 50ms var(--ease) backwards; }
 .ai-welcome__box { animation: ai-composer-in 460ms 95ms var(--spring) backwards; }
-.ai-welcome__mark {
-  display: grid;
-  place-items: center;
-  width: clamp(44px, 7dvh, 57px);
-  aspect-ratio: 1;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--shape-medium);
-  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
-  color: var(--text);
-  animation: ai-mark-in 520ms var(--spring) backwards;
-}
 .ai-welcome__starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .ai-welcome__starters button { animation: ai-enter 370ms 155ms var(--ease) backwards; }
 .ai-welcome__starters button:nth-child(2) { animation-delay: 190ms; }
@@ -97,7 +86,7 @@
 }
 @media (max-height: 520px) {
   .ai-welcome { gap: 10px; }
-  .ai-welcome__mark, .ai-welcome__starters { display: none; }
+  .ai-welcome__starters { display: none; }
   .ai-composer { border-radius: var(--shape-medium); }
 }
 @media (hover: none) { .ai-chat-row__del { opacity: 1; } }

@@ -6,6 +6,8 @@ import { MusicSearch } from './MusicView'
 import type { SettingsTab } from './SettingsPage'
 import './TopBar.css'
 
+const QUOTES = ['discord.gg/wasm', 'abstract v3, now here']
+
 function greetingOf(hour: number) {
   if (hour < 5) return 'late night'
   if (hour < 12) return 'good morning'
@@ -22,11 +24,18 @@ export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = fals
 }) {
   const settings = useV3Settings()
   const [now, setNow] = useState(() => new Date())
+  const [quoteIndex, setQuoteIndex] = useState(0)
+  const mode = hidden || browserMode || musicSearch ? 'hidden' : settings.widgetMode
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000)
+    if (mode === 'hidden' || mode === 'status') return
+    setNow(new Date())
+    const id = window.setInterval(() => {
+      setNow(new Date())
+      if (mode === 'quotes') setQuoteIndex((index) => (index + 1) % (QUOTES.length + 1))
+    }, mode === 'quotes' ? 8000 : 1000)
     return () => window.clearInterval(id)
-  }, [])
+  }, [mode])
 
   const time = now.toLocaleTimeString([], {
     hour: 'numeric',
@@ -34,10 +43,17 @@ export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = fals
     second: settings.showSeconds ? '2-digit' : undefined,
     hour12: !settings.clock24h,
   })
-  const label = settings.widgetMode === 'clock' ? time : settings.widgetMode === 'greeting' ? greetingOf(now.getHours()) : settings.customStatus || 'abstract'
-  const detail = settings.widgetMode === 'clock' && settings.showDate
+  const greeting = greetingOf(now.getHours())
+  const label = {
+    clock: time,
+    greeting,
+    quotes: QUOTES[quoteIndex] ?? greeting,
+    status: settings.customStatus || 'abstract',
+    hidden: '',
+  }[mode]
+  const detail = mode === 'clock' && settings.showDate
     ? now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-    : settings.widgetMode === 'greeting' ? time : undefined
+    : mode === 'greeting' ? time : undefined
   const account = settings.account?.displayName || 'Account'
 
   if (hidden) return (
@@ -52,9 +68,9 @@ export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = fals
         <div className="topbar__clock topbar__clock--url"><BrowserBar /></div>
       ) : musicSearch ? (
         <div className="topbar__clock topbar__clock--search"><MusicSearch {...musicSearch} /></div>
-      ) : settings.widgetMode !== 'hidden' && (
+      ) : mode !== 'hidden' && (
         <button type="button" className="topbar__clock topbar__clock-inner" onClick={() => onOpenModal('general')} title="Customize widget in Settings">
-          <span className="topbar__time">{label}</span>
+          <span className={`topbar__time${mode === 'quotes' ? ' topbar__quote' : ''}`} key={mode === 'quotes' ? quoteIndex : mode}>{label}</span>
           {detail && <span className="topbar__date">{detail}</span>}
         </button>
       )}

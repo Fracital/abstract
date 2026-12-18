@@ -284,6 +284,7 @@ export function SettingsPage({
                   label="Top widget"
                   value={s.widgetMode}
                   options={[
+                    { value: 'quotes', label: 'Rotating quotes' },
                     { value: 'clock', label: 'Clock' },
                     { value: 'greeting', label: 'Greeting' },
                     { value: 'status', label: 'Custom status' },

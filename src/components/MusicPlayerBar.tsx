@@ -31,7 +31,6 @@ export function PlayerDock({ queueOpen, onToggleQueue }: { queueOpen: boolean; o
   const current = getCurrentTrack(store)
   const activeKey = current ? trackKey(current) : ''
   const likedKeys = new Set(store.liked.map(trackKey))
-  const isLiveStream = current?.source === 'radio'
   return (
       <footer className="mv-dock">
         <div className="mv-dock__track">
@@ -40,7 +39,7 @@ export function PlayerDock({ queueOpen, onToggleQueue }: { queueOpen: boolean; o
               <TrackArt src={current.artwork} className="mv-dock__art" />
               <div className="mv-dock__meta">
                 <span className="mv-dock__title">{current.title}</span>
-                <span className="mv-dock__artist">{current.artist}</span>
+                <span className="mv-dock__artist" role={store.playbackError ? 'status' : undefined}>{store.playbackError || current.artist}</span>
               </div>
               <button
                 type="button"
@@ -54,7 +53,7 @@ export function PlayerDock({ queueOpen, onToggleQueue }: { queueOpen: boolean; o
           ) : (
             <div className="mv-dock__idle">
               <Radio size={16} />
-              <span>{store.source === 'deezer' ? 'Select a song to play its 30-second preview' : 'Select a song to play'}</span>
+              <span>Select a song to play</span>
             </div>
           )}
         </div>
@@ -114,13 +113,13 @@ export function PlayerDock({ queueOpen, onToggleQueue }: { queueOpen: boolean; o
               min={0}
               max={store.duration > 0 ? store.duration : 100}
               step={0.5}
-              disabled={!current || Boolean(isLiveStream)}
-              value={isLiveStream ? 100 : Math.min(store.currentTime, store.duration || 100)}
+              disabled={!current}
+              value={Math.min(store.currentTime, store.duration || 100)}
               onChange={(e) => musicActions.seek(Number(e.target.value))}
               aria-label="Seek"
             />
             <span className="mv-dock__clock">
-              {current?.source === 'radio' ? 'LIVE' : formatTime(store.duration)}
+              {formatTime(store.duration)}
             </span>
           </div>
         </div>

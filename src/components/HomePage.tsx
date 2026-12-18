@@ -35,14 +35,7 @@ function faviconFor(url: string) {
   }
 }
 
-function normalizeUrl(input: string) {
-  const trimmed = input.trim()
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-  if (/^[\w-]+(\.[\w-]+)+/.test(trimmed)) return `https://${trimmed}`
-  return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`
-}
-
-export function HomePage() {
+export function HomePage({ onBrowse }: { onBrowse: (input: string) => void }) {
   const [query, setQuery] = useState('')
   const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts)
   const [adding, setAdding] = useState(false)
@@ -58,8 +51,7 @@ export function HomePage() {
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
-    if (!query.trim()) return
-    window.open(normalizeUrl(query), '_blank', 'noopener,noreferrer')
+    onBrowse(query)
   }
 
   const onAdd = (e: FormEvent) => {
@@ -83,7 +75,9 @@ export function HomePage() {
       <h1 className="home__brand">abstract</h1>
 
       <form className="home__search" onSubmit={onSearch} role="search">
-        <Search size={18} strokeWidth={1.9} className="home__search-icon" aria-hidden="true" />
+        <button type="submit" className="home__search-submit" aria-label="Search">
+          <Search size={18} strokeWidth={1.9} aria-hidden="true" />
+        </button>
         <input
           type="text"
           value={query}
@@ -102,17 +96,16 @@ export function HomePage() {
             className="shortcut"
             style={{ animationDelay: `${idx * 35}ms` }}
           >
-            <a
+            <button
+              type="button"
               className="shortcut__link"
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={() => onBrowse(item.url)}
             >
               <span className="shortcut__icon">
                 <img src={faviconFor(item.url)} alt="" loading="lazy" />
               </span>
               <span className="shortcut__title">{item.title}</span>
-            </a>
+            </button>
             <button
               type="button"
               className="shortcut__remove"

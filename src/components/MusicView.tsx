@@ -2,19 +2,19 @@ import { Clock, Compass, Heart, ListMusic, ListPlus, Play, Plus, Search, Trash2 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   fetchMusicBrowse,
+  fetchMusicLibrary,
   fetchMusicSearch,
   formatTime,
   getCurrentTrack,
+  isDeezerTrack,
   MUSIC_GENRES,
-  MUSIC_SOURCES,
   musicActions,
   trackKey,
   useMusicStore,
   type MusicGenreKey,
-  type MusicSource,
+  type MusicLibraryStatus,
   type MusicTrack,
 } from '../store/music'
-import { Dropdown } from './Dropdown'
 import { EqBars, PlayerDock, TrackArt } from './MusicPlayerBar'
 import './MusicView.css'
 
@@ -53,21 +53,34 @@ export function MusicView({ topBarHidden, query, onSearch }: {
   const [showLibrary, setShowLibrary] = useState(false)
   const [tracks, setTracks] = useState<MusicTrack[]>([])
   const [featured, setFeatured] = useState<MusicTrack[]>([])
-  const [results, setResults] = useState<{ term: string; source: MusicSource; tracks: MusicTrack[] } | null>(null)
+  const [results, setResults] = useState<{ term: string; tracks: MusicTrack[] } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [libraryStatus, setLibraryStatus] = useState<MusicLibraryStatus | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const libraryId = useId()
   const term = query.trim()
+  const libraryNotice = libraryStatus === 'unconfigured'
+    ? 'This server has no full-length music library configured.'
+    : libraryStatus === 'unavailable' ? 'The server’s music library is unavailable.' : ''
+  const playbackDisabled = Boolean(libraryNotice)
+
+  useEffect(() => {
+    let alive = true
+    void fetchMusicLibrary().then((status) => {
+      if (alive) setLibraryStatus(status)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   useEffect(() => {
     let alive = true
     setLoading(true)
     setError('')
-    void fetchMusicBrowse(store.source, genre)
+    void fetchMusicBrowse(genre)
       .then((r) => {
         if (!alive) return
         setTracks(r.tracks)
@@ -78,7 +91,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
     return () => {
       alive = false
     }
-  }, [store.source, genre])
+  }, [genre])
 
   useEffect(() => {
     if (!term) {
@@ -87,17 +100,16 @@ export function MusicView({ topBarHidden, query, onSearch }: {
     }
     setShowLibrary(false)
     let alive = true
-    const source = store.source
     const t = window.setTimeout(() => {
-      void fetchMusicSearch(term, source)
+      void fetchMusicSearch(term)
         .catch(() => [])
-        .then((tracks) => { if (alive) setResults({ term, source, tracks }) })
+        .then((tracks) => { if (alive) setResults({ term, tracks }) })
     }, 320)
     return () => {
       alive = false
       window.clearTimeout(t)
     }
-  }, [term, store.source])
+  }, [term])
 
   useEffect(() => {
     if (creating) nameRef.current?.focus()
@@ -112,7 +124,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
 
   const playlist = view.startsWith('pl:') ? store.playlists.find((p) => p.id === view.slice(3)) : undefined
   const searching = Boolean(term)
-  const searchResults = results?.term === term && results.source === store.source ? results.tracks : null
+  const searchResults = results?.term === term ? results.tracks : null
   const listLoading = searching ? searchResults === null : view === 'browse' && loading
   const listError = view === 'browse' && !searching ? error : ''
 
@@ -123,13 +135,13 @@ export function MusicView({ topBarHidden, query, onSearch }: {
     list = searchResults ?? []
   } else if (view === 'liked') {
     heading = 'Liked songs'
-    list = store.liked
+    list = store.liked.filter(isDeezerTrack)
   } else if (view === 'queue') {
     heading = 'Queue'
     list = store.queue
   } else if (playlist) {
     heading = playlist.name
-    list = playlist.tracks
+    list = playlist.tracks.filter(isDeezerTrack)
   }
 
   const showBrowse = view === 'browse' && !searching
@@ -227,21 +239,13 @@ export function MusicView({ topBarHidden, query, onSearch }: {
           ))}
         </div>
 
-        <div className="mv-side__source">
-          <Dropdown<MusicSource>
-            label="Music source"
-            value={store.source}
-            options={MUSIC_SOURCES}
-            onChange={(s) => musicActions.setSource(s)}
-            floating
-          />
-        </div>
       </aside>
 
       <div className="mv-main">
         {topBarHidden && <div className="mv-compact-search"><MusicSearch value={query} onChange={onSearch} /></div>}
         <div className="mv-scroll">
           <h1 className="mv-h1">{heading}</h1>
+          {libraryNotice && <p className="mv-note" role="status">{libraryNotice}</p>}
 
           {showBrowse && featured.length > 0 && (
             <>
@@ -252,6 +256,8 @@ export function MusicView({ topBarHidden, query, onSearch }: {
                     key={trackKey(t)}
                     type="button"
                     className="mv-fcard"
+                    aria-label={`Play ${t.title}`}
+                    disabled={playbackDisabled}
                     onClick={() => musicActions.playList(featured, i)}
                   >
                     <div className="mv-fcard__cover">
@@ -313,7 +319,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
                   <div
                     key={`${key}-${i}`}
                     className={`mv-trow ${on ? 'mv-trow--on' : ''}`}
-                    onDoubleClick={() => musicActions.playList(list, i)}
+                    onDoubleClick={playbackDisabled ? undefined : () => musicActions.playList(list, i)}
                   >
                     <span className="mv-trow__idx">
                       {on && store.playing ? <EqBars /> : <span className="mv-trow__num">{i + 1}</span>}
@@ -321,6 +327,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
                         type="button"
                         className="mv-trow__playbtn"
                         aria-label={`Play ${t.title}`}
+                        disabled={playbackDisabled}
                         onClick={() => musicActions.playList(list, i)}
                       >
                         <Play size={13} fill="currentColor" />
@@ -344,7 +351,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
                         >
                           <Heart size={14} fill={likedKeys.has(key) ? 'currentColor' : 'none'} />
                         </button>
-                        <button type="button" aria-label="Add to queue" onClick={() => musicActions.addToQueue(t)}>
+                        <button type="button" aria-label="Add to queue" disabled={playbackDisabled} onClick={() => musicActions.addToQueue(t)}>
                           <ListPlus size={14} />
                         </button>
                         {playlist ? (
@@ -381,7 +388,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
                           )
                         )}
                       </span>
-                      <span className="mv-trow__dur">{t.source === 'radio' ? 'LIVE' : formatTime(t.duration)}</span>
+                      <span className="mv-trow__dur">{formatTime(t.duration)}</span>
                     </span>
                   </div>
                 )

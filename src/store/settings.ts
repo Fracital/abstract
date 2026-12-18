@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type WidgetMode = 'clock' | 'greeting' | 'status' | 'hidden'
+export type WidgetMode = 'quotes' | 'clock' | 'greeting' | 'status' | 'hidden'
 export type TabCloak = 'custom' | 'docs' | 'classroom' | 'drive'
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave'
 export type AccentId = 'default' | 'slate' | 'ember' | 'moss' | 'rose' | 'violet' | 'ocean' | 'midnight' | 'crimson'
@@ -87,7 +87,7 @@ const KEY = 'abstract-v4:settings:v2'
 const DEFAULTS: V3Settings = {
   searchEngine: 'google',
   musicPlayer: true,
-  widgetMode: 'clock',
+  widgetMode: 'quotes',
   clock24h: false,
   showSeconds: false,
   showDate: true,

@@ -30,6 +30,8 @@
 }
 .topbar__clock-inner:hover { background: var(--surface-hover); }
 .topbar__time { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__quote { animation: topbar-quote-in 340ms var(--ease) backwards; }
+@keyframes topbar-quote-in { from { opacity: 0; translate: 0 4px; } }
 .topbar__date { display: flex; align-items: center; gap: 8px; color: var(--text-muted); white-space: nowrap; }
 .topbar__date::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 

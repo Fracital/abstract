@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
+type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 export interface MusicTrack {
   id: string
@@ -19,14 +19,6 @@ export interface MusicPlaylist {
   createdAt: number
 }
 
-export const MUSIC_SOURCES: { value: MusicSource; label: string }[] = [
-  { value: 'deezer', label: 'Deezer · Previews' },
-  { value: 'audius', label: 'Audius · 1M+' },
-  { value: 'openverse', label: 'Openverse' },
-  { value: 'archive', label: 'Archive.org' },
-  { value: 'radio', label: 'Live Radio' },
-]
-
 export const MUSIC_GENRES = [
   { key: 'hits', label: 'Top hits' },
   { key: 'pop', label: 'Pop' },
@@ -43,9 +35,9 @@ export const MUSIC_GENRES = [
 export type MusicGenreKey = (typeof MUSIC_GENRES)[number]['key']
 
 export const trackKey = (t: MusicTrack) => `${t.source}:${t.id}`
+export const isDeezerTrack = (track?: MusicTrack) => track?.source === 'deezer'
 export const artUrl = (u?: string) => (u ? `/api/music/art?u=${encodeURIComponent(u)}` : '')
-export const streamUrl = (t: MusicTrack) =>
-  `/api/music/stream?source=${encodeURIComponent(t.source)}&id=${encodeURIComponent(t.id)}`
+const streamUrl = (t: MusicTrack) => `/api/music/stream?id=${encodeURIComponent(t.id)}`
 
 export function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00'
@@ -56,12 +48,9 @@ export function formatTime(sec: number): string {
 }
 
 export async function fetchMusicBrowse(
-  source: MusicSource,
   genre: MusicGenreKey = 'hits',
 ): Promise<{ tracks: MusicTrack[]; featured: MusicTrack[] }> {
-  const res = await fetch(
-    `/api/music/browse?source=${encodeURIComponent(source)}&genre=${encodeURIComponent(genre)}`,
-  )
+  const res = await fetch(`/api/music/browse?genre=${encodeURIComponent(genre)}`)
   if (!res.ok) throw new Error(`Music browse failed (${res.status})`)
   const data = (await res.json()) as {
     rows?: { tracks?: MusicTrack[]; featured?: MusicTrack[] }
@@ -72,23 +61,43 @@ export async function fetchMusicBrowse(
   }
 }
 
-export async function fetchMusicSearch(query: string, source: MusicSource): Promise<MusicTrack[]> {
-  const res = await fetch(
-    `/api/music/search?q=${encodeURIComponent(query)}&source=${encodeURIComponent(source)}`,
-  )
+export async function fetchMusicSearch(query: string): Promise<MusicTrack[]> {
+  const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}`)
   if (!res.ok) throw new Error(`Music search failed (${res.status})`)
   const data = (await res.json()) as { items?: MusicTrack[] }
   return data.items ?? []
 }
 
+export type MusicLibraryStatus = 'ready' | 'unconfigured' | 'unavailable'
+
+export async function fetchMusicLibrary(): Promise<MusicLibraryStatus> {
+  const res = await fetch('/api/music/library')
+  if (!res.ok) throw new Error('Music library status unavailable')
+  const { status, configured } = (await res.json()) as { status?: MusicLibraryStatus; configured: boolean }
+  return status ?? (configured ? 'ready' : 'unconfigured')
+}
+
+async function streamError(url: string) {
+  try {
+    const res = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(4000) })
+    if (res.ok) {
+      await res.body?.cancel()
+      return 'This audio file could not be played in the browser.'
+    }
+    const { error } = (await res.json()) as { error?: string }
+    if (error) return error
+  } catch {}
+  return 'The audio stream could not be reached.'
+}
+
 export type RepeatMode = 'off' | 'all' | 'one'
 
 export interface PlayerState {
-  source: MusicSource
   queue: MusicTrack[]
   index: number
   playing: boolean
   loading: boolean
+  playbackError: string
   currentTime: number
   duration: number
   volume: number
@@ -102,7 +111,6 @@ export interface PlayerState {
 
 const LIKED_KEY = 'abstract-v4:music:liked'
 const RECENT_KEY = 'abstract-v4:music:recent'
-const SOURCE_KEY = 'abstract-v4:music:source'
 const PLAYLISTS_KEY = 'abstract-v4:music:playlists'
 
 function readJsonArray<T>(key: string): T[] {
@@ -114,14 +122,6 @@ function readJsonArray<T>(key: string): T[] {
   }
 }
 
-function readSource(): MusicSource {
-  try {
-    const s = localStorage.getItem(SOURCE_KEY)
-    if (s === 'deezer' || s === 'audius' || s === 'openverse' || s === 'archive' || s === 'radio') return s
-  } catch {}
-  return 'deezer'
-}
-
 function savePlaylists(next: MusicPlaylist[]) {
   try {
     localStorage.setItem(PLAYLISTS_KEY, JSON.stringify(next))
@@ -129,11 +129,11 @@ function savePlaylists(next: MusicPlaylist[]) {
 }
 
 let state: PlayerState = {
-  source: readSource(),
   queue: [],
   index: -1,
   playing: false,
   loading: false,
+  playbackError: '',
   currentTime: 0,
   duration: 0,
   volume: 0.85,
@@ -161,7 +161,7 @@ function getAudio(): HTMLAudioElement {
     audio.volume = state.volume
     audio.addEventListener('loadstart', () => patch({ loading: true }))
     audio.addEventListener('canplay', () => patch({ loading: false }))
-    audio.addEventListener('play', () => patch({ playing: true, loading: false }))
+    audio.addEventListener('play', () => patch({ playing: true, loading: false, playbackError: '' }))
     audio.addEventListener('pause', () => patch({ playing: false }))
     audio.addEventListener('timeupdate', () =>
       patch({ currentTime: audio!.currentTime || 0, duration: audio!.duration || state.duration }),
@@ -169,7 +169,15 @@ function getAudio(): HTMLAudioElement {
     audio.addEventListener('loadedmetadata', () =>
       patch({ duration: Number.isFinite(audio!.duration) ? audio!.duration : 0 }),
     )
-    audio.addEventListener('error', () => patch({ playing: false, loading: false }))
+    const player = audio
+    player.addEventListener('error', () => {
+      const url = player.src
+      patch({ playing: false, loading: false, playbackError: 'Could not play this track.' })
+      if (!url) return
+      void streamError(url).then((error) => {
+        if (player.src === url && player.error) patch({ playbackError: error })
+      })
+    })
     audio.addEventListener('ended', () => {
       if (state.repeat === 'one') {
         audio!.currentTime = 0
@@ -198,6 +206,7 @@ function loadCurrentTrack(autoPlay = true) {
     currentTime: 0,
     duration: track.duration || 0,
     loading: true,
+    playbackError: '',
     recent: nextRecent,
   })
   if (autoPlay) {
@@ -206,15 +215,13 @@ function loadCurrentTrack(autoPlay = true) {
 }
 
 export const musicActions = {
-  setSource(source: MusicSource) {
-    try {
-      localStorage.setItem(SOURCE_KEY, source)
-    } catch {}
-    patch({ source })
-  },
   playList(tracks: MusicTrack[], startIndex = 0) {
     if (!tracks.length) return
-    patch({ queue: tracks, index: Math.max(0, Math.min(startIndex, tracks.length - 1)) })
+    const selection = Math.max(0, Math.min(startIndex, tracks.length - 1))
+    if (!isDeezerTrack(tracks[selection])) return
+    const queue = tracks.filter(isDeezerTrack)
+    const index = tracks.slice(0, selection).filter(isDeezerTrack).length
+    patch({ queue, index })
     loadCurrentTrack(true)
   },
   toggle() {
@@ -291,6 +298,7 @@ export const musicActions = {
     patch({ liked: nextLiked })
   },
   addToQueue(track: MusicTrack) {
+    if (!isDeezerTrack(track)) return
     if (!state.queue.length) {
       this.playList([track], 0)
       return

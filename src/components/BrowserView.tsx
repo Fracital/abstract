@@ -60,7 +60,7 @@ export function BrowserView({ topBarHidden, visible }: { topBarHidden: boolean; 
 
       <div className="bv__viewport" ref={wrapRef}>
         {tabs.map((tab) => tab.url && (
-          <PowerFrame key={tab.id} tabId={tab.id} url={tab.url} nav={tab.nav ?? 0} visible={tab.id === active.id} />
+          <PowerFrame key={tab.id} tabId={tab.id} url={tab.url} nav={tab.nav ?? 0} visible={visible && tab.id === active.id} />
         ))}
         {!active.url && (
           <div className="bv__ntp">

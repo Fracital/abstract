@@ -1,8 +1,8 @@
-import { Gamepad2, Globe, Home, MessageCircle, Music2, Sparkles } from 'lucide-react'
+import { Gamepad2, Globe, Home, Music2, Sparkles } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import './Sidebar.css'
 
-export type NavId = 'home' | 'browser' | 'games' | 'music' | 'ai' | 'chat'
+export type NavId = 'home' | 'browser' | 'games' | 'music' | 'ai'
 
 type NavItem = {
   id: NavId
@@ -16,7 +16,6 @@ const ITEMS: NavItem[] = [
   { id: 'games', label: 'Games', icon: <Gamepad2 size={16} strokeWidth={1.9} /> },
   { id: 'music', label: 'Music', icon: <Music2 size={16} strokeWidth={1.9} /> },
   { id: 'ai', label: 'AI', icon: <Sparkles size={16} strokeWidth={1.9} /> },
-  { id: 'chat', label: 'Chat', icon: <MessageCircle size={16} strokeWidth={1.9} /> },
 ]
 
 export function Sidebar({ active, onSelect }: { active: NavId; onSelect: (id: NavId) => void }) {

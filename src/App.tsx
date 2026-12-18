@@ -1,4 +1,3 @@
-import { ChatView } from './components/chat/ChatView'
 import { useState } from 'react'
 import { BrowserView } from './components/BrowserView'
 import { DuckAiView } from './components/DuckAiView'
@@ -9,6 +8,7 @@ import { SettingsPage, type SettingsTab } from './components/SettingsPage'
 import { Sidebar, type NavId } from './components/Sidebar'
 import { SilkBackground } from './components/SilkBackground'
 import { TopBar } from './components/TopBar'
+import { browserActions } from './store/browser'
 import { ACCENTS, useV3Settings } from './store/settings'
 
 export default function App() {
@@ -27,6 +27,12 @@ export default function App() {
     setModalTab(null)
     setActive(page)
     if (page !== 'music') setMusicQuery('')
+  }
+
+  function openInBrowser(input: string) {
+    if (!input.trim()) return
+    browserActions.open(input, settings.searchEngine)
+    selectPage('browser')
   }
 
   return (
@@ -52,11 +58,10 @@ export default function App() {
           <SettingsPage initialTab={modalTab} onClose={() => setModalTab(null)} />
         ) : (
           <>
-            {active === 'home' && <HomePage />}
+            {active === 'home' && <HomePage onBrowse={openInBrowser} />}
             {active === 'games' && <GamesView topBarHidden={topBarHidden} />}
             {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
             {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
-            {active === 'chat' && <ChatView topBarHidden={topBarHidden} />}
           </>
         )}
       </main>

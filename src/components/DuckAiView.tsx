@@ -366,7 +366,6 @@ export function DuckAiView({ topBarHidden }: { topBarHidden: boolean }) {
       <div className="ai-stage">
         {!activeChat ? (
           <div className="ai-welcome">
-            <div className="ai-welcome__mark" aria-hidden="true"><Sparkles size={23} /></div>
             <h1 className="ai-welcome__title">What can I help with?</h1>
             <div className="ai-welcome__box">{composer}</div>
             <div className="ai-welcome__starters" aria-label="Prompt suggestions">
