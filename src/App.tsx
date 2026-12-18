@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChatView } from './components/chat/ChatView'
 import { BrowserView } from './components/BrowserView'
 import { DuckAiView } from './components/DuckAiView'
 import { GamesView } from './components/GamesView'
@@ -61,6 +62,7 @@ export default function App() {
             {active === 'home' && <HomePage onBrowse={openInBrowser} />}
             {active === 'games' && <GamesView topBarHidden={topBarHidden} />}
             {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
+            {active === 'chat' && <ChatView topBarHidden={topBarHidden} onAccount={() => setModalTab('account')} />}
             {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
           </>
         )}

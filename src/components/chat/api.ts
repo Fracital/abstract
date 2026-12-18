@@ -1,15 +1,22 @@
 export type ChatUser = { id: string; username: string }
 export type Channel = { id: string; name: string }
+export type Contact = ChatUser & { status: 'friend' | 'incoming' | 'outgoing' | 'blocked'; online: boolean }
 export type Message = { id: string; channelId: string; text: string; createdAt: string; user: ChatUser }
+
+export class ChatError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}
 export async function chatApi<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/chat-api${path}`, {
+  const response = await fetch('/chat-api' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
+    credentials: 'same-origin', cache: 'no-store',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  const data = await response.json().catch(() => ({ error: 'Chat unavailable. Start the local Go service (services/chat/README.md).' }))
-  if (!response.ok) throw new Error(data.error || 'Chat request failed')
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new ChatError(503, 'Chat is temporarily unavailable.')
+  const data = await response.json()
+  if (!response.ok) throw new ChatError(response.status, data.error || 'Chat request failed.')
   return data as T
 }
 export function mergeMessages(current: Message[], incoming: Message[]): Message[] {

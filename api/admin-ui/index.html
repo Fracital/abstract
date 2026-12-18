@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firewall alerts · Abstract</title><link rel="stylesheet" href="/panel.css"><script src="/panel.js" defer></script></head>
+<body><main><header><div><p class="brand">abstract / admin</p><h1>Firewall alerts</h1></div><button id="lock" hidden>Lock panel</button></header>
+<section id="gate"><h2>Admin access</h2><form><label for="key">Admin token</label><div class="controls"><input id="key" type="password" required autocomplete="off" spellcheck="false"><button class="primary">Unlock</button></div></form></section>
+<p id="status" role="status"></p>
+<section id="feed" hidden><div class="toolbar"><div><h2>Recent alerts</h2><p id="summary"></p></div><button id="refresh">Refresh</button></div>
+<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Reason</th><th>Area</th><th>Source ID</th><th>Count</th></tr></thead><tbody></tbody></table></div>
+<p id="empty" hidden>No firewall alerts recorded yet.</p></section></main></body></html>

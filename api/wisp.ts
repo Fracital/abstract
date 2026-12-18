@@ -1,8 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { server as wisp } from '@mercuryworkshop/wisp-js/server'
-import { clientIp } from './waf.ts'
-import { isBadIp, isPrivateIp } from './waf-lists.ts'
+import { allowRelay } from './waf.ts'
 
 wisp.options.allow_private_ips = false
 wisp.options.allow_loopback_ips = false
@@ -18,11 +17,11 @@ export function attachWisp(httpServer: { on: (ev: 'upgrade', fn: (req: IncomingM
   attached.add(httpServer)
   httpServer.on('upgrade', (req, socket, head) => {
     if (!(req.url ?? '').startsWith('/wisp/')) return
-    const ip = clientIp(req)
-    if (!isPrivateIp(ip) && isBadIp(ip)) {
-      socket.destroy()
-      return
-    }
-    wisp.routeRequest(req, socket, head)
+    socket.pause()
+    void allowRelay(req).then(allowed => {
+      if (!allowed || socket.destroyed) { socket.destroy(); return }
+      wisp.routeRequest(req, socket, head)
+      socket.resume()
+    }).catch(() => socket.destroy())
   })
 }

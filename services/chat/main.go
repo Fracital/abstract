@@ -77,6 +77,10 @@ func (s *server) routes() http.Handler {
 			reply(w, 200, u)
 		}
 	})
+	mux.HandleFunc("GET /chat-api/contacts", s.contacts)
+	mux.HandleFunc("POST /chat-api/contacts", s.changeContact)
+	mux.HandleFunc("GET /chat-api/direct/{peer}/messages", s.direct)
+	mux.HandleFunc("POST /chat-api/direct/{peer}/messages", s.direct)
 	mux.HandleFunc("GET /chat-api/channels", s.channels)
 	mux.HandleFunc("GET /chat-api/channels/{channel}/messages", s.messages)
 	mux.HandleFunc("POST /chat-api/channels/{channel}/messages", s.send)

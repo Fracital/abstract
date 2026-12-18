@@ -1,197 +1,87 @@
-import { ArrowUp, Hash, LogOut, PanelLeft, Users } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { chatApi, mergeMessages, type Channel, type ChatUser, type Message } from './api'
-import { ChatLogin } from './ChatLogin'
+import { Hash, Inbox, Layers, Menu, MessagesSquare, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { chatApi, ChatError, type Channel, type ChatUser, type Contact } from './api'
+import { Conversation } from './Conversation'
+import { Friends } from './Friends'
 import './chat.css'
 
-function ChatAvatar({ username }: { username: string }) {
-  return <div className="chat-avatar" aria-hidden="true">{username.slice(0, 2).toUpperCase()}</div>
-}
+type Page = { kind: 'friends' } | { kind: 'direct' | 'channel'; id: string; title: string }
+const initialChannels: Channel[] = ['general', 'off-topic', 'projects'].map(id => ({ id, name: id }))
 
-export function ChatView({ topBarHidden }: { topBarHidden: boolean }) {
+export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; onAccount: () => void }) {
+  const [page, setPage] = useState<Page>({ kind: 'friends' })
   const [user, setUser] = useState<ChatUser | null>(null)
-  const [checking, setChecking] = useState(true)
-  const [channels, setChannels] = useState<Channel[]>([])
-  const [selected, setSelected] = useState('general')
-  const [messages, setMessages] = useState<Message[]>([])
-  const [draft, setDraft] = useState('')
+  const [contacts, setContacts] = useState<Contact[]>([])
+  const [channels, setChannels] = useState<Channel[]>(initialChannels)
+  const [rail, setRail] = useState(false)
   const [error, setError] = useState('')
-  const [live, setLive] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [older, setOlder] = useState(true)
-  const [loading, setLoading] = useState(false)
-  const [panel, setPanel] = useState<'conversation' | 'channels' | 'people'>('conversation')
-  const channelsId = useId()
-  const participantsId = useId()
-  const bottom = useRef<HTMLDivElement>(null)
-  const currentChannel = useRef(selected)
-  currentChannel.current = selected
-  useEffect(() => {
-    let cancelled = false
-    chatApi<ChatUser>('/me').then(u => { if (!cancelled) setUser(u) }).catch(() => {}).finally(() => { if (!cancelled) setChecking(false) })
-    return () => { cancelled = true }
+  const session = useRef<ChatUser | null>(null)
+  const version = useRef(0)
+  const expire = useCallback(() => {
+    session.current = null; version.current++
+    setUser(null); setContacts([]); setPage({ kind: 'friends' })
   }, [])
   useEffect(() => {
-    if (!user) return
-    let cancelled = false
-    chatApi<Channel[]>('/channels').then(c => { if (!cancelled) setChannels(c) }).catch(e => { if (!cancelled) setError(e.message) })
-    return () => { cancelled = true }
-  }, [user])
+    let active = true
+    chatApi<ChatUser>('/me').then(me => { if (active) { session.current = me; setUser(me) } })
+      .catch(e => { if (active && !(e instanceof ChatError && e.status === 401)) setError(e.message) })
+    return () => { active = false; session.current = null; version.current++ }
+  }, [])
+
+  const refresh = useCallback(async () => {
+    const me = session.current
+    if (!me) return
+    const request = ++version.current
+    try {
+      const list = await chatApi<Contact[]>('/contacts')
+      if (request !== version.current) return
+      setContacts(list); setError('')
+      setPage(current => current.kind === 'direct' && !list.some(c => c.id === current.id && c.status === 'friend') ? {kind:'friends'} : current)
+    } catch (e) {
+      if (request !== version.current) return
+      if (e instanceof ChatError && e.status === 401) expire()
+      else setError((e as Error).message)
+    }
+  }, [expire])
   useEffect(() => {
     if (!user) return
-    let cancelled = false
-    setMessages([]); setOlder(true); setError(''); setLoading(true)
-    const refresh = async () => {
-      try {
-        const list = await chatApi<Message[]>(`/channels/${selected}/messages`)
-        if (!cancelled) { setMessages(previous => mergeMessages(previous, list)); setOlder(list.length === 50); setError('') }
-      } catch (e) { if (!cancelled) setError((e as Error).message) }
-      finally { if (!cancelled) setLoading(false) }
-    }
-    const events = new EventSource('/chat-api/events')
-    events.addEventListener('ready', () => { setLive(true); void refresh() })
-    events.onerror = () => { setLive(false) }
-    events.onmessage = event => {
-      const message = JSON.parse(event.data) as Message
-      if (message.channelId === selected) setMessages(previous => mergeMessages(previous, [message]))
-    }
+    let active = true
+    chatApi<Channel[]>('/channels').then(items => { if (active) setChannels(items) }).catch(e => { if (active) setError(e.message) })
     void refresh()
-    // PostgreSQL remains authoritative if a pub/sub event is missed during reconnect.
-    const poll = window.setInterval(() => { void refresh() }, 15000)
-    return () => { cancelled = true; clearInterval(poll); events.close(); setLive(false) }
-  }, [user, selected])
-  const latest = messages.at(-1)?.id
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [latest])
-  async function send(event: FormEvent) {
-    event.preventDefault(); if (!draft.trim() || busy) return
-    const channel = selected
-    setBusy(true); setError('')
-    try {
-      const message = await chatApi<Message>(`/channels/${channel}/messages`, { text: draft })
-      if (currentChannel.current === channel) { setMessages(previous => mergeMessages(previous, [message])); setDraft('') }
-    } catch (e) { setError((e as Error).message) }
-    finally { setBusy(false) }
-  }
-  async function loadOlder() {
-    const channel = selected
-    setLoading(true)
-    try {
-      const list = await chatApi<Message[]>(`/channels/${channel}/messages?before=${messages[0].id}`)
-      if (currentChannel.current === channel) { setMessages(previous => mergeMessages(previous, list)); setOlder(list.length === 50) }
-    } catch (e) { setError((e as Error).message) }
-    finally { setLoading(false) }
-  }
-  async function logout() {
-    try { await chatApi('/logout', {}); setUser(null); setMessages([]); setDraft(''); setError(''); setPanel('conversation') }
-    catch (e) { setError((e as Error).message) }
-  }
-
-  const channelName = channels.find((channel) => channel.id === selected)?.name ?? selected
-  const participants = new Map<string, ChatUser>()
-  if (user) participants.set(user.id, user)
-  for (const message of messages) participants.set(message.user.id, message.user)
-
-  return (
-    <section className={`chat-view workspace-shell${topBarHidden ? ' workspace-shell--compact' : ''}`} aria-label="Abstract Chat">
-      {checking ? <p role="status">Connecting to chat…</p> : !user ? <ChatLogin onLogin={setUser} /> : (
-        <div className="chat-shell" data-panel={panel}>
-          <div className="chat-mobile">
-            <button
-              type="button" className="workspace-control chat-mobile__channels" aria-controls={channelsId}
-              aria-expanded={panel === 'channels'} onClick={() => setPanel(panel === 'channels' ? 'conversation' : 'channels')}
-            >
-              <PanelLeft size={17} aria-hidden="true" /> {panel === 'channels' ? 'Back to chat' : 'Channels'}
-            </button>
-            <button
-              type="button" className="workspace-control" aria-controls={participantsId}
-              aria-expanded={panel === 'people'} onClick={() => setPanel(panel === 'people' ? 'conversation' : 'people')}
-            >
-              <Users size={17} aria-hidden="true" /> {panel === 'people' ? 'Back to chat' : 'Participants'}
-            </button>
-          </div>
-
-          <aside className="chat-channels workspace-rail" id={channelsId} aria-label="Channels">
-            <h2 className="chat-rail-title">Channels</h2>
-            <nav aria-label="Chat channels">
-              {channels.map((channel) => (
-                <button
-                  key={channel.id} type="button" aria-current={selected === channel.id ? 'page' : undefined} disabled={busy}
-                  onClick={() => {
-                    setSelected(channel.id)
-                    setDraft('')
-                    setPanel('conversation')
-                  }}
-                >
-                  <Hash size={16} aria-hidden="true" /> <span>{channel.name}</span>
-                </button>
-              ))}
-            </nav>
-            <div className="chat-account">
-              <ChatAvatar username={user.username} />
-              <strong>{user.username}</strong>
-              <button type="button" className="chat-icon" aria-label="Sign out" title="Sign out" onClick={() => void logout()}>
-                <LogOut size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </aside>
-
-          <div className="chat-conversation">
-            <header className="chat-heading">
-              <h1><Hash size={20} aria-hidden="true" /> {channelName}</h1>
-              <span role="status" className="chat-status" data-live={live}>{live ? 'Live' : 'Reconnecting…'}</span>
-            </header>
-            {error && <p className="chat-error" role="alert">{error}</p>}
-            <div className="chat-messages" role="log" aria-label="Messages">
-              {older && messages.length > 0 && (
-                <button type="button" className="workspace-control chat-secondary" disabled={loading} onClick={() => void loadOlder()}>
-                  Load older messages
-                </button>
-              )}
-              {loading && <p role="status">Loading messages…</p>}
-              {!loading && messages.length === 0 && <p className="chat-empty">No messages in #{channelName} yet.</p>}
-              {messages.map((message) => (
-                <article key={message.id} className="chat-message">
-                  <ChatAvatar username={message.user.username} />
-                  <div className="chat-message__body">
-                    <div className="chat-meta">
-                      <strong>{message.user.username}</strong>
-                      <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString()}</time>
-                    </div>
-                    <p>{message.text}</p>
-                  </div>
-                </article>
-              ))}
-              <div ref={bottom} />
-            </div>
-            <form className="chat-composer" onSubmit={send}>
-              <textarea
-                aria-label={`Message #${channelName}`} value={draft} maxLength={4000} disabled={busy}
-                onChange={(e) => setDraft(e.target.value)} placeholder={`Message #${channelName}`} rows={2}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) void send(e)
-                }}
-              />
-              <button type="submit" className="chat-send" disabled={busy || !draft.trim()} aria-label={busy ? 'Sending' : 'Send message'}>
-                <ArrowUp size={18} aria-hidden="true" />
-              </button>
-            </form>
-            <small className="chat-hint"><span>Enter to send · Shift + Enter for a new line</span><span>{draft.length}/4000</span></small>
-          </div>
-
-          <aside className="chat-people workspace-rail" id={participantsId} aria-label="Participants">
-            <h2 className="chat-rail-title">Participants</h2>
-            <ul>
-              {Array.from(participants.values(), (person) => (
-                <li key={person.id}>
-                  <ChatAvatar username={person.username} />
-                  <span>{person.username}</span>
-                  {person.id === user.id && <small>You</small>}
-                </li>
-              ))}
-            </ul>
-          </aside>
-        </div>
-      )}
-    </section>
-  )
+    const visibleRefresh = () => { if (!document.hidden) void refresh() }
+    const t = setInterval(visibleRefresh, 15000)
+    document.addEventListener('visibilitychange', visibleRefresh)
+    return () => { active = false; clearInterval(t); document.removeEventListener('visibilitychange', visibleRefresh) }
+  }, [user, refresh])
+  function open(next: Page) { setPage(next); setRail(false) }
+  const inbox = page.kind !== 'channel'
+  const friends = contacts.filter(c => c.status === 'friend')
+  return <section className={'workspace-shell chat-view' + (topBarHidden ? ' workspace-shell--compact' : '')} aria-label="Abstract Chat">
+    <div className="chat-shell" data-rail={rail}>
+      <nav aria-label="Chat spaces" className="chat-spaces">
+        <button aria-label="Direct messages" title="Direct messages" aria-pressed={inbox} onClick={() => { open({kind:'friends'}); setRail(true) }}><MessagesSquare size={20}/></button>
+        <button aria-label="Abstract channels" title="Abstract channels" aria-pressed={!inbox} onClick={() => {
+          const c = channels[0]; if (c) { open({kind:'channel',id:c.id,title:c.name}); setRail(true) }
+        }}><Layers size={20}/></button>
+      </nav>
+      <aside className="chat-rail" aria-label={inbox ? 'Direct messages' : 'Channels'}>
+        <header><h2>{inbox ? 'Direct messages' : 'Abstract'}</h2><button className="chat-tool chat-mobile" aria-label="Close chat navigation" onClick={() => setRail(false)}><X size={17}/></button></header>
+        <nav aria-label="Conversations">
+          {inbox ? <>
+            <button aria-current={page.kind === 'friends' ? 'page' : undefined} onClick={() => open({kind:'friends'})}><Users size={16}/>Friends</button>
+            <h3>Conversations</h3>
+            {!friends.length && <p className="chat-rail-empty">Your conversations appear here.</p>}
+            {friends.map(c => <button key={c.id} aria-current={page.kind==='direct' && page.id===c.id ? 'page' : undefined} onClick={() => open({kind:'direct', id:c.id,title:c.username})}><Inbox size={16}/>{c.username}</button>)}
+          </> : <><h3>Channels</h3>{channels.map(c => <button key={c.id} aria-current={page.kind==='channel' && page.id===c.id ? 'page' : undefined} onClick={() => open({kind:'channel',id:c.id,title:c.name})}><Hash size={16}/>{c.name}</button>)}</>}
+        </nav>
+        <button className="chat-profile" onClick={onAccount}><span className="chat-avatar">{(user?.username || 'Guest').slice(0,1).toUpperCase()}</span>{user?.username || 'Guest'}</button>
+      </aside>
+      <div className="chat-content">
+        <button className="chat-mobile chat-text-btn" onClick={() => setRail(true)}><Menu size={16}/>Conversations</button>
+        {error && <p className="chat-error" role="alert">{error}</p>}
+        {page.kind === 'friends' ? <Friends user={user} contacts={contacts} refresh={refresh} onMessage={c => open({kind:'direct', id:c.id,title:c.username})} onAccount={onAccount}/> :
+          <Conversation key={page.kind+page.id+(user?.id || '')} user={user} id={page.id} title={page.title} direct={page.kind==='direct'} onAccount={onAccount} onExpired={expire}/>}
+      </div>
+    </div>
+  </section>
 }

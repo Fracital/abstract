@@ -7,6 +7,7 @@ import {
   Palette,
   Radio,
   SlidersHorizontal,
+  Shield,
   User,
   ArrowLeft,
 } from 'lucide-react'
@@ -25,10 +26,11 @@ import {
   type UiScale,
   type WidgetMode,
 } from '../store/settings'
+import { ChatAccountForm } from './chat/ChatLogin'
 import { Dropdown } from './Dropdown'
 import './SettingsPage.css'
 
-export type SettingsTab = 'account' | 'general' | 'appearance' | 'cloaking' | 'panic' | 'proxy' | 'credits'
+export type SettingsTab = 'account' | 'general' | 'appearance' | 'cloaking' | 'panic' | 'proxy' | 'security' | 'credits'
 
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: 'account', label: 'Account', icon: <User size={14} /> },
@@ -37,6 +39,7 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: 'cloaking', label: 'Cloaking', icon: <EyeOff size={14} /> },
   { id: 'panic', label: 'Panic', icon: <AlertTriangle size={14} /> },
   { id: 'proxy', label: 'Proxy', icon: <Radio size={14} /> },
+  { id: 'security', label: 'Security', icon: <Shield size={14} /> },
   { id: 'credits', label: 'Credits', icon: <Heart size={14} /> },
 ]
 
@@ -144,6 +147,14 @@ export function SettingsPage({
         </header>
         {/* Scrollable bento workspace */}
         <div className="sm-stage">
+          {tab === 'account' && <ChatAccountForm />}
+          {tab === 'security' && (
+            <section className="sm-card">
+              <h2 className="sm-card__title">Firewall alerts</h2>
+              <p className="sm-card__desc">Review blocked requests and rate limits with your admin token.</p>
+              <a className="sm-pill-btn" href="/__waf/admin" target="_blank" rel="noopener noreferrer">Open admin panel <ExternalLink size={14} /></a>
+            </section>
+          )}
           {tab === 'account' && (
             s.account ? (
               <div className="sm-bento">
@@ -567,6 +578,10 @@ export function SettingsPage({
               <div className="sm-card">
                 <span className="sm-card__title">Mercury Workshop</span>
                 <span className="sm-card__desc">Wisp & Scramjet</span>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">Stoat for Web</span>
+                <a href="https://github.com/stoatchat/for-web" target="_blank" rel="noopener noreferrer">Chat layout reference</a>
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">React Bits</span>
