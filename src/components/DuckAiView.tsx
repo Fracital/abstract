@@ -13,6 +13,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_OUTPUT_TOKENS, AI_MODELS, aiByteLength, findAiModel, type AiModelId } from '../lib/ai-config'
 import { streamAiChat, type AiConversation, type AiMessage } from '../lib/routera-client'
+import { AiMarkdown } from './AiMarkdown'
 import { Dropdown } from './Dropdown'
 import './DuckAiView.css'
 import './AiLayout.css'
@@ -26,42 +27,6 @@ function loadChats(): AiConversation[] {
   } catch {
     return []
   }
-}
-
-function renderMessageBody(content: string, onCopyCode: (code: string) => void) {
-  const parts = content.split(/(```[\s\S]*?```)/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('```') && part.endsWith('```')) {
-      const lines = part.slice(3, -3).split('\n')
-      const firstLine = lines[0]?.trim() ?? ''
-      const hasLang = /^[a-z0-9+#.-]+$/i.test(firstLine)
-      const lang = hasLang ? firstLine : 'code'
-      const code = (hasLang ? lines.slice(1) : lines).join('\n')
-      return (
-        <div key={idx} className="ai-code">
-          <div className="ai-code__bar">
-            <span>{lang}</span>
-            <button type="button" onClick={() => onCopyCode(code)}>
-              Copy
-            </button>
-          </div>
-          <pre>
-            <code>{code}</code>
-          </pre>
-        </div>
-      )
-    }
-    return (
-      <div key={idx} className="ai-prose">
-        {part
-          .split('\n\n')
-          .filter((p) => p.trim().length > 0)
-          .map((para, pIdx) => (
-            <p key={pIdx}>{para}</p>
-          ))}
-      </div>
-    )
-  })
 }
 
 const STARTERS = ['Explain something', 'Brainstorm ideas', 'Help me write']
@@ -397,7 +362,7 @@ export function DuckAiView({ topBarHidden }: { topBarHidden: boolean }) {
                       </div>
                       <div className="ai-msg-bot__body">
                         {msg.content ? (
-                          renderMessageBody(msg.content, (code) => copyText(msg.id, code))
+                          <AiMarkdown content={msg.content} onCopyCode={(code) => copyText(msg.id, code)} />
                         ) : streaming && isLast ? (
                           <span className="ai-dots">
                             <i />

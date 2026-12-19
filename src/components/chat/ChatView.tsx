@@ -1,4 +1,4 @@
-import { Hash, Inbox, Layers, Menu, MessagesSquare, Users, X } from 'lucide-react'
+import { AtSign, Hash, Inbox, Menu, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chatApi, ChatError, type Channel, type ChatUser, type Contact } from './api'
 import { Conversation } from './Conversation'
@@ -59,10 +59,10 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
   return <section className={'workspace-shell chat-view' + (topBarHidden ? ' workspace-shell--compact' : '')} aria-label="Abstract Chat">
     <div className="chat-shell" data-rail={rail}>
       <nav aria-label="Chat spaces" className="chat-spaces">
-        <button aria-label="Direct messages" title="Direct messages" aria-pressed={inbox} onClick={() => { open({kind:'friends'}); setRail(true) }}><MessagesSquare size={20}/></button>
+        <button aria-label="Direct messages" title="Direct messages" aria-pressed={inbox} onClick={() => { open({kind:'friends'}); setRail(true) }}><AtSign size={20}/></button>
         <button aria-label="Abstract channels" title="Abstract channels" aria-pressed={!inbox} onClick={() => {
           const c = channels[0]; if (c) { open({kind:'channel',id:c.id,title:c.name}); setRail(true) }
-        }}><Layers size={20}/></button>
+        }}><Hash size={20}/></button>
       </nav>
       <aside className="chat-rail" aria-label={inbox ? 'Direct messages' : 'Channels'}>
         <header><h2>{inbox ? 'Direct messages' : 'Abstract'}</h2><button className="chat-tool chat-mobile" aria-label="Close chat navigation" onClick={() => setRail(false)}><X size={17}/></button></header>
@@ -74,7 +74,15 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
             {friends.map(c => <button key={c.id} aria-current={page.kind==='direct' && page.id===c.id ? 'page' : undefined} onClick={() => open({kind:'direct', id:c.id,title:c.username})}><Inbox size={16}/>{c.username}</button>)}
           </> : <><h3>Channels</h3>{channels.map(c => <button key={c.id} aria-current={page.kind==='channel' && page.id===c.id ? 'page' : undefined} onClick={() => open({kind:'channel',id:c.id,title:c.name})}><Hash size={16}/>{c.name}</button>)}</>}
         </nav>
-        <button className="chat-profile" onClick={onAccount}><span className="chat-avatar">{(user?.username || 'Guest').slice(0,1).toUpperCase()}</span>{user?.username || 'Guest'}</button>
+        <div className="chat-rail-footer">
+          <button className="chat-profile" onClick={onAccount}>
+            <span className="chat-avatar">{(user?.username || 'G').slice(0, 1).toUpperCase()}</span>
+            <span className="chat-profile-text">
+              <strong>{user?.username || 'Guest'}</strong>
+              <small>{user ? 'Chat account' : 'Sign in'}</small>
+            </span>
+          </button>
+        </div>
       </aside>
       <div className="chat-content">
         <button className="chat-mobile chat-text-btn" onClick={() => setRail(true)}><Menu size={16}/>Conversations</button>

@@ -9,7 +9,7 @@ export function Friends({ user, contacts, refresh, onMessage, onAccount }: {
   user: ChatUser | null; contacts: Contact[]; refresh: () => Promise<void>
   onMessage: (contact: Contact) => void; onAccount: () => void
 }) {
-  const [filter, setFilter] = useState<Filter>('Online')
+  const [filter, setFilter] = useState<Filter>('All')
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')

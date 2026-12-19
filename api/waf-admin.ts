@@ -1,9 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { fileURLToPath } from 'node:url'
 import { recentAlerts, recordAlert } from './waf-alerts.ts'
 import { clientIp, limited } from './waf-client.ts'
 import { feedStatus } from './waf-lists.ts'
+
+const adminUiDir = new URL('./admin-ui/', import.meta.url)
 
 function adminOrigin(req: IncomingMessage) {
   if (process.env.WAF_ADMIN_ORIGIN) {
@@ -41,7 +44,7 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return true }
   const file = files.get(path)
   if (file) {
-    const contents = await readFile('api/admin-ui/' + file[0])
+    const contents = await readFile(fileURLToPath(new URL(file[0], adminUiDir)))
     res.writeHead(200, { 'content-type': file[1] + '; charset=utf-8' }).end(contents)
     return true
   }

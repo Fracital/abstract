@@ -114,7 +114,7 @@ func main() {
 		log.Fatal("Redis unavailable")
 	}
 	if _, err = db.Exec(ctx, schema); err != nil {
-		log.Fatal("Schema initialization failed")
+		log.Fatalf("Schema initialization failed: %v", err)
 	}
 	s := &server{db: db, redis: r, origin: env("CHAT_ORIGIN", "http://localhost:5173")}
 	h := &http.Server{Addr: env("CHAT_ADDR", "127.0.0.1:8091"), Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
