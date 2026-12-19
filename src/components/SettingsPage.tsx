@@ -584,6 +584,14 @@ export function SettingsPage({
                 <a href="https://github.com/stoatchat/for-web" target="_blank" rel="noopener noreferrer">Chat layout reference</a>
               </div>
               <div className="sm-card">
+                <span className="sm-card__title">x8rr / cherri-v3</span>
+                <a href="https://github.com/x8rr/cherri-v3" target="_blank" rel="noopener noreferrer">Chat shop & cosmetics inspiration</a>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">x8rr / goose.ai</span>
+                <a href="https://github.com/x8rr/goose.ai" target="_blank" rel="noopener noreferrer">AI chat backend integration</a>
+              </div>
+              <div className="sm-card">
                 <span className="sm-card__title">React Bits</span>
                 <span className="sm-card__desc">Open-source UI kit</span>
               </div>

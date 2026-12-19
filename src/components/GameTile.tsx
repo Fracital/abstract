@@ -33,9 +33,12 @@ export function GameTile({ game, favourite, opening, onPlay, onFavourite }: {
         <span className="gv__cover" ref={coverRef}>
           {!coverReady && <span className="gv__fallback" aria-hidden="true">{game.name.slice(0, 1).toUpperCase()}</span>}
           {cover && <img src={cover} alt="" decoding="async" data-loaded={coverReady} onLoad={() => setLoadedCover(cover)} onError={() => setCover('')} />}
-          {opening && <span className="gv__opening">Opening…</span>}
+          {opening ? (
+            <span className="gv__opening">Opening…</span>
+          ) : (
+            <span className="gv__name">{game.name}</span>
+          )}
         </span>
-        <span className="gv__name">{game.name}</span>
       </button>
       <button
         type="button" className="gv__favourite" aria-pressed={favourite}

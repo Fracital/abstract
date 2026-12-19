@@ -1,6 +1,19 @@
-import { ArrowUp, Hash, MessageCircle, Users } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowUp, Hash, MessageCircle, Search, Users } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { chatApi, ChatError, mergeMessages, type ChatUser, type Message } from './api'
+import { findItem, shopActions, useShopStore, type ShopItem } from './shopData'
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥']
+type ReactionsMap = Record<string, Record<string, number>>
+
+function loadReactions(storageKey: string): ReactionsMap {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
 
 export function Conversation({ user, direct, id, title, onAccount, onExpired }: {
   user: ChatUser | null; direct: boolean; id: string; title: string
@@ -13,6 +26,19 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [people, setPeople] = useState(true)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const reactKey = `abstract-v4:chat:react:${direct ? 'dm' : 'ch'}:${id}`
+  const [reactions, setReactions] = useState<ReactionsMap>(() => loadReactions(reactKey))
+  const shop = useShopStore()
+  const myDec = findItem(shop.equipped.avatar_decoration)
+  const myCol = findItem(shop.equipped.username_color)
+  const myTags = shop.equipped.name_tag.map(findItem).filter(Boolean) as ShopItem[]
+  const myNameStyle: CSSProperties | undefined = myCol
+    ? myCol.gradient
+      ? { backgroundImage: myCol.gradient, WebkitBackgroundClip: 'text', color: 'transparent' }
+      : { color: myCol.value }
+    : undefined
   const log = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const endpoint = '/' + (direct ? 'direct' : 'channels') + '/' + encodeURIComponent(id) + '/messages'
@@ -74,9 +100,25 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
       const message = await chatApi<Message>(endpoint, { text: draft.trim() })
       follow.current = true
       setMessages(old => mergeMessages(old, [message])); setDraft('')
+      shopActions.awardCoins(5)
     } catch (e) { report(e) }
     finally { setBusy(false) }
   }
+  function toggleReaction(msgId: string, emoji: string) {
+    setReactions(prev => {
+      const cur = { ...(prev[msgId] ?? {}) }
+      cur[emoji] = (cur[emoji] ?? 0) + 1
+      const next = { ...prev, [msgId]: cur }
+      try { localStorage.setItem(reactKey, JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
+  const filteredMessages = searchQuery.trim()
+    ? messages.filter(m =>
+        m.text.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+        m.user.username.toLowerCase().includes(searchQuery.trim().toLowerCase()),
+      )
+    : messages
   const authors = [...new Set([
     ...(direct && user ? [user.username, title] : []),
     ...messages.map(m => m.user.username),
@@ -85,8 +127,19 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
   return <div className="chat-convo-layout">
     <div className="chat-conversation">
       <header className="chat-heading"><h1><Icon size={20} />{title}</h1>
-        {user && <button className="chat-tool" aria-label="Toggle participants" title="Participants" aria-expanded={people} onClick={() => setPeople(!people)}><Users size={17} /></button>}
+        {user && (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="chat-tool" aria-label="Search messages" title="Search messages" aria-expanded={searchOpen} onClick={() => setSearchOpen(v => !v)}><Search size={16} /></button>
+            <button className="chat-tool" aria-label="Toggle participants" title="Participants" aria-expanded={people} onClick={() => setPeople(!people)}><Users size={17} /></button>
+          </div>
+        )}
       </header>
+      {searchOpen && user && (
+        <label className="chat-search">
+          <Search size={15} />
+          <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Filter messages in this conversation" autoFocus />
+        </label>
+      )}
       {error && <p className="chat-error" role="alert">{error}</p>}
       <div ref={log} className="chat-messages" role="log" aria-label="Messages" onScroll={e => {
         const el = e.currentTarget
@@ -95,10 +148,39 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
         {older && messages.length > 0 && <button className="chat-text-btn" disabled={loading} onClick={loadOlder}>Load older messages</button>}
         {!user ? <p className="chat-empty">Connect your chat account to read and send messages.</p> :
           loading && !messages.length ? <p role="status">Loading messages…</p> :
-          !error && !messages.length && <p className="chat-empty">No messages yet.</p>}
-        {messages.map(m => <article key={m.id} className="chat-message"><span className="chat-avatar">{m.user.username.slice(0,2).toUpperCase()}</span>
-          <div><strong>{m.user.username}</strong> <time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})}</time><p>{m.text}</p></div>
-        </article>)}
+          !error && !filteredMessages.length && <p className="chat-empty">{searchQuery.trim() ? 'No matching messages.' : 'No messages yet.'}</p>}
+        {filteredMessages.map(m => {
+          const isMe = user && m.user.username === user.username
+          const msgReacts = reactions[m.id] ?? {}
+          const reactEntries = Object.entries(msgReacts).filter(([, c]) => c > 0)
+          return <article key={m.id} className="chat-message">
+            <span className={`shop-avatar-wrap ${isMe && myDec ? `shop-dec--${myDec.value}` : ''}`}>
+              <span className="chat-avatar">{m.user.username.slice(0,2).toUpperCase()}</span>
+            </span>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+                <strong style={isMe ? myNameStyle : undefined}>{m.user.username}</strong>
+                {isMe && myTags.map(t => <span key={t.id} className="shop-tag">{t.value}</span>)}
+                <time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})}</time>
+                <span className="chat-react-bar" aria-label="Add reaction">
+                  {QUICK_REACTIONS.map(em => (
+                    <button key={em} type="button" onClick={() => toggleReaction(m.id, em)} title={`React ${em}`}>{em}</button>
+                  ))}
+                </span>
+              </div>
+              <p>{m.text}</p>
+              {reactEntries.length > 0 && (
+                <div className="chat-msg-reactions">
+                  {reactEntries.map(([em, count]) => (
+                    <button key={em} type="button" className="chat-react-pill" onClick={() => toggleReaction(m.id, em)}>
+                      {em} <span>{count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </article>
+        })}
       </div>
       {user ? <form className="chat-composer" onSubmit={send}>
         <textarea aria-label={'Message ' + title} value={draft} maxLength={4000} rows={1} disabled={busy} onChange={e => setDraft(e.target.value)}
@@ -113,12 +195,17 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
           <p className="chat-rail-empty">No participants yet.</p>
         ) : (
           <ul>
-            {authors.map(name => (
-              <li key={name}>
-                <span className="chat-avatar">{name.slice(0, 2).toUpperCase()}</span>
-                <span className="chat-participant-name">{name}</span>
-              </li>
-            ))}
+            {authors.map(name => {
+              const isMe = user && name === user.username
+              return (
+                <li key={name}>
+                  <span className={`shop-avatar-wrap ${isMe && myDec ? `shop-dec--${myDec.value}` : ''}`}>
+                    <span className="chat-avatar">{name.slice(0, 2).toUpperCase()}</span>
+                  </span>
+                  <span className="chat-participant-name" style={isMe ? myNameStyle : undefined}>{name}</span>
+                </li>
+              )
+            })}
           </ul>
         )}
       </aside>

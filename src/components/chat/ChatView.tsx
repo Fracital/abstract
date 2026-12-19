@@ -1,11 +1,15 @@
-import { AtSign, Hash, Inbox, Menu, Users, X } from 'lucide-react'
+import { AtSign, Hash, Inbox, Menu, Music2, ShoppingBag, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chatApi, ChatError, type Channel, type ChatUser, type Contact } from './api'
+import { ChatMusic } from './ChatMusic'
+import { ChatShop } from './ChatShop'
 import { Conversation } from './Conversation'
 import { Friends } from './Friends'
+import { findItem, useShopStore, type ShopItem } from './shopData'
 import './chat.css'
+import './shop.css'
 
-type Page = { kind: 'friends' } | { kind: 'direct' | 'channel'; id: string; title: string }
+type Page = { kind: 'friends' | 'shop' | 'music' } | { kind: 'direct' | 'channel'; id: string; title: string }
 const initialChannels: Channel[] = ['general', 'off-topic', 'projects'].map(id => ({ id, name: id }))
 
 export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; onAccount: () => void }) {
@@ -15,6 +19,10 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
   const [channels, setChannels] = useState<Channel[]>(initialChannels)
   const [rail, setRail] = useState(false)
   const [error, setError] = useState('')
+  const shop = useShopStore()
+  const myDec = findItem(shop.equipped.avatar_decoration)
+  const myCol = findItem(shop.equipped.username_color)
+  const myTags = shop.equipped.name_tag.map(findItem).filter(Boolean) as ShopItem[]
   const session = useRef<ChatUser | null>(null)
   const version = useRef(0)
   const expire = useCallback(() => {
@@ -59,10 +67,12 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
   return <section className={'workspace-shell chat-view' + (topBarHidden ? ' workspace-shell--compact' : '')} aria-label="Abstract Chat">
     <div className="chat-shell" data-rail={rail}>
       <nav aria-label="Chat spaces" className="chat-spaces">
-        <button aria-label="Direct messages" title="Direct messages" aria-pressed={inbox} onClick={() => { open({kind:'friends'}); setRail(true) }}><AtSign size={20}/></button>
-        <button aria-label="Abstract channels" title="Abstract channels" aria-pressed={!inbox} onClick={() => {
+        <button aria-label="Direct messages" title="Direct messages" aria-pressed={inbox && page.kind !== 'shop' && page.kind !== 'music'} onClick={() => { open({kind:'friends'}); setRail(true) }}><AtSign size={20}/></button>
+        <button aria-label="Abstract channels" title="Abstract channels" aria-pressed={page.kind === 'channel'} onClick={() => {
           const c = channels[0]; if (c) { open({kind:'channel',id:c.id,title:c.name}); setRail(true) }
         }}><Hash size={20}/></button>
+        <button aria-label="Shop" title="Shop" aria-pressed={page.kind === 'shop'} onClick={() => open({kind:'shop'})}><ShoppingBag size={19}/></button>
+        <button aria-label="Music" title="Music" aria-pressed={page.kind === 'music'} onClick={() => open({kind:'music'})}><Music2 size={19}/></button>
       </nav>
       <aside className="chat-rail" aria-label={inbox ? 'Direct messages' : 'Channels'}>
         <header><h2>{inbox ? 'Direct messages' : 'Abstract'}</h2><button className="chat-tool chat-mobile" aria-label="Close chat navigation" onClick={() => setRail(false)}><X size={17}/></button></header>
@@ -76,10 +86,14 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
         </nav>
         <div className="chat-rail-footer">
           <button className="chat-profile" onClick={onAccount}>
-            <span className="chat-avatar">{(user?.username || 'G').slice(0, 1).toUpperCase()}</span>
+            <span className={`shop-avatar-wrap ${myDec ? `shop-dec--${myDec.value}` : ''}`}>
+              <span className="chat-avatar">{(user?.username || 'G').slice(0, 1).toUpperCase()}</span>
+            </span>
             <span className="chat-profile-text">
-              <strong>{user?.username || 'Guest'}</strong>
-              <small>{user ? 'Chat account' : 'Sign in'}</small>
+              <strong style={myCol ? (myCol.gradient ? { backgroundImage: myCol.gradient, WebkitBackgroundClip: 'text', color: 'transparent' } : { color: myCol.value }) : undefined}>
+                {user?.username || 'Guest'}
+              </strong>
+              <small>{user ? (myTags.length ? myTags.map(t => t.value).join(' · ') : `${shop.coins.toLocaleString()} coins`) : 'Sign in'}</small>
             </span>
           </button>
         </div>
@@ -87,8 +101,12 @@ export function ChatView({ topBarHidden, onAccount }: { topBarHidden: boolean; o
       <div className="chat-content">
         <button className="chat-mobile chat-text-btn" onClick={() => setRail(true)}><Menu size={16}/>Conversations</button>
         {error && <p className="chat-error" role="alert">{error}</p>}
-        {page.kind === 'friends' ? <Friends user={user} contacts={contacts} refresh={refresh} onMessage={c => open({kind:'direct', id:c.id,title:c.username})} onAccount={onAccount}/> :
-          <Conversation key={page.kind+page.id+(user?.id || '')} user={user} id={page.id} title={page.title} direct={page.kind==='direct'} onAccount={onAccount} onExpired={expire}/>}
+        {page.kind === 'shop' ? <ChatShop user={user} /> :
+          page.kind === 'music' ? <ChatMusic /> :
+          page.kind === 'friends' ? <Friends user={user} contacts={contacts} refresh={refresh} onMessage={c => open({kind:'direct', id:c.id,title:c.username})} onAccount={onAccount}/> :
+          (page.kind === 'direct' || page.kind === 'channel') && (
+            <Conversation key={page.kind+page.id+(user?.id || '')} user={user} id={page.id} title={page.title} direct={page.kind==='direct'} onAccount={onAccount} onExpired={expire}/>
+          )}
       </div>
     </div>
   </section>
