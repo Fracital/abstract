@@ -2,9 +2,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleChat } from './chat.ts'
 import { handleMusic } from './music.ts'
 import { sendRobloxCovers, sendRobloxLauncher } from './roblox.ts'
+import { handleVqd } from './vqd.ts'
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const pathname = (req.url ?? '/').split('?')[0]
+
+  if (pathname === '/api/vqd' && req.method === 'GET') {
+    await handleVqd(req, res)
+    return true
+  }
 
   if (pathname === '/api/chat' && req.method === 'POST') {
     await handleChat(req, res)

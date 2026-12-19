@@ -1,19 +1,34 @@
+import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_MESSAGES, AI_MAX_OUTPUT_TOKENS, aiByteLength, findAiModel, type AiModel, type AiTurn } from '../src/lib/ai-config.ts'
-import { limitOpenAiStream } from './openai-stream.ts'
+import { BROWSER_JA3, BROWSER_UA, CHROME_H2, captureResponseCookies, ensureSession, getCookieString, getCycleTLS } from './cycleclient.ts'
+import { getFeVersion } from './fe-version.ts'
+import { AI_DEFAULT_MODEL, AI_MAX_CONTEXT_BYTES, AI_MAX_MESSAGES, aiByteLength, findAiModel, type AiTurn } from '../src/lib/ai-config.ts'
 
-const ROUTERA_BASE = 'https://api.routera.one/v1'
 const MAX_BODY_BYTES = 160 * 1024
+
+function randomHex(len: number): string {
+  const bytes = new Uint8Array(len / 2)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
+
+function buildFeSignals(): string {
+  return Buffer.from(JSON.stringify({
+    start: Date.now(),
+    events: [
+      { name: 'startNewChat_free', delta: 30 + Math.floor(Math.random() * 50) },
+      { name: 'action', delta: 500 + Math.floor(Math.random() * 500), trusted: true },
+    ],
+    end: 1000 + Math.floor(Math.random() * 2000),
+  })).toString('base64')
+}
 
 function sendError(res: ServerResponse, status: number, error: string) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify({ error }))
 }
 
-async function readBody(req: IncomingMessage) {
+async function readBody(req: IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = []
   let bytes = 0
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -40,52 +55,121 @@ function validateTurns(value: unknown): AiTurn[] | null {
   return turns[0].role === 'user' && turns.at(-1)?.role === 'user' ? turns : null
 }
 
+/** goose.ai-powered Duck.ai chat proxy (no API key required). */
 export async function handleChat(req: IncomingMessage, res: ServerResponse) {
-  let messages: AiTurn[] | null
-  let model: AiModel | undefined = AI_DEFAULT_MODEL
+  let messages: AiTurn[] | null = null
+  let vqdHash = ''
+  let modelId: string = AI_DEFAULT_MODEL.id
+
   try {
     const raw = await readBody(req)
     if (raw === null) return sendError(res, 413, 'The request is too large.')
-    const payload = JSON.parse(raw)
+    const payload = JSON.parse(raw) as { messages?: unknown; model?: unknown; vqdHash?: unknown }
     messages = validateTurns(payload?.messages)
-    if (payload?.model !== undefined) model = findAiModel(payload.model)
+    vqdHash = typeof payload?.vqdHash === 'string' ? payload.vqdHash : ''
+    const found = payload?.model !== undefined ? findAiModel(payload.model) : AI_DEFAULT_MODEL
+    if (!found) return sendError(res, 400, 'Select an available AI model.')
+    modelId = found.id
   } catch {
     if (!res.destroyed) sendError(res, 400, 'Invalid chat request.')
     return
   }
+
   if (!messages) return sendError(res, 400, 'Send a valid chat history under 24 KB.')
-  if (!model) return sendError(res, 400, 'Select an available AI model.')
+  if (!vqdHash) return sendError(res, 400, 'Missing browser challenge hash.')
 
-  const key = process.env.ROUTERA_API_KEY?.trim() || process.env.ai_key?.trim()
-  if (!key) return sendError(res, 503, 'Abstract AI is not configured. Set ai_key or ROUTERA_API_KEY on the server.')
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-store',
+    connection: 'keep-alive',
+  })
 
-  const controller = new AbortController()
-  res.once('close', () => controller.abort())
   try {
-    const anthropic = model.protocol === 'anthropic'
-    const cap = anthropic ? { max_tokens: AI_MAX_OUTPUT_TOKENS } : { max_completion_tokens: AI_MAX_OUTPUT_TOKENS }
-    const upstream = await fetch(`${ROUTERA_BASE}/${anthropic ? 'messages' : 'chat/completions'}`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'text/event-stream',
-        authorization: `Bearer ${key}`,
-        ...(anthropic ? { 'anthropic-version': '2023-06-01' } : {}),
-      },
-      body: JSON.stringify({ model: model.id, ...cap, stream: true, messages }),
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
+    await ensureSession()
+    const feVersion = await getFeVersion()
+    const client = await getCycleTLS()
+    const cookies = getCookieString()
+
+    const duckMessages = messages.map(m => ({
+      role: m.role,
+      content: m.role === 'user' ? [{ type: 'text', text: m.content }] : m.content,
+    }))
+
+    const requestBody = JSON.stringify({
+      model: modelId,
+      messages: duckMessages,
+      canUseTools: true,
+      reasoningEffort: 'none',
+      canUseApproxLocation: null,
+      canDelegateImageGeneration: null,
+      replySuggestionsVersion: 1,
+      canShowGreeting: false,
     })
-    if (!upstream.ok || !upstream.body || !upstream.headers.get('content-type')?.includes('text/event-stream')) {
-      await upstream.body?.cancel()
-      if (upstream.status === 429) return sendError(res, 429, 'Routera is busy. Try again in a moment.')
-      return sendError(res, 502, 'Routera could not answer this request.')
+
+    const chatRes = await client.post('https://duckduckgo.com/duckchat/v1/chat', {
+      body: requestBody,
+      ja3: BROWSER_JA3,
+      userAgent: BROWSER_UA,
+      http2Fingerprint: CHROME_H2,
+      timeout: 60000,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+        Origin: 'https://duckduckgo.com',
+        Referer: 'https://duckduckgo.com/',
+        'X-Vqd-Hash-1': vqdHash,
+        'x-duckai-continuation': 'resubmit-context',
+        'x-duckai-consent-purposes': 'user-location,image-generation,web-search',
+        'x-duckai-tool-approval': 'web-search',
+        'x-duckai-response-id': randomUUID(),
+        'x-fe-version': feVersion,
+        'x-fe-signals': buildFeSignals(),
+        'x-ddg-journey-id': randomHex(32),
+        'Sec-Fetch-Dest': 'empty',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Site': 'same-origin',
+        'Sec-GPC': '1',
+        Priority: 'u=0',
+        ...(cookies ? { Cookie: cookies } : {}),
+      },
+    })
+
+    captureResponseCookies(chatRes.headers as Record<string, unknown>)
+
+    if (chatRes.status !== 200) {
+      const errText = typeof chatRes.data === 'string' ? chatRes.data : JSON.stringify(chatRes.data)
+      res.write(`data: ${JSON.stringify({ error: `duck.ai ${chatRes.status}: ${errText?.slice(0, 300) || 'unknown'}` })}\n\n`)
+      res.end('data: [DONE]\n\n')
+      return
     }
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' })
-    const stream = anthropic
-      ? Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>)
-      : Readable.from(limitOpenAiStream(upstream.body))
-    await pipeline(stream, res)
-  } catch {
-    if (!res.headersSent && !res.destroyed) sendError(res, 502, 'The connection to Routera was interrupted.')
+
+    const rawVqdHeader = (chatRes.headers['x-vqd-hash-1'] || chatRes.headers['X-Vqd-Hash-1'] || '') as string | string[]
+    const rawNextVqd = Array.isArray(rawVqdHeader) ? rawVqdHeader[0] : rawVqdHeader
+    const body = typeof chatRes.data === 'string' ? chatRes.data : await chatRes.text()
+
+    for (const line of body.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data: ')) continue
+      const data = trimmed.slice(6).trim()
+      if (data === '[DONE]') break
+      if (!data || data.startsWith('[')) continue
+      try {
+        const parsed = JSON.parse(data) as { role?: string; message?: string }
+        if (parsed.role === 'assistant' && parsed.message) {
+          res.write(`data: ${JSON.stringify({ message: parsed.message })}\n\n`)
+        }
+      } catch {}
+    }
+
+    if (rawNextVqd) res.write(`data: ${JSON.stringify({ nextVqdRaw: rawNextVqd })}\n\n`)
+    res.end('data: [DONE]\n\n')
+  } catch (err) {
+    if (!res.destroyed) {
+      res.write(`data: ${JSON.stringify({ error: err instanceof Error ? err.message : 'goose.ai request failed' })}\n\n`)
+      res.end('data: [DONE]\n\n')
+    }
   }
 }

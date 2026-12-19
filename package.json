@@ -15,6 +15,7 @@
     "@mercuryworkshop/epoxy-transport": "^3.0.2",
     "@mercuryworkshop/wisp-js": "^0.5.4",
     "@sysce/stomp": "^4.2.0-nightly.202612162058.g97935df",
+    "cycletls": "^2.0.5",
     "js-tiktoken": "1.0.21",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

@@ -6,6 +6,24 @@ import { findItem, shopActions, useShopStore, type ShopItem } from './shopData'
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥']
 type ReactionsMap = Record<string, Record<string, number>>
 
+function friendlyTime(iso: string): string {
+  const d = new Date(iso)
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const today = new Date()
+  const yesterday = new Date(Date.now() - 86_400_000)
+  if (d.toDateString() === today.toDateString()) return `today at ${t}`
+  if (d.toDateString() === yesterday.toDateString()) return `yesterday at ${t}`
+  return `${d.toLocaleDateString()} ${t}`
+}
+
+function shortClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+function dayLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })
+}
+
 function loadReactions(storageKey: string): ReactionsMap {
   try {
     const parsed = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
@@ -149,37 +167,62 @@ export function Conversation({ user, direct, id, title, onAccount, onExpired }: 
         {!user ? <p className="chat-empty">Connect your chat account to read and send messages.</p> :
           loading && !messages.length ? <p role="status">Loading messages…</p> :
           !error && !filteredMessages.length && <p className="chat-empty">{searchQuery.trim() ? 'No matching messages.' : 'No messages yet.'}</p>}
-        {filteredMessages.map(m => {
-          const isMe = user && m.user.username === user.username
+        {filteredMessages.map((m, idx) => {
+          const prev = filteredMessages[idx - 1]
+          const sameDay = prev && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString()
+          const grouped = Boolean(
+            sameDay &&
+            prev.user.username === m.user.username &&
+            new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000,
+          )
+          const isMe = Boolean(user && m.user.username === user.username)
+          const mentionsMe = Boolean(user && !isMe && m.text.toLowerCase().includes('@' + user.username.toLowerCase()))
           const msgReacts = reactions[m.id] ?? {}
           const reactEntries = Object.entries(msgReacts).filter(([, c]) => c > 0)
-          return <article key={m.id} className="chat-message">
-            <span className={`shop-avatar-wrap ${isMe && myDec ? `shop-dec--${myDec.value}` : ''}`}>
-              <span className="chat-avatar">{m.user.username.slice(0,2).toUpperCase()}</span>
-            </span>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
-                <strong style={isMe ? myNameStyle : undefined}>{m.user.username}</strong>
-                {isMe && myTags.map(t => <span key={t.id} className="shop-tag">{t.value}</span>)}
-                <time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})}</time>
-                <span className="chat-react-bar" aria-label="Add reaction">
+          return (
+            <div key={m.id}>
+              {!sameDay && (
+                <div className="bz-divider" role="separator">
+                  <span>{dayLabel(m.createdAt)}</span>
+                </div>
+              )}
+              <article className={`bz-row ${grouped ? 'bz-row--grouped' : ''} ${mentionsMe ? 'bz-row--ping' : ''}`}>
+                <div className="bz-gutter">
+                  {grouped ? (
+                    <time className="bz-gutter-time" dateTime={m.createdAt}>{shortClock(m.createdAt)}</time>
+                  ) : (
+                    <span className={`shop-avatar-wrap ${isMe && myDec ? `shop-dec--${myDec.value}` : ''}`}>
+                      <span className="chat-avatar bz-avatar">{m.user.username.slice(0, 2).toUpperCase()}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="bz-body">
+                  {!grouped && (
+                    <div className="bz-meta">
+                      <strong style={isMe ? myNameStyle : undefined}>{m.user.username}</strong>
+                      {isMe && myTags.map(t => <span key={t.id} className="shop-tag">{t.value}</span>)}
+                      <time dateTime={m.createdAt}>{friendlyTime(m.createdAt)}</time>
+                    </div>
+                  )}
+                  <p className="bz-text">{m.text}</p>
+                  {reactEntries.length > 0 && (
+                    <div className="chat-msg-reactions">
+                      {reactEntries.map(([em, count]) => (
+                        <button key={em} type="button" className="chat-react-pill" onClick={() => toggleReaction(m.id, em)}>
+                          {em} <span>{count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="bz-toolbar" aria-label="Message actions">
                   {QUICK_REACTIONS.map(em => (
                     <button key={em} type="button" onClick={() => toggleReaction(m.id, em)} title={`React ${em}`}>{em}</button>
                   ))}
-                </span>
-              </div>
-              <p>{m.text}</p>
-              {reactEntries.length > 0 && (
-                <div className="chat-msg-reactions">
-                  {reactEntries.map(([em, count]) => (
-                    <button key={em} type="button" className="chat-react-pill" onClick={() => toggleReaction(m.id, em)}>
-                      {em} <span>{count}</span>
-                    </button>
-                  ))}
                 </div>
-              )}
+              </article>
             </div>
-          </article>
+          )
         })}
       </div>
       {user ? <form className="chat-composer" onSubmit={send}>
