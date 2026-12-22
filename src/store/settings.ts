@@ -115,7 +115,7 @@ const DEFAULTS: V3Settings = {
   confirmBeforeLeaving: false,
   panicKey: '',
   panicUrl: 'https://classroom.google.com',
-  proxyEngine: 'powermouse',
+  proxyEngine: 'dynamo',
   dynamoTransport: 'conduit',
   dynamoCodec: 'xor',
   wispServer: '',

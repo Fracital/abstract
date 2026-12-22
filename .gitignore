@@ -9,3 +9,4 @@ build/
 graphify-out/
 .waf/
 *.tsbuildinfo
+backend/target

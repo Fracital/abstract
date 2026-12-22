@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, Settings, User } from 'lucide-react'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { useV3Settings } from '../store/settings'
 import { BrowserBar } from './BrowserBar'
-import { MusicSearch } from './MusicView'
+import { MusicSearch } from './MusicSearch'
 import type { SettingsTab } from './SettingsPage'
 import './TopBar.css'
 

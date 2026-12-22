@@ -6,6 +6,14 @@ function toRgb(hex: string) {
   return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255] as const
 }
 
+function isLowEndDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const cores = navigator.hardwareConcurrency ?? 8
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8
+  const isCrOS = /\bCrOS\b/i.test(navigator.userAgent)
+  return cores <= 4 || mem <= 4 || (isCrOS && cores <= 6)
+}
+
 export function SilkBackground({ colors, lightMode, paused }: {
   colors: readonly [string, string, string]
   lightMode: boolean
@@ -16,8 +24,10 @@ export function SilkBackground({ colors, lightMode, paused }: {
   settings.current = { colors: palette, lightMode, paused }
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<ReturnType<typeof mountSilk>>(null)
+  const skipWebGL = useMemo(() => isLowEndDevice(), [])
 
   useEffect(() => {
+    if (skipWebGL) return
     const canvas = canvasRef.current
     const background = canvas?.parentElement
     if (!canvas || !background) return
@@ -44,7 +54,7 @@ export function SilkBackground({ colors, lightMode, paused }: {
       canvas.removeEventListener('webglcontextrestored', start)
       stop()
     }
-  }, [])
+  }, [skipWebGL])
 
   useEffect(() => { rendererRef.current?.update() }, [palette, lightMode, paused])
 

@@ -8,6 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --experimental-strip-types api/server.ts",
+    "build:rust": "cargo build --manifest-path backend/Cargo.toml --release",
+    "start:rust": "./backend/target/release/abstract-server",
+    "bench": "node scripts/benchmark.mjs",
     "waf:update": "node scripts/update-blocklists.mjs",
     "test": "node --test"
   },

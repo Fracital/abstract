@@ -46,11 +46,8 @@ export function PowerFrame({ tabId, url, nav, visible }: { tabId: number; url: s
   useEffect(() => {
     const frame = frameRef.current?.element
     if (!ready || !visible || !frame) return
-    // A document can become visible while requests are still holding its load event.
-    const apply = () => hideScrollbars(frame)
-    apply()
-    const timer = window.setInterval(apply, 250)
-    return () => window.clearInterval(timer)
+    const raf = window.requestAnimationFrame(() => hideScrollbars(frame))
+    return () => window.cancelAnimationFrame(raf)
   }, [ready, visible])
 
   useEffect(() => {

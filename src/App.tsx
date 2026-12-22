@@ -1,17 +1,20 @@
-import { useState } from 'react'
-import { ChatView } from './components/chat/ChatView'
-import { BrowserView } from './components/BrowserView'
-import { DuckAiView } from './components/DuckAiView'
+import { lazy, Suspense, useState } from 'react'
 import { DynamicIsland } from './components/DynamicIsland'
-import { GamesView } from './components/GamesView'
 import { HomePage } from './components/HomePage'
-import { MiniPlayer, MusicView } from './components/MusicView'
-import { SettingsPage, type SettingsTab } from './components/SettingsPage'
+import { type SettingsTab } from './components/SettingsPage'
 import { Sidebar, type NavId } from './components/Sidebar'
 import { SilkBackground } from './components/SilkBackground'
 import { TopBar } from './components/TopBar'
 import { browserActions } from './store/browser'
 import { ACCENTS, useV3Settings } from './store/settings'
+
+const BrowserView = lazy(() => import('./components/BrowserView').then((m) => ({ default: m.BrowserView })))
+const GamesView = lazy(() => import('./components/GamesView').then((m) => ({ default: m.GamesView })))
+const MusicView = lazy(() => import('./components/MusicView').then((m) => ({ default: m.MusicView })))
+const MiniPlayer = lazy(() => import('./components/MusicPlayerBar').then((m) => ({ default: m.MiniPlayer })))
+const ChatView = lazy(() => import('./components/chat/ChatView').then((m) => ({ default: m.ChatView })))
+const DuckAiView = lazy(() => import('./components/DuckAiView').then((m) => ({ default: m.DuckAiView })))
+const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 export default function App() {
   const settings = useV3Settings()
@@ -60,25 +63,29 @@ export default function App() {
         musicSearch={musicVisible ? { value: musicQuery, onChange: setMusicQuery } : undefined}
       />
       <main className="canvas">
-        {(browserVisible || settings.holdTabs) && (
-          <div hidden={!browserVisible}>
-            <BrowserView topBarHidden={topBarHidden} visible={browserVisible} />
-          </div>
-        )}
-        {modalTab ? (
-          <SettingsPage initialTab={modalTab} onClose={() => setModalTab(null)} />
-        ) : (
-          <>
-            {active === 'home' && <HomePage onBrowse={openInBrowser} />}
-            {active === 'games' && <GamesView topBarHidden={topBarHidden} />}
-            {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
-            {active === 'chat' && <ChatView topBarHidden={topBarHidden} onAccount={() => setModalTab('account')} />}
-            {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
-          </>
-        )}
+        <Suspense fallback={null}>
+          {(browserVisible || settings.holdTabs) && (
+            <div hidden={!browserVisible}>
+              <BrowserView topBarHidden={topBarHidden} visible={browserVisible} />
+            </div>
+          )}
+          {modalTab ? (
+            <SettingsPage initialTab={modalTab} onClose={() => setModalTab(null)} />
+          ) : (
+            <>
+              {active === 'home' && <HomePage onBrowse={openInBrowser} />}
+              {active === 'games' && <GamesView topBarHidden={topBarHidden} />}
+              {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
+              {active === 'chat' && <ChatView topBarHidden={topBarHidden} onAccount={() => setModalTab('account')} />}
+              {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
+            </>
+          )}
+        </Suspense>
       </main>
       {!settings.dynamicIsland && active !== 'music' && settings.musicPlayer && (
-        <MiniPlayer onOpenMusic={() => selectPage('music')} />
+        <Suspense fallback={null}>
+          <MiniPlayer onOpenMusic={() => selectPage('music')} />
+        </Suspense>
       )}
     </div>
   )

@@ -17,7 +17,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react'
-import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { activityActions, useActivityStore } from '../store/activity'
 import { useBrowserStore } from '../store/browser'
@@ -140,20 +139,15 @@ export function DynamicIsland({
 
   return (
     <div className="di-wrap" role="region" aria-label="Dynamic Island">
-      <motion.div
+      <div
         className={`di-notch ${expanded ? 'di-notch--expanded' : ''}`}
-        initial={false}
-        animate={{
+        style={{
           width: expanded ? expandedWidth : compactWidth,
           height: expanded ? expandedHeight : 36,
           borderBottomLeftRadius: expanded ? 28 : 18,
           borderBottomRightRadius: expanded ? 28 : 18,
+          transitionDuration: reduceMotion ? '0.01ms' : undefined,
         }}
-        transition={
-          reduceMotion
-            ? { duration: 0.01 }
-            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.85 }
-        }
         onMouseEnter={() => setExpanded(true)}
         onMouseLeave={() => setExpanded(false)}
         onFocus={() => setExpanded(true)}
@@ -495,7 +489,7 @@ export function DynamicIsland({
             </div>
           )}
         </div>
-      </motion.div>
+      </div>
     </div>
   )
 }

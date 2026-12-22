@@ -1,4 +1,4 @@
-import { Clock, Compass, Heart, ListMusic, ListPlus, Play, Plus, Search, Trash2 } from 'lucide-react'
+import { Clock, Compass, Heart, ListMusic, ListPlus, Play, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   fetchMusicBrowse,
@@ -16,27 +16,13 @@ import {
   type MusicTrack,
 } from '../store/music'
 import { EqBars, PlayerDock, TrackArt } from './MusicPlayerBar'
+import { MusicSearch } from './MusicSearch'
 import './MusicView.css'
 
 export { MiniPlayer } from './MusicPlayerBar'
+export { MusicSearch }
 
 type View = 'browse' | 'liked' | 'queue' | `pl:${string}`
-
-export function MusicSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <label className="mv-search">
-      <Search size={15} aria-hidden="true" />
-      <input
-        type="search"
-        aria-label="Search music"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Search music"
-        spellCheck={false}
-      />
-    </label>
-  )
-}
 
 export function MusicView({ topBarHidden, query, onSearch }: {
   topBarHidden: boolean

@@ -86,10 +86,8 @@ export function DynamoFrame({
   useEffect(() => {
     const iframe = iframeRef.current
     if (!ready || !visible || !iframe) return
-    const apply = () => hideScrollbars(iframe)
-    apply()
-    const timer = window.setInterval(apply, 250)
-    return () => window.clearInterval(timer)
+    const raf = window.requestAnimationFrame(() => hideScrollbars(iframe))
+    return () => window.cancelAnimationFrame(raf)
   }, [ready, visible])
 
   useEffect(() => {

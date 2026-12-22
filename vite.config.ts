@@ -49,8 +49,10 @@ function apiMiddleware(): Plugin {
     configureServer: install,
     configurePreviewServer: install,
     closeBundle() {
-      // Ship the proxy bundle with the build so the VPS only needs dist/
+      // Ship the proxy bundles with the build so the Rust/Node server only needs dist/
       if (existsSync(STOMP_DIR)) copyDir(STOMP_DIR, path.join('dist', 'stomp'))
+      const dynamoDist = path.join(process.cwd(), 'node_modules', 'dynamo-proxy', 'dist')
+      if (existsSync(dynamoDist)) copyDir(dynamoDist, path.join('dist', 'dynamo'))
       if (existsSync(EPOXY_FILE)) {
         mkdirSync(path.join('dist', 'epoxy'), { recursive: true })
         cpSync(EPOXY_FILE, path.join('dist', 'epoxy', 'index.mjs'))
@@ -74,5 +76,21 @@ export default defineConfig(({ mode }) => {
   for (const [key, value] of Object.entries(env)) process.env[key] ??= value
   // Keep server credentials private, including older names that start with VITE_.
   const chatProxy = { '/chat-api': { target: 'http://127.0.0.1:8091', timeout: 0 } }
-  return { envPrefix: 'PUBLIC_', plugins: [react(), apiMiddleware()], server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.waf/**', '**/alerts.sqlite*'] }, proxy: chatProxy }, preview: { proxy: chatProxy } }
+  return {
+    envPrefix: 'PUBLIC_',
+    plugins: [react(), apiMiddleware()],
+    build: {
+      target: 'es2022',
+      cssCodeSplit: true,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'react-vendor': ['react', 'react-dom'],
+          },
+        },
+      },
+    },
+    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.waf/**', '**/alerts.sqlite*'] }, proxy: chatProxy },
+    preview: { proxy: chatProxy },
+  }
 })
