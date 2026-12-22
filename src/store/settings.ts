@@ -7,6 +7,9 @@ export type AccentId = 'default' | 'slate' | 'ember' | 'moss' | 'rose' | 'violet
 export type FontId = 'lexend' | 'inter' | 'mono' | 'system'
 export type UiScale = 'compact' | 'default' | 'large'
 export type LaunchMode = 'off' | 'about:blank' | 'blob'
+export type ProxyEngine = 'powermouse' | 'dynamo'
+export type DynamoTransport = 'conduit' | 'auto'
+export type DynamoCodec = 'xor' | 'plain'
 
 export type LocalAccount = {
   username: string
@@ -22,6 +25,7 @@ export type V3Settings = {
   // General
   searchEngine: SearchEngine
   musicPlayer: boolean
+  dynamicIsland: boolean
   widgetMode: WidgetMode
   clock24h: boolean
   showSeconds: boolean
@@ -46,6 +50,9 @@ export type V3Settings = {
   panicKey: string
   panicUrl: string
   // Proxy
+  proxyEngine: ProxyEngine
+  dynamoTransport: DynamoTransport
+  dynamoCodec: DynamoCodec
   wispServer: string
   catchPopups: boolean
   holdTabs: boolean
@@ -87,6 +94,7 @@ const KEY = 'abstract-v4:settings:v2'
 const DEFAULTS: V3Settings = {
   searchEngine: 'google',
   musicPlayer: true,
+  dynamicIsland: true,
   widgetMode: 'quotes',
   clock24h: false,
   showSeconds: false,
@@ -107,6 +115,9 @@ const DEFAULTS: V3Settings = {
   confirmBeforeLeaving: false,
   panicKey: '',
   panicUrl: 'https://classroom.google.com',
+  proxyEngine: 'powermouse',
+  dynamoTransport: 'conduit',
+  dynamoCodec: 'xor',
   wispServer: '',
   catchPopups: false,
   holdTabs: false,

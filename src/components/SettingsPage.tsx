@@ -19,8 +19,11 @@ import {
   updateV3Settings,
   useV3Settings,
   type AccentId,
+  type DynamoCodec,
+  type DynamoTransport,
   type FontId,
   type LaunchMode,
+  type ProxyEngine,
   type SearchEngine,
   type TabCloak,
   type UiScale,
@@ -335,6 +338,13 @@ export function SettingsPage({
               )}
 
               <ToggleTile
+                title="Dynamic Island"
+                desc="Curved top notch showing live music, active games, and status"
+                on={s.dynamicIsland}
+                onChange={(dynamicIsland) => updateV3Settings({ dynamicIsland })}
+              />
+
+              <ToggleTile
                 title="Music player"
                 desc="Show mini playback controls when music is queued"
                 on={s.musicPlayer}
@@ -538,14 +548,77 @@ export function SettingsPage({
 
           {tab === 'proxy' && (
             <div className="sm-bento">
-              <div className="sm-card sm-card--span2">
-                <span className="sm-card__title">powerMouse</span>
-                <span className="sm-card__desc">Loads websites through the Epoxy transport and Wisp relay.</span>
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Proxy engine</span>
+                  <span className="sm-card__desc">
+                    {s.proxyEngine === 'dynamo'
+                      ? 'Dynamo: lightweight, high-fidelity service-worker proxy engine.'
+                      : 'powerMouse (STomp): loads websites through Epoxy transport and Wisp relay.'}
+                  </span>
+                </div>
+                <div className="sm-seg">
+                  {([
+                    ['powermouse', 'powerMouse'],
+                    ['dynamo', 'Dynamo'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`sm-seg__btn ${s.proxyEngine === id ? 'sm-seg__btn--on' : ''}`}
+                      onClick={() => updateV3Settings({ proxyEngine: id as ProxyEngine })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {s.proxyEngine === 'dynamo' && (
+                <>
+                  <div className="sm-card sm-card--row">
+                    <div className="sm-card__text">
+                      <span className="sm-card__title">Dynamo transport</span>
+                      <span className="sm-card__desc">Conduit uses Epoxy over Wisp; Relay uses HTTP/mux</span>
+                    </div>
+                    <Dropdown
+                      label="Dynamo transport"
+                      value={s.dynamoTransport}
+                      options={[
+                        { value: 'conduit', label: 'Conduit (Epoxy)' },
+                        { value: 'auto', label: 'Relay (Auto)' },
+                      ]}
+                      onChange={(dynamoTransport) =>
+                        updateV3Settings({ dynamoTransport: dynamoTransport as DynamoTransport })
+                      }
+                    />
+                  </div>
+
+                  <div className="sm-card sm-card--row">
+                    <div className="sm-card__text">
+                      <span className="sm-card__title">Dynamo URL codec</span>
+                      <span className="sm-card__desc">How proxied origins appear in URLs</span>
+                    </div>
+                    <Dropdown
+                      label="Dynamo URL codec"
+                      value={s.dynamoCodec}
+                      options={[
+                        { value: 'xor', label: 'XOR (obfuscated)' },
+                        { value: 'plain', label: 'Plain' },
+                      ]}
+                      onChange={(dynamoCodec) =>
+                        updateV3Settings({ dynamoCodec: dynamoCodec as DynamoCodec })
+                      }
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="sm-card sm-card--span2">
                 <span className="sm-card__title">Custom Wisp server</span>
-                <span className="sm-card__desc">Reload Abstract after changing the relay.</span>
+                <span className="sm-card__desc">
+                  Used by powerMouse and Dynamo Conduit. Leave blank for the built-in relay.
+                </span>
                 <input
                   className="sm-field"
                   placeholder="wss://example.com/wisp/ (leave blank for default)"
@@ -572,20 +645,28 @@ export function SettingsPage({
           {tab === 'credits' && (
             <div className="sm-bento">
               <div className="sm-card">
+                <span className="sm-card__title">Astrine Works / Dynamo</span>
+                <a href="https://github.com/astrine-works/dynamo" target="_blank" rel="noopener noreferrer">High-fidelity proxy engine option</a>
+              </div>
+              <div className="sm-card">
                 <span className="sm-card__title">Fracital / powerMouse</span>
                 <span className="sm-card__desc">Primary web proxy engine</span>
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">Mercury Workshop</span>
-                <span className="sm-card__desc">Wisp & Scramjet</span>
+                <span className="sm-card__desc">Wisp, Epoxy & Scramjet</span>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">x8rr / dynamic-notch</span>
+                <a href="https://github.com/x8rr/dynamic-notch" target="_blank" rel="noopener noreferrer">Curved Dynamic Island notch design</a>
+              </div>
+              <div className="sm-card">
+                <span className="sm-card__title">x8rr / cherri-v3</span>
+                <a href="https://github.com/x8rr/cherri-v3" target="_blank" rel="noopener noreferrer">Music API, chat shop & cosmetics</a>
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">Stoat for Web</span>
                 <a href="https://github.com/stoatchat/for-web" target="_blank" rel="noopener noreferrer">Chat layout reference</a>
-              </div>
-              <div className="sm-card">
-                <span className="sm-card__title">x8rr / cherri-v3</span>
-                <a href="https://github.com/x8rr/cherri-v3" target="_blank" rel="noopener noreferrer">Chat shop & cosmetics inspiration</a>
               </div>
               <div className="sm-card">
                 <span className="sm-card__title">x8rr / goose.ai</span>

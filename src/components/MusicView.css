@@ -2,6 +2,10 @@
   grid-template-columns: var(--workspace-rail) minmax(0, 1fr);
 }
 
+.app[data-island] .mv-shell:not(.workspace-shell--compact) {
+  --workspace-top: 102px;
+}
+
 .mv-side { user-select: none; }
 .mv-mobile { display: none; }
 

@@ -12,12 +12,15 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@mercuryworkshop/epoxy-tls": "^2.1.20-1",
     "@mercuryworkshop/epoxy-transport": "^3.0.2",
     "@mercuryworkshop/wisp-js": "^0.5.4",
     "@sysce/stomp": "^4.2.0-nightly.202612162058.g97935df",
     "cycletls": "^2.0.5",
+    "dynamo-proxy": "^0.5.0",
     "js-tiktoken": "1.0.21",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

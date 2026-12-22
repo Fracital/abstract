@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChatView } from './components/chat/ChatView'
 import { BrowserView } from './components/BrowserView'
 import { DuckAiView } from './components/DuckAiView'
+import { DynamicIsland } from './components/DynamicIsland'
 import { GamesView } from './components/GamesView'
 import { HomePage } from './components/HomePage'
 import { MiniPlayer, MusicView } from './components/MusicView'
@@ -37,8 +38,17 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className="app" data-island={settings.dynamicIsland ? '' : undefined}>
       <SilkBackground colors={auroraColors} lightMode={lightMode} paused={reduceMotion} />
+      {settings.dynamicIsland && (
+        <DynamicIsland
+          activePage={active}
+          topBarHidden={topBarHidden}
+          onShowTopBar={() => setTopBarHidden(false)}
+          onNavigate={selectPage}
+          onOpenSettings={setModalTab}
+        />
+      )}
       {!topBarHidden && (
         <Sidebar active={active} onSelect={selectPage} />
       )}
@@ -67,7 +77,7 @@ export default function App() {
           </>
         )}
       </main>
-      {active !== 'music' && settings.musicPlayer && (
+      {!settings.dynamicIsland && active !== 'music' && settings.musicPlayer && (
         <MiniPlayer onOpenMusic={() => selectPage('music')} />
       )}
     </div>

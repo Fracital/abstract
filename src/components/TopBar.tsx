@@ -56,19 +56,24 @@ export function TopBar({ hidden, onToggleHidden, onOpenModal, browserMode = fals
     : mode === 'greeting' ? time : undefined
   const account = settings.account?.displayName || 'Account'
 
-  if (hidden) return (
-    <button type="button" className="topbar__reveal" onClick={onToggleHidden} aria-label="Show top bar" title="Show top bar">
-      <ChevronDown size={16} />
-    </button>
-  )
+  const islandOn = settings.dynamicIsland
+
+  if (hidden) {
+    if (islandOn) return null
+    return (
+      <button type="button" className="topbar__reveal" onClick={onToggleHidden} aria-label="Show top bar" title="Show top bar">
+        <ChevronDown size={16} />
+      </button>
+    )
+  }
 
   return (
     <>
       {browserMode ? (
-        <div className="topbar__clock topbar__clock--url"><BrowserBar /></div>
+        <div className={`topbar__clock topbar__clock--url${islandOn ? ' topbar__clock--below-island' : ''}`}><BrowserBar /></div>
       ) : musicSearch ? (
-        <div className="topbar__clock topbar__clock--search"><MusicSearch {...musicSearch} /></div>
-      ) : mode !== 'hidden' && (
+        <div className={`topbar__clock topbar__clock--search${islandOn ? ' topbar__clock--below-island' : ''}`}><MusicSearch {...musicSearch} /></div>
+      ) : !islandOn && mode !== 'hidden' && (
         <button type="button" className="topbar__clock topbar__clock-inner" onClick={() => onOpenModal('general')} title="Customize widget in Settings">
           <span className={`topbar__time${mode === 'quotes' ? ' topbar__quote' : ''}`} key={mode === 'quotes' ? quoteIndex : mode}>{label}</span>
           {detail && <span className="topbar__date">{detail}</span>}

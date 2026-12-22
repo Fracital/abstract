@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { attachDynamo, handleDynamo } from './api/dynamo'
 import { handleApiRequest } from './api/index'
 import { serveVendor, EPOXY_FILE, STOMP_DIR } from './api/vendor'
 import { wafGate } from './api/waf'
@@ -19,11 +20,18 @@ function copyDir(src: string, dest: string) {
 
 function apiMiddleware(): Plugin {
   const install = (server: { middlewares: { use: (fn: (req: any, res: any, next: () => void) => void) => void }; httpServer?: any }) => {
-    if (server.httpServer) attachWisp(server.httpServer)
+    if (server.httpServer) {
+      attachWisp(server.httpServer)
+      attachDynamo(server.httpServer)
+    }
     server.middlewares.use((req, res, next) => {
       void wafGate(req, res).then((blocked) => {
         if (!blocked) next()
       }).catch(() => { if (!res.headersSent) res.writeHead(503); res.end() })
+    })
+    server.middlewares.use((req, res, next) => {
+      if (handleDynamo(req, res)) return
+      next()
     })
     server.middlewares.use((req, res, next) => {
       if (serveVendor(req, res)) return
@@ -52,12 +60,18 @@ function apiMiddleware(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['ROUTERA_', 'ai_', 'WEBBLOX_URL', 'MUSIC_LIBRARY_DIR', 'WAF_'])
-  for (const [key, value] of Object.entries(env)) if (key.startsWith('WAF_')) process.env[key] ??= value
-  process.env.ROUTERA_API_KEY ??= env.ROUTERA_API_KEY ?? ''
-  process.env.ai_key ??= env.ai_key ?? ''
-  process.env.WEBBLOX_URL ??= env.WEBBLOX_URL ?? ''
-  process.env.MUSIC_LIBRARY_DIR ??= env.MUSIC_LIBRARY_DIR ?? ''
+  const env = loadEnv(mode, process.cwd(), [
+    'ROUTERA_',
+    'ai_',
+    'WEBBLOX_URL',
+    'MUSIC_',
+    'TIDAL_',
+    'MONOCHROME_',
+    'SOUNDCLOUD_',
+    'DYNAMO_',
+    'WAF_',
+  ])
+  for (const [key, value] of Object.entries(env)) process.env[key] ??= value
   // Keep server credentials private, including older names that start with VITE_.
   const chatProxy = { '/chat-api': { target: 'http://127.0.0.1:8091', timeout: 0 } }
   return { envPrefix: 'PUBLIC_', plugins: [react(), apiMiddleware()], server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.waf/**', '**/alerts.sqlite*'] }, proxy: chatProxy }, preview: { proxy: chatProxy } }

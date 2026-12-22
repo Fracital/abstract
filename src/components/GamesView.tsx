@@ -1,6 +1,7 @@
 import { ArrowLeft, Maximize2, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { launchLuminGame, loadLuminGames, type LuminGame, type LuminPage } from '../lib/lumin'
+import { launchLuminGame, loadLuminCover, loadLuminGames, type LuminGame, type LuminPage } from '../lib/lumin'
+import { activityActions, useActivityStore } from '../store/activity'
 import { GameTile } from './GameTile'
 import './GamesView.css'
 
@@ -19,6 +20,7 @@ function saveList(key: string, games: LuminGame[]) {
 }
 
 export function GamesView({ topBarHidden }: { topBarHidden: boolean }) {
+  const { activeGame: playing } = useActivityStore()
   const [catalog, setCatalog] = useState<LuminPage | null>(null)
   const [loading, setLoading] = useState(true)
   const [catalogError, setCatalogError] = useState(false)
@@ -30,13 +32,23 @@ export function GamesView({ topBarHidden }: { topBarHidden: boolean }) {
   const [favourites, setFavourites] = useState(() => readList('favourites'))
   const [recent, setRecent] = useState(() => readList('recent'))
   const [opening, setOpening] = useState<string | null>(null)
-  const [playing, setPlaying] = useState<{ game: LuminGame; url: string } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const playerRef = useRef<HTMLDivElement>(null)
   const launchRef = useRef(0)
   const scrollPosition = useRef(0)
+
+  useEffect(() => {
+    if (!playing) {
+      activityActions.setGameFullscreenHandler(null)
+      return
+    }
+    activityActions.setGameFullscreenHandler(() => {
+      void playerRef.current?.requestFullscreen?.().catch(() => {})
+    })
+    return () => activityActions.setGameFullscreenHandler(null)
+  }, [playing])
 
   useEffect(() => {
     let alive = true
@@ -102,11 +114,14 @@ export function GamesView({ topBarHidden }: { topBarHidden: boolean }) {
     setLaunchError('')
     setOpening(game.id)
     try {
-      const url = await launchLuminGame(game.id)
+      const [url, coverUrl] = await Promise.all([
+        launchLuminGame(game.id),
+        game.image_token ? loadLuminCover(game.image_token).catch(() => undefined) : Promise.resolve(undefined),
+      ])
       if (launchRef.current !== launch) return
       scrollPosition.current = scrollRef.current?.scrollTop ?? 0
       setRecent((games) => [game, ...games.filter(({ id }) => id !== game.id)].slice(0, 50))
-      setPlaying({ game, url })
+      activityActions.startGame(game, url, coverUrl)
     } catch {
       if (launchRef.current === launch) setLaunchError(`Could not open ${game.name}. Try again.`)
     } finally {
@@ -124,7 +139,7 @@ export function GamesView({ topBarHidden }: { topBarHidden: boolean }) {
   if (playing) return (
     <section className={`gv-player${compact}`} aria-label={playing.game.name}>
       <div className="gv-player__bar">
-        <button type="button" className="gv-pill" onClick={() => setPlaying(null)}><ArrowLeft size={16} /> Back</button>
+        <button type="button" className="gv-pill" onClick={() => activityActions.stopGame()}><ArrowLeft size={16} /> Back</button>
         <span className="gv-player__title">{playing.game.name}</span>
         <button type="button" className="gv-pill" onClick={() => void playerRef.current?.requestFullscreen?.().catch(() => {})}><Maximize2 size={16} /> Fullscreen</button>
       </div>
