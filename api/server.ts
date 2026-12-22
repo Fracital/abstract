@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
+import { attachDynamo, handleDynamo } from './dynamo.ts'
 import { handleApiRequest } from './index.ts'
 import { serveVendor } from './vendor.ts'
 import { wafGate } from './waf.ts'
@@ -12,6 +13,7 @@ const DIST = path.join(process.cwd(), 'dist')
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -24,6 +26,7 @@ const MIME: Record<string, string> = {
 const server = createServer(async (req, res) => {
   try {
     if (await wafGate(req, res)) return
+    if (handleDynamo(req, res)) return
     if (serveVendor(req, res)) return
     if (await handleApiRequest(req, res)) return
 
@@ -52,3 +55,4 @@ const server = createServer(async (req, res) => {
   console.log(`abstract server listening on http://localhost:${PORT}`)
 })
 attachWisp(server)
+attachDynamo(server)

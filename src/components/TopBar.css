@@ -16,6 +16,7 @@
 
 .topbar__clock--url { width: min(640px, max(200px, calc(100vw - 605px))); }
 .topbar__clock--search { width: min(460px, max(220px, calc(100vw - 605px))); }
+.topbar__clock--below-island { inset-block-start: 46px; }
 .topbar__clock--search:focus-within { border-color: var(--text-muted); }
 .topbar__clock-inner {
   justify-content: center;

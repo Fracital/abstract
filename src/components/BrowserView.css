@@ -9,8 +9,16 @@
   animation: page-fade 0.3s var(--ease) backwards;
 }
 
+.app[data-island] .bv:not(.bv--compact-top) {
+  padding-top: 104px;
+}
+
 .bv--compact-top {
   padding-top: 18px;
+}
+
+.app[data-island] .bv--compact-top {
+  padding-top: 44px;
 }
 
 .bv__left {

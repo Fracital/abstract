@@ -1,10 +1,13 @@
 import { Disc3, Heart, ListMusic, Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { artUrl, formatTime, getCurrentTrack, musicActions, trackKey, useMusicStore } from '../store/music'
 import './MusicPlayerBar.css'
 
 export function TrackArt({ src, className = '' }: { src: string; className?: string }) {
   const [broken, setBroken] = useState(false)
+  useEffect(() => {
+    setBroken(false)
+  }, [src])
   return (
     <div className={`mv-art ${className}`}>
       {src && !broken ? (

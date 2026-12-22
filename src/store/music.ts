@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from 'react'
 
-type MusicSource = 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
+type MusicSource = 'tidal' | 'monochrome' | 'soundcloud' | 'deezer' | 'audius' | 'openverse' | 'archive' | 'radio'
 
 export interface MusicTrack {
   id: string
   title: string
   artist: string
+  artistId?: number
   album: string
+  albumId?: number
   artwork: string
   duration: number
+  explicit?: boolean
+  isrc?: string
   source: MusicSource
 }
 
@@ -35,9 +39,19 @@ export const MUSIC_GENRES = [
 export type MusicGenreKey = (typeof MUSIC_GENRES)[number]['key']
 
 export const trackKey = (t: MusicTrack) => `${t.source}:${t.id}`
-export const isDeezerTrack = (track?: MusicTrack) => track?.source === 'deezer'
+export const isPlayableTrack = (track?: MusicTrack) => Boolean(track?.id)
 export const artUrl = (u?: string) => (u ? `/api/music/art?u=${encodeURIComponent(u)}` : '')
-const streamUrl = (t: MusicTrack) => `/api/music/stream?id=${encodeURIComponent(t.id)}`
+const streamUrl = (t: MusicTrack) => {
+  const params = new URLSearchParams({
+    id: String(t.id),
+    source: t.source,
+    title: t.title,
+    artist: t.artist,
+  })
+  if (t.isrc) params.set('isrc', t.isrc)
+  if (t.duration) params.set('duration', String(t.duration))
+  return `/api/music/stream?${params.toString()}`
+}
 
 export function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00'
@@ -218,9 +232,9 @@ export const musicActions = {
   playList(tracks: MusicTrack[], startIndex = 0) {
     if (!tracks.length) return
     const selection = Math.max(0, Math.min(startIndex, tracks.length - 1))
-    if (!isDeezerTrack(tracks[selection])) return
-    const queue = tracks.filter(isDeezerTrack)
-    const index = tracks.slice(0, selection).filter(isDeezerTrack).length
+    if (!isPlayableTrack(tracks[selection])) return
+    const queue = tracks.filter(isPlayableTrack)
+    const index = tracks.slice(0, selection).filter(isPlayableTrack).length
     patch({ queue, index })
     loadCurrentTrack(true)
   },
@@ -298,7 +312,7 @@ export const musicActions = {
     patch({ liked: nextLiked })
   },
   addToQueue(track: MusicTrack) {
-    if (!isDeezerTrack(track)) return
+    if (!isPlayableTrack(track)) return
     if (!state.queue.length) {
       this.playList([track], 0)
       return

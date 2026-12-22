@@ -1,5 +1,6 @@
 import { ExternalLink, Globe, Maximize2, Plus, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { DynamoFrame } from './DynamoFrame'
 import { PowerFrame } from './PowerFrame'
 import { browserActions, useBrowserStore } from '../store/browser'
 import { useV3Settings } from '../store/settings'
@@ -10,6 +11,7 @@ export function BrowserView({ topBarHidden, visible }: { topBarHidden: boolean; 
   const { tabs, activeId } = useBrowserStore()
   const wrapRef = useRef<HTMLDivElement>(null)
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0]
+  const useDynamo = settings.proxyEngine === 'dynamo'
 
   useEffect(() => {
     if (!visible) return
@@ -60,7 +62,11 @@ export function BrowserView({ topBarHidden, visible }: { topBarHidden: boolean; 
 
       <div className="bv__viewport" ref={wrapRef}>
         {tabs.map((tab) => tab.url && (
-          <PowerFrame key={tab.id} tabId={tab.id} url={tab.url} nav={tab.nav ?? 0} visible={visible && tab.id === active.id} />
+          useDynamo ? (
+            <DynamoFrame key={`dynamo-${tab.id}`} tabId={tab.id} url={tab.url} nav={tab.nav ?? 0} visible={visible && tab.id === active.id} />
+          ) : (
+            <PowerFrame key={`pm-${tab.id}`} tabId={tab.id} url={tab.url} nav={tab.nav ?? 0} visible={visible && tab.id === active.id} />
+          )
         ))}
         {!active.url && (
           <div className="bv__ntp">

@@ -13,7 +13,7 @@ function areaFor(path: string) {
   if (path.startsWith('/__waf/')) return 'Firewall'
   if (path.startsWith('/chat-api/')) return 'Chat'
   if (path.startsWith('/api/')) return 'API'
-  if (path.startsWith('/wisp/')) return 'Relay'
+  if (path.startsWith('/wisp/') || path.startsWith('/dynamo/')) return 'Relay'
   return 'Site'
 }
 

@@ -6,7 +6,7 @@ import {
   fetchMusicSearch,
   formatTime,
   getCurrentTrack,
-  isDeezerTrack,
+  isPlayableTrack,
   MUSIC_GENRES,
   musicActions,
   trackKey,
@@ -63,9 +63,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
   const nameRef = useRef<HTMLInputElement>(null)
   const libraryId = useId()
   const term = query.trim()
-  const libraryNotice = libraryStatus === 'unconfigured'
-    ? 'This server has no full-length music library configured.'
-    : libraryStatus === 'unavailable' ? 'The server’s music library is unavailable.' : ''
+  const libraryNotice = libraryStatus === 'unavailable' ? 'The music service is temporarily unavailable.' : ''
   const playbackDisabled = Boolean(libraryNotice)
 
   useEffect(() => {
@@ -135,13 +133,13 @@ export function MusicView({ topBarHidden, query, onSearch }: {
     list = searchResults ?? []
   } else if (view === 'liked') {
     heading = 'Liked songs'
-    list = store.liked.filter(isDeezerTrack)
+    list = store.liked.filter(isPlayableTrack)
   } else if (view === 'queue') {
     heading = 'Queue'
     list = store.queue
   } else if (playlist) {
     heading = playlist.name
-    list = playlist.tracks.filter(isDeezerTrack)
+    list = playlist.tracks.filter(isPlayableTrack)
   }
 
   const showBrowse = view === 'browse' && !searching
