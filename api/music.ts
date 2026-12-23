@@ -281,5 +281,39 @@ export async function handleMusic(req: IncomingMessage, res: ServerResponse) {
     }
   }
 
+  if (pathname === '/api/music/lyrics') {
+    const title = (searchParams.get('title') ?? '').trim()
+    const artist = (searchParams.get('artist') ?? '').trim()
+    if (!title) return sendJson(res, 400, { error: 'Missing track title' })
+    try {
+      const qs = new URLSearchParams({ track_name: title, ...(artist ? { artist_name: artist } : {}) })
+      let r = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
+        headers: { 'user-agent': 'AbstractV4/4.0 (https://github.com/Fracital/abstract)' },
+        signal: AbortSignal.timeout(5000),
+      })
+      let data: { syncedLyrics?: string | null; plainLyrics?: string | null; instrumental?: boolean } | null = null
+      if (r.ok) {
+        data = (await r.json()) as typeof data
+      } else {
+        const searchQs = new URLSearchParams({ q: `${title} ${artist}`.trim() })
+        r = await fetch(`https://lrclib.net/api/search?${searchQs.toString()}`, {
+          headers: { 'user-agent': 'AbstractV4/4.0 (https://github.com/Fracital/abstract)' },
+          signal: AbortSignal.timeout(5000),
+        })
+        if (r.ok) {
+          const arr = (await r.json()) as Array<{ syncedLyrics?: string | null; plainLyrics?: string | null; instrumental?: boolean }>
+          data = arr.find((x) => x.syncedLyrics || x.plainLyrics) ?? arr[0] ?? null
+        }
+      }
+      return sendJson(res, 200, {
+        synced: data?.syncedLyrics ?? null,
+        plain: data?.plainLyrics ?? null,
+        instrumental: Boolean(data?.instrumental),
+      })
+    } catch {
+      return sendJson(res, 200, { synced: null, plain: null, instrumental: false })
+    }
+  }
+
   sendJson(res, 404, { error: 'Unknown music endpoint' })
 }

@@ -1,4 +1,4 @@
-import { Clock, Compass, Heart, ListMusic, ListPlus, Play, Plus, Trash2 } from 'lucide-react'
+import { Clock, Compass, Heart, ListMusic, ListPlus, Mic2, Play, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   fetchMusicBrowse,
@@ -15,6 +15,7 @@ import {
   type MusicLibraryStatus,
   type MusicTrack,
 } from '../store/music'
+import { MusicLyrics } from './MusicLyrics'
 import { EqBars, PlayerDock, TrackArt } from './MusicPlayerBar'
 import { MusicSearch } from './MusicSearch'
 import './MusicView.css'
@@ -22,7 +23,7 @@ import './MusicView.css'
 export { MiniPlayer } from './MusicPlayerBar'
 export { MusicSearch }
 
-type View = 'browse' | 'liked' | 'queue' | `pl:${string}`
+type View = 'browse' | 'liked' | 'queue' | 'lyrics' | `pl:${string}`
 
 export function MusicView({ topBarHidden, query, onSearch }: {
   topBarHidden: boolean
@@ -123,6 +124,9 @@ export function MusicView({ topBarHidden, query, onSearch }: {
   } else if (view === 'queue') {
     heading = 'Queue'
     list = store.queue
+  } else if (view === 'lyrics') {
+    heading = 'Lyrics'
+    list = []
   } else if (playlist) {
     heading = playlist.name
     list = playlist.tracks.filter(isPlayableTrack)
@@ -146,6 +150,7 @@ export function MusicView({ topBarHidden, query, onSearch }: {
     { id: 'browse' as const, label: 'Browse', icon: <Compass size={16} /> },
     { id: 'liked' as const, label: 'Liked songs', icon: <Heart size={16} /> },
     { id: 'queue' as const, label: 'Queue', icon: <ListMusic size={16} /> },
+    { id: 'lyrics' as const, label: 'Lyrics', icon: <Mic2 size={16} /> },
   ]
 
   return (
@@ -230,6 +235,10 @@ export function MusicView({ topBarHidden, query, onSearch }: {
         <div className="mv-scroll">
           <h1 className="mv-h1">{heading}</h1>
           {libraryNotice && <p className="mv-note" role="status">{libraryNotice}</p>}
+
+          {view === 'lyrics' && !searching && (
+            <MusicLyrics track={current} currentTime={store.currentTime} />
+          )}
 
           {showBrowse && featured.length > 0 && (
             <>
