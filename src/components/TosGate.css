@@ -1,0 +1,135 @@
+.tos-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 8, 12, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: tos-fade 220ms var(--ease) backwards;
+}
+
+.tos-card {
+  width: min(520px, 100%);
+  max-height: min(86dvh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 26px 28px;
+  border-radius: var(--shape-large);
+  border: 1px solid var(--outline-variant);
+  background: var(--modal-bg);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  animation: tos-pop 280ms var(--spring) backwards;
+}
+
+.tos-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tos-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--outline-variant);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text);
+}
+
+.tos-head h2 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.tos-head p {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.tos-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: var(--shape-medium);
+  background: var(--surface);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.tos-body strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.tos-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tos-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tos-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.tos-btn {
+  height: 42px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--shape-full);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.tos-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tos-btn:not(:disabled):hover {
+  filter: brightness(0.92);
+}
+
+.tos-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+@keyframes tos-fade {
+  from { opacity: 0; }
+}
+
+@keyframes tos-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+}

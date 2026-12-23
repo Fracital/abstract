@@ -5,6 +5,7 @@ import { type SettingsTab } from './components/SettingsPage'
 import { Sidebar, type NavId } from './components/Sidebar'
 import { SilkBackground } from './components/SilkBackground'
 import { TopBar } from './components/TopBar'
+import { TosGate } from './components/TosGate'
 import { browserActions } from './store/browser'
 import { ACCENTS, useV3Settings } from './store/settings'
 
@@ -87,6 +88,7 @@ export default function App() {
           <MiniPlayer onOpenMusic={() => selectPage('music')} />
         </Suspense>
       )}
+      <TosGate />
     </div>
   )
 }
