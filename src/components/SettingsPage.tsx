@@ -15,7 +15,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import {
   ACCENTS,
   CLOAK_PRESETS,
+  exportV3Settings,
   FONTS,
+  importV3Settings,
+  resetV3Settings,
   updateV3Settings,
   useV3Settings,
   type AccentId,
@@ -30,6 +33,7 @@ import {
   type WidgetMode,
 } from '../store/settings'
 import { ChatAccountForm } from './chat/ChatLogin'
+import { ProfileCustomization } from './ProfileCustomization'
 import { Dropdown } from './Dropdown'
 import './SettingsPage.css'
 
@@ -239,6 +243,8 @@ export function SettingsPage({
                     onChange={(e) => updateV3Settings({ account: { ...s.account!, bio: e.target.value } })}
                   />
                 </label>
+
+                <ProfileCustomization account={s.account} />
               </div>
             ) : (
               <form className="sm-auth" onSubmit={createProfile}>
@@ -427,6 +433,54 @@ export function SettingsPage({
                 on={s.animations}
                 onChange={(animations) => updateV3Settings({ animations })}
               />
+              <ToggleTile
+                title="Low-Power Mode"
+                desc="Disables blur, aurora & shadows for low-end Chromebooks"
+                on={s.lowPowerMode}
+                onChange={(lowPowerMode) => updateV3Settings({ lowPowerMode })}
+              />
+              <div className="sm-card sm-card--span2 sm-card--row">
+                <div className="sm-card__text">
+                  <span className="sm-card__title">Backup &amp; Reset</span>
+                  <span className="sm-card__desc">Export settings JSON, import from clipboard, or reset defaults</span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="sm-pill-btn"
+                    onClick={() => {
+                      const blob = new Blob([exportV3Settings()], { type: 'application/json' })
+                      const url = URL.createObjectURL(blob)
+                      const a = document.createElement('a')
+                      a.href = url
+                      a.download = 'abstract-settings.json'
+                      a.click()
+                      URL.revokeObjectURL(url)
+                    }}
+                  >
+                    Export
+                  </button>
+                  <button
+                    type="button"
+                    className="sm-pill-btn"
+                    onClick={() => {
+                      const raw = window.prompt('Paste exported Abstract settings JSON:')
+                      if (raw) importV3Settings(raw)
+                    }}
+                  >
+                    Import
+                  </button>
+                  <button
+                    type="button"
+                    className="sm-pill-btn"
+                    onClick={() => {
+                      if (window.confirm('Reset all Abstract settings to defaults?')) resetV3Settings()
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -445,6 +499,10 @@ export function SettingsPage({
                     { value: 'docs', label: 'Google Docs' },
                     { value: 'classroom', label: 'Classroom' },
                     { value: 'drive', label: 'Google Drive' },
+                    { value: 'canvas', label: 'Canvas LMS' },
+                    { value: 'clever', label: 'Clever Portal' },
+                    { value: 'khan', label: 'Khan Academy' },
+                    { value: 'desmos', label: 'Desmos Calculator' },
                   ]}
                   onChange={(val) => {
                     const next = val as TabCloak

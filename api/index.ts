@@ -8,6 +8,17 @@ import { handleVqd } from './vqd.ts'
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const pathname = (req.url ?? '/').split('?')[0]
 
+  if (pathname === '/api/health' && req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify({
+      ok: true,
+      engine: 'node',
+      uptimeSec: Math.round(process.uptime()),
+      apis: ['health', 'telemetry/filters', 'vqd', 'chat', 'music', 'roblox', 'dynamo'],
+    }))
+    return true
+  }
+
   if (pathname === '/api/telemetry/filters' && req.method === 'POST') {
     await handleFilterTelemetry(req, res)
     return true

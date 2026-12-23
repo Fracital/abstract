@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from 'react'
 
 export type WidgetMode = 'quotes' | 'clock' | 'greeting' | 'status' | 'hidden'
-export type TabCloak = 'custom' | 'docs' | 'classroom' | 'drive'
+export type TabCloak = 'custom' | 'docs' | 'classroom' | 'drive' | 'canvas' | 'clever' | 'khan' | 'desmos'
 export type SearchEngine = 'google' | 'duckduckgo' | 'bing' | 'brave'
-export type AccentId = 'default' | 'slate' | 'ember' | 'moss' | 'rose' | 'violet' | 'ocean' | 'midnight' | 'crimson'
+export type AccentId = 'default' | 'slate' | 'ember' | 'moss' | 'rose' | 'violet' | 'ocean' | 'midnight' | 'crimson' | 'cyber' | 'gold' | 'sakura'
 export type FontId = 'lexend' | 'inter' | 'mono' | 'system'
 export type UiScale = 'compact' | 'default' | 'large'
 export type LaunchMode = 'off' | 'about:blank' | 'blob'
 export type ProxyEngine = 'powermouse' | 'dynamo'
 export type DynamoTransport = 'conduit' | 'auto'
 export type DynamoCodec = 'xor' | 'plain'
+export type ProfileStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 
 export type LocalAccount = {
   username: string
@@ -19,7 +20,30 @@ export type LocalAccount = {
   pronouns?: string
   website?: string
   location?: string
+  bannerGradient?: string
+  bannerUrl?: string
+  status?: ProfileStatus
+  statusText?: string
+  badges?: string[]
 }
+
+export const PROFILE_BANNERS: readonly { id: string; label: string; css: string }[] = [
+  { id: 'obsidian', label: 'Obsidian', css: 'linear-gradient(135deg, #18181b 0%, #27272a 55%, #3f3f46 100%)' },
+  { id: 'aurora', label: 'Aurora', css: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #0f766e 100%)' },
+  { id: 'sunset', label: 'Sunset', css: 'linear-gradient(135deg, #7c2d12 0%, #be185d 55%, #581c87 100%)' },
+  { id: 'oceanic', label: 'Oceanic', css: 'linear-gradient(135deg, #0c4a6e 0%, #0284c7 55%, #38bdf8 100%)' },
+  { id: 'sakura', label: 'Sakura', css: 'linear-gradient(135deg, #831843 0%, #db2777 55%, #f9a8d4 100%)' },
+  { id: 'cyber', label: 'Cyber', css: 'linear-gradient(135deg, #042f2e 0%, #0d9488 55%, #22d3ee 100%)' },
+]
+
+export const PROFILE_BADGES: readonly { id: string; label: string; icon: string }[] = [
+  { id: 'early', label: 'Early Supporter', icon: '✦' },
+  { id: 'dev', label: 'Builder', icon: '⌘' },
+  { id: 'music', label: 'Audiophile', icon: '♫' },
+  { id: 'gamer', label: 'Gamer', icon: '◈' },
+  { id: 'scholar', label: 'Scholar', icon: '★' },
+  { id: 'nightowl', label: 'Night Owl', icon: '☾' },
+]
 
 export type V3Settings = {
   // General
@@ -39,6 +63,7 @@ export type V3Settings = {
   animations: boolean
   glass: boolean
   reduceMotion: boolean
+  lowPowerMode: boolean
   // Cloaking
   tabCloak: TabCloak
   cloakTitle: string
@@ -74,6 +99,9 @@ export const ACCENTS: Record<AccentId, {
   ocean: { label: 'Ocean', color: '#93c5fd', aurora: ['#2251aa', '#448ee3', '#87d9f7'] },
   midnight: { label: 'Midnight', color: '#a5b4fc', aurora: ['#373985', '#6b70c6', '#afbbff'] },
   crimson: { label: 'Crimson', color: '#fca5a5', aurora: ['#8e253d', '#d44953', '#ff8c7b'] },
+  cyber: { label: 'Cyber', color: '#67e8f9', aurora: ['#0f5257', '#06b6d4', '#a5f3fc'] },
+  gold: { label: 'Gold', color: '#fde047', aurora: ['#713f12', '#ca8a04', '#fef08a'] },
+  sakura: { label: 'Sakura', color: '#f9a8d4', aurora: ['#831843', '#ec4899', '#fbcfe8'] },
 }
 
 export const FONTS: Record<FontId, { label: string; family: string }> = {
@@ -87,6 +115,10 @@ export const CLOAK_PRESETS: Record<Exclude<TabCloak, 'custom'>, { title: string;
   docs: { title: 'Untitled document - Google Docs', icon: 'https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico' },
   classroom: { title: 'Home - Classroom', icon: 'https://ssl.gstatic.com/classroom/favicon.png' },
   drive: { title: 'My Drive - Google Drive', icon: 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_32dp.png' },
+  canvas: { title: 'Dashboard', icon: 'https://du11hjcvx0uqb.cloudfront.net/dist/images/favicon-e10d657a73.ico' },
+  clever: { title: 'Clever | Portal', icon: 'https://assets.clever.com/launchpad/favicon.ico' },
+  khan: { title: 'Dashboard | Khan Academy', icon: 'https://cdn.kastatic.org/images/favicon.ico' },
+  desmos: { title: 'Desmos | Graphing Calculator', icon: 'https://www.desmos.com/assets/img/apps/graphing/favicon.ico' },
 }
 
 const KEY = 'abstract-v4:settings:v2'
@@ -107,6 +139,7 @@ const DEFAULTS: V3Settings = {
   animations: true,
   glass: false,
   reduceMotion: false,
+  lowPowerMode: false,
   tabCloak: 'custom',
   cloakTitle: '',
   cloakIcon: '',
@@ -167,8 +200,9 @@ function apply(next: V3Settings) {
   root.style.setProperty('--aurora-light', auroraLight)
   root.style.setProperty('--font', FONTS[next.font]?.family ?? FONTS.lexend.family)
   root.style.fontSize = next.uiScale === 'compact' ? '14px' : next.uiScale === 'large' ? '18px' : '16px'
-  root.toggleAttribute('data-reduce-motion', next.reduceMotion || !next.animations)
-  root.toggleAttribute('data-glass', next.glass)
+  root.toggleAttribute('data-reduce-motion', next.reduceMotion || !next.animations || next.lowPowerMode)
+  root.toggleAttribute('data-glass', next.glass && !next.lowPowerMode)
+  root.toggleAttribute('data-low-power', next.lowPowerMode)
   document.title = next.cloakTitle.trim() || 'abstract'
   if (next.cloakIcon.trim()) setFavicon(next.cloakIcon.trim())
 }
@@ -202,6 +236,30 @@ export function updateV3Settings(patch: Partial<V3Settings>) {
     localStorage.setItem(KEY, JSON.stringify(state))
   } catch {}
   listeners.forEach((fn) => fn())
+}
+
+export function resetV3Settings() {
+  state = { ...DEFAULTS }
+  apply(state)
+  try {
+    localStorage.removeItem(KEY)
+  } catch {}
+  listeners.forEach((fn) => fn())
+}
+
+export function exportV3Settings(): string {
+  return JSON.stringify(state, null, 2)
+}
+
+export function importV3Settings(raw: string): boolean {
+  try {
+    const parsed = JSON.parse(raw) as Partial<V3Settings>
+    if (!parsed || typeof parsed !== 'object') return false
+    updateV3Settings({ ...DEFAULTS, ...parsed })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function useV3Settings(): V3Settings {

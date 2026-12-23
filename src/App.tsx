@@ -50,7 +50,7 @@ export default function App() {
   const browserVisible = active === 'browser' && !modalTab
   const musicVisible = active === 'music' && !modalTab
   const lightMode = document.documentElement.dataset.theme === 'light'
-  const reduceMotion = settings.reduceMotion || !settings.animations
+  const reduceMotion = settings.reduceMotion || !settings.animations || settings.lowPowerMode
   const auroraColors = ACCENTS[settings.accent]?.aurora ?? ACCENTS.default.aurora
 
   function selectPage(page: NavId) {

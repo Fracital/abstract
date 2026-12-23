@@ -7,7 +7,7 @@ use axum::{
     http::{header, HeaderValue, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{any, get},
+    routing::{any, get, post},
     Json, Router,
 };
 use serde_json::json;
@@ -19,7 +19,21 @@ use tower_http::compression::{CompressionLayer, CompressionLevel};
 use tower_http::services::{ServeDir, ServeFile};
 
 async fn health() -> impl IntoResponse {
-    (StatusCode::OK, Json(json!({ "ok": true, "engine": "rust" })))
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "engine": "rust",
+            "apis": ["health", "telemetry/filters", "music", "roblox", "dynamo"]
+        })),
+    )
+}
+
+async fn filter_telemetry() -> impl IntoResponse {
+    (
+        StatusCode::NO_CONTENT,
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+    )
 }
 
 async fn serve_hashed_asset(
@@ -110,6 +124,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/health", get(health))
+        .route("/api/telemetry/filters", post(filter_telemetry))
         .route("/assets/{name}", get(serve_hashed_asset))
         .merge(music_router)
         .merge(roblox_router)
