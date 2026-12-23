@@ -1,150 +1,234 @@
-const get = id => document.getElementById(id)
-const form = document.querySelector('form')
-const labels = Array.from(document.querySelectorAll('th'), th => th.textContent)
-const chips = Array.from(document.querySelectorAll('.chip'))
+const $ = (s) => document.querySelector(s)
+const $$ = (s) => [...document.querySelectorAll(s)]
+
 let token = ''
-let allAlerts = []
+let latest = null
 let activeFilter = 'All'
-let searchTerm = ''
-let pending
-let timer
+let autoTimer = null
 
-function actionClass(action) {
-  if (action === 'Blocked') return 'badge badge--blocked'
-  if (action === 'Rate limited') return 'badge badge--limited'
-  if (action === 'Access denied') return 'badge badge--denied'
-  return 'badge'
+function fmtUptime(sec) {
+  if (!sec || sec < 60) return `${sec || 0}s`
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  return h > 0 ? `${h}h ${m}m` : `${m}m ${sec % 60}s`
 }
 
-function renderStats(ranges) {
-  let total = 0, blocked = 0, limited = 0, denied = 0
-  for (const a of allAlerts) {
-    const hits = Number(a.hits) || 1
-    total += hits
-    if (a.action === 'Blocked') blocked += hits
-    else if (a.action === 'Rate limited') limited += hits
-    else if (a.action === 'Access denied') denied += hits
+function el(tag, cls, text) {
+  const n = document.createElement(tag)
+  if (cls) n.className = cls
+  if (text !== undefined) n.textContent = String(text)
+  return n
+}
+
+function renderFilterBar(item) {
+  const row = el('div', 'fbar')
+  const top = el('div', 'fbar__top')
+  const name = el('div', 'fbar__name')
+  name.append(el('span', '', item.name), el('span', 'fbar__vendor', item.vendor))
+  const count = el('div', 'fbar__count')
+  count.append(el('strong', '', item.users), document.createTextNode(` users (${item.percent}%)`))
+  top.append(name, count)
+
+  const track = el('div', 'fbar__track')
+  const fill = el('div', 'fbar__fill')
+  fill.style.width = `${Math.min(100, item.percent)}%`
+  track.append(fill)
+
+  row.append(top, track)
+  return row
+}
+
+function renderFilters() {
+  const f = latest?.filters
+  if (!f) return
+  $('#flt-total').textContent = f.totalScans
+  $('#flt-with').textContent = f.filteredUsers
+  $('#flt-none').textContent = f.unfilteredUsers
+  $('#flt-catalog').textContent = f.catalogSize
+
+  const q = ($('#filter-search').value || '').trim().toLowerCase()
+  const nonZero = $('#filter-nonzero').checked
+  const list = f.items.filter((item) => {
+    if (nonZero && item.users === 0) return false
+    if (!q) return true
+    return item.name.toLowerCase().includes(q) || item.vendor.toLowerCase().includes(q) || item.slug.includes(q)
+  })
+
+  const box = $('#filters-list')
+  box.replaceChildren()
+  if (!list.length) {
+    box.append(el('p', 'muted', 'No matching filters.'))
+  } else {
+    list.forEach((item) => box.append(renderFilterBar(item)))
   }
-  get('stat-total').textContent = total.toLocaleString()
-  get('stat-blocked').textContent = blocked.toLocaleString()
-  get('stat-limited').textContent = limited.toLocaleString()
-  get('stat-denied').textContent = denied.toLocaleString()
-  if (typeof ranges === 'number') get('stat-ranges').textContent = ranges.toLocaleString()
+
+  const ovBox = $('#ov-top-filters')
+  ovBox.replaceChildren()
+  f.items.slice(0, 6).forEach((item) => ovBox.append(renderFilterBar(item)))
 }
 
-function renderRows() {
-  const q = searchTerm.trim().toLowerCase()
-  const shown = allAlerts.filter(a => {
+function renderAlerts() {
+  const alerts = latest?.alerts || []
+  const q = ($('#search').value || '').trim().toLowerCase()
+  let total = 0, blocked = 0, limited = 0, denied = 0
+  for (const a of alerts) {
+    const c = a.count || 1
+    total += c
+    if (a.action === 'Blocked') blocked += c
+    else if (a.action === 'Rate limited') limited += c
+    else if (a.action === 'Access denied') denied += c
+  }
+
+  $('#stat-total').textContent = total
+  $('#stat-blocked').textContent = blocked
+  $('#stat-limited').textContent = limited
+  $('#stat-denied').textContent = denied
+  $('#stat-ranges').textContent = (latest?.ranges || 0).toLocaleString()
+  $('#ov-alerts').textContent = total
+  $('#ov-ranges').textContent = (latest?.ranges || 0).toLocaleString()
+
+  const rows = alerts.filter((a) => {
     if (activeFilter !== 'All' && a.action !== activeFilter) return false
     if (!q) return true
-    return [a.action, a.reason, a.area, a.source].some(v => String(v || '').toLowerCase().includes(q))
+    return `${a.action} ${a.reason} ${a.area} ${a.source}`.toLowerCase().includes(q)
   })
-  const rows = shown.map(alert => {
+
+  const tbody = $('#alerts-body')
+  tbody.replaceChildren()
+  $('#empty').hidden = rows.length > 0
+  for (const a of rows) {
     const tr = document.createElement('tr')
-    const values = [new Date(alert.time).toLocaleString(), alert.action, alert.reason, alert.area, alert.source, alert.hits]
-    values.forEach((value, index) => {
-      const td = tr.insertCell()
-      td.dataset.label = labels[index]
-      if (index === 0) td.className = 'time'
-      else if (index === 1) {
-        const badge = document.createElement('span')
-        badge.className = actionClass(value)
-        badge.textContent = String(value)
-        td.appendChild(badge)
-        return
-      } else if (index === 4) td.className = 'source'
-      td.textContent = String(value)
-    })
-    return tr
-  })
-  document.querySelector('tbody').replaceChildren(...rows)
-  get('empty').hidden = rows.length > 0
-}
-
-function lock() {
-  pending?.abort()
-  clearTimeout(timer)
-  token = ''
-  allAlerts = []
-  get('key').value = ''
-  get('search').value = ''
-  searchTerm = ''
-  get('feed').hidden = get('lock').hidden = true
-  get('gate').hidden = false
-  document.querySelector('tbody').replaceChildren()
-  get('summary').textContent = get('status').textContent = ''
-}
-
-async function refresh() {
-  if (pending || !token) return
-  const controller = new AbortController()
-  pending = controller
-  clearTimeout(timer)
-  get('refresh').disabled = true
-  try {
-    const response = await fetch('/alerts', {
-      headers: { Authorization: 'Bearer ' + token },
-      signal: controller.signal,
-      cache: 'no-store',
-      redirect: 'error',
-    })
-    if (response.status === 401) {
-      lock()
-      get('status').textContent = 'The admin token was rejected.'
-      return
-    }
-    if (!response.ok) {
-      throw new Error(
-        response.status === 429
-          ? 'Too many requests. Try again in a minute.'
-          : response.status === 503
-            ? 'Admin access needs a token configured on the server.'
-            : 'Could not load alerts.',
-      )
-    }
-    const data = await response.json()
-    allAlerts = Array.isArray(data.alerts) ? data.alerts : []
-    get('gate').hidden = true
-    get('feed').hidden = get('lock').hidden = false
-    get('status').textContent = ''
-    const feedCount = Array.isArray(data.sources) ? data.sources.length : 0
-    get('summary').textContent =
-      (data.enabled ? 'Firewall active' : 'Firewall disabled') +
-      (feedCount ? ' · ' + feedCount + ' feeds' : '') +
-      ' · Updated ' + new Date().toLocaleTimeString()
-    renderStats(data.ranges)
-    renderRows()
-  } catch (error) {
-    if (!controller.signal.aborted) get('status').textContent = error.message
-  } finally {
-    pending = undefined
-    get('refresh').disabled = false
-    if (token && !get('feed').hidden && !document.hidden) timer = setTimeout(refresh, 15000)
+    tr.append(
+      el('td', '', new Date(a.at).toLocaleTimeString()),
+      el('td', '', a.action),
+      el('td', '', a.reason),
+      el('td', '', a.area),
+      el('td', '', a.source),
+      el('td', '', a.count),
+    )
+    tbody.append(tr)
   }
 }
 
-form.addEventListener('submit', event => {
-  event.preventDefault()
-  if (pending) return
-  token = get('key').value
-  get('key').value = ''
-  void refresh()
-})
-chips.forEach(chip => {
-  chip.addEventListener('click', () => {
-    activeFilter = chip.dataset.filter || 'All'
-    chips.forEach(c => c.setAttribute('aria-pressed', String(c === chip)))
-    renderRows()
+function renderSystem() {
+  const sys = latest?.system
+  const f = latest?.filters
+  if (f) {
+    $('#ov-scans').textContent = f.totalScans
+    $('#ov-filtered').textContent = f.filteredUsers
+    $('#ov-cros').textContent = f.chromeOsUsers
+  }
+  const badge = $('#ov-waf-badge')
+  badge.textContent = latest?.enabled ? 'Active' : 'Disabled'
+  badge.className = latest?.enabled ? 'badge' : 'badge badge--off'
+  $('#ov-feed-summary').textContent = `${(latest?.ranges || 0).toLocaleString()} IP ranges loaded across ${(latest?.feeds || []).length} threat feeds.`
+  const pills = $('#ov-feed-pills')
+  pills.replaceChildren()
+  ;(latest?.feeds || []).forEach((name) => pills.append(el('span', 'feed-pill', name)))
+
+  if (!sys) return
+  $('#ov-rss').textContent = `${sys.rssMb} MB`
+  $('#sys-uptime').textContent = fmtUptime(sys.uptimeSec)
+  $('#sys-rss').textContent = `${sys.rssMb} MB`
+  $('#sys-heap').textContent = `${sys.heapUsedMb} / ${sys.heapTotalMb} MB`
+  $('#sys-ext').textContent = `${sys.externalMb} MB`
+  $('#sys-runtime').textContent = `${sys.nodeVersion} (${sys.platform})`
+
+  const kv = $('#sys-native')
+  kv.replaceChildren()
+  const entries = Object.entries(sys.native || {})
+  if (!entries.length) {
+    kv.append(el('p', 'muted', 'Native /proc diagnostics unavailable on this platform.'))
+  } else {
+    for (const [k, v] of entries) {
+      const box = el('div', 'kv')
+      box.append(el('span', '', k), el('strong', '', v))
+      kv.append(box)
+    }
+  }
+}
+
+function switchTab(id) {
+  $$('.tab').forEach((b) => {
+    const on = b.dataset.tab === id
+    b.classList.toggle('tab--on', on)
+    b.setAttribute('aria-selected', String(on))
   })
+  $$('.panel').forEach((p) => {
+    p.hidden = p.dataset.panel !== id
+  })
+}
+
+async function load() {
+  $('#status').textContent = ''
+  try {
+    const res = await fetch('/alerts', { headers: { Authorization: `Bearer ${token}` } })
+    if (res.status === 401) {
+      token = ''
+      $('#gate').hidden = false
+      $('#workspace').hidden = true
+      $('#lock').hidden = true
+      $('#refresh').hidden = true
+      $('#autorefresh').hidden = true
+      $('#status').textContent = 'Invalid admin token.'
+      return
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    latest = await res.json()
+    $('#gate').hidden = true
+    $('#workspace').hidden = false
+    $('#lock').hidden = false
+    $('#refresh').hidden = false
+    $('#autorefresh').hidden = false
+    $('#summary').textContent = `Updated ${new Date().toLocaleTimeString()}`
+    renderSystem()
+    renderFilters()
+    renderAlerts()
+  } catch (err) {
+    $('#status').textContent = `Could not load admin data: ${err.message}`
+  }
+}
+
+$('#auth-form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  token = $('#key').value.trim()
+  if (token) void load()
 })
-get('search').addEventListener('input', event => {
-  searchTerm = event.target.value
-  renderRows()
+
+$('#lock').addEventListener('click', () => {
+  token = ''
+  latest = null
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null }
+  $('#key').value = ''
+  $('#gate').hidden = false
+  $('#workspace').hidden = true
+  $('#lock').hidden = true
+  $('#refresh').hidden = true
+  $('#autorefresh').hidden = true
 })
-get('refresh').onclick = refresh
-get('lock').onclick = lock
-window.addEventListener('pagehide', lock)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearTimeout(timer)
-  else if (token && !get('feed').hidden) void refresh()
+
+$('#refresh').addEventListener('click', () => token && void load())
+$('#autorefresh').addEventListener('click', (e) => {
+  const btn = e.currentTarget
+  if (autoTimer) {
+    clearInterval(autoTimer)
+    autoTimer = null
+    btn.setAttribute('aria-pressed', 'false')
+    btn.textContent = 'Auto-refresh: Off'
+  } else {
+    autoTimer = setInterval(() => token && void load(), 5000)
+    btn.setAttribute('aria-pressed', 'true')
+    btn.textContent = 'Auto-refresh: 5s'
+  }
 })
+
+$$('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)))
+$$('[data-jump]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.jump)))
+$$('.chip').forEach((c) => c.addEventListener('click', () => {
+  activeFilter = c.dataset.filter
+  $$('.chip').forEach((x) => x.setAttribute('aria-pressed', String(x === c)))
+  renderAlerts()
+}))
+$('#search').addEventListener('input', renderAlerts)
+$('#filter-search').addEventListener('input', renderFilters)
+$('#filter-nonzero').addEventListener('change', renderFilters)

@@ -1,12 +1,39 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
+import { filterTelemetrySummary } from './filter-telemetry.ts'
 import { recentAlerts, recordAlert } from './waf-alerts.ts'
 import { clientIp, limited } from './waf-client.ts'
 import { feedStatus } from './waf-lists.ts'
 
 const adminUiDir = new URL('./admin-ui/', import.meta.url)
+const bootedAt = Date.now()
+
+function systemDiagnostics() {
+  const m = process.memoryUsage()
+  const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10
+  const native: Record<string, string> = {}
+  try {
+    for (const line of readFileSync('/proc/self/status', 'utf8').split('\n')) {
+      const threads = /^Threads:\s+(\d+)$/.exec(line)
+      if (threads) native.Threads = threads[1]
+      const mem = /^(VmRSS|VmPeak|VmSize|VmHWM):\s+(\d+)\s*kB$/.exec(line)
+      if (mem) native[mem[1]] = `${Math.round((Number(mem[2]) / 1024) * 10) / 10} MB`
+    }
+  } catch {}
+  return {
+    uptimeSec: Math.floor((Date.now() - bootedAt) / 1000),
+    rssMb: mb(m.rss),
+    heapUsedMb: mb(m.heapUsed),
+    heapTotalMb: mb(m.heapTotal),
+    externalMb: mb(m.external),
+    nodeVersion: process.version,
+    platform: process.platform,
+    native,
+  }
+}
 
 function adminOrigin(req: IncomingMessage) {
   if (process.env.WAF_ADMIN_ORIGIN) {
@@ -40,7 +67,7 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('cache-control', 'no-store')
   res.setHeader('referrer-policy', 'no-referrer')
   res.setHeader('x-content-type-options', 'nosniff')
-  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
   if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return true }
   const file = files.get(path)
   if (file) {
@@ -64,7 +91,11 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
     return true
   }
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-    enabled: process.env.WAF_DISABLE !== '1', ...feedStatus(), alerts: recentAlerts(),
+    enabled: process.env.WAF_DISABLE !== '1',
+    ...feedStatus(),
+    alerts: recentAlerts(),
+    filters: filterTelemetrySummary(),
+    system: systemDiagnostics(),
   }))
   return true
 }

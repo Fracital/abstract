@@ -3,77 +3,172 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Firewall alerts · Abstract</title>
+  <title>Admin · abstract</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/panel.css">
   <script src="/panel.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <p class="brand">abstract / admin</p>
-        <h1>Firewall alerts</h1>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <main class="shell">
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="brand-tag">abstract</span>
+        <h1>Admin Panel</h1>
       </div>
-      <button id="lock" hidden>Lock panel</button>
+      <div class="topbar__right">
+        <button id="autorefresh" type="button" class="pill-btn" hidden aria-pressed="false">Auto-refresh: Off</button>
+        <button id="refresh" type="button" class="pill-btn" hidden>Refresh</button>
+        <button id="lock" type="button" class="pill-btn pill-btn--danger" hidden>Lock</button>
+      </div>
     </header>
 
-    <section id="gate">
+    <section id="gate" class="card gate">
       <h2>Admin access</h2>
-      <form>
-        <label for="key">Admin token</label>
+      <p class="muted">Enter your <code>WAF_ADMIN_TOKEN</code> to view live filter telemetry, firewall alerts, and system diagnostics.</p>
+      <form id="auth-form">
         <div class="controls">
           <input id="key" type="password" required autocomplete="off" spellcheck="false" placeholder="Enter WAF_ADMIN_TOKEN">
-          <button class="primary">Unlock</button>
+          <button type="submit" class="pill-btn pill-btn--accent">Unlock</button>
         </div>
       </form>
     </section>
 
     <p id="status" role="status"></p>
 
-    <section id="feed" hidden>
-      <div class="stats" id="stats">
-        <div class="stat"><span>Events</span><strong id="stat-total">0</strong></div>
-        <div class="stat"><span>Blocked</span><strong id="stat-blocked">0</strong></div>
-        <div class="stat"><span>Rate limited</span><strong id="stat-limited">0</strong></div>
-        <div class="stat"><span>Access denied</span><strong id="stat-denied">0</strong></div>
-        <div class="stat"><span>Blocklist ranges</span><strong id="stat-ranges">0</strong></div>
-      </div>
+    <div id="workspace" class="workspace" hidden>
+      <nav class="tabs" role="tablist" aria-label="Admin sections">
+        <button type="button" class="tab tab--on" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" class="tab" role="tab" data-tab="filters" aria-selected="false">Filter Detection</button>
+        <button type="button" class="tab" role="tab" data-tab="firewall" aria-selected="false">Firewall Alerts</button>
+        <button type="button" class="tab" role="tab" data-tab="system" aria-selected="false">System</button>
+      </nav>
 
-      <div class="toolbar">
-        <div>
-          <h2>Recent alerts</h2>
-          <p id="summary"></p>
+      <!-- OVERVIEW TAB -->
+      <section class="panel" data-panel="overview">
+        <div class="bento-stats">
+          <div class="stat-card"><span>Visitors scanned</span><strong id="ov-scans">0</strong></div>
+          <div class="stat-card"><span>Filtered users</span><strong id="ov-filtered">0</strong></div>
+          <div class="stat-card"><span>ChromeOS users</span><strong id="ov-cros">0</strong></div>
+          <div class="stat-card"><span>Firewall events</span><strong id="ov-alerts">0</strong></div>
+          <div class="stat-card"><span>Blocklist ranges</span><strong id="ov-ranges">0</strong></div>
+          <div class="stat-card"><span>Server RSS</span><strong id="ov-rss">0 MB</strong></div>
         </div>
-        <div class="toolbar-actions">
-          <input id="search" type="search" placeholder="Filter reason, area, source…" aria-label="Filter alerts">
-          <button id="refresh">Refresh</button>
+
+        <div class="bento-grid">
+          <div class="card">
+            <div class="card__head">
+              <h2>Top detected filters</h2>
+              <button type="button" class="link-btn" data-jump="filters">View all 28 →</button>
+            </div>
+            <div id="ov-top-filters" class="filter-bars"></div>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <h2>WAF &amp; Threat Feeds</h2>
+              <span id="ov-waf-badge" class="badge">Active</span>
+            </div>
+            <p id="ov-feed-summary" class="muted"></p>
+            <div id="ov-feed-pills" class="pill-list"></div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="filters" role="group" aria-label="Filter by action">
-        <button type="button" class="chip" data-filter="All" aria-pressed="true">All</button>
-        <button type="button" class="chip" data-filter="Blocked" aria-pressed="false">Blocked</button>
-        <button type="button" class="chip" data-filter="Rate limited" aria-pressed="false">Rate limited</button>
-        <button type="button" class="chip" data-filter="Access denied" aria-pressed="false">Access denied</button>
-      </div>
+      <!-- FILTERS TAB -->
+      <section class="panel" data-panel="filters" hidden>
+        <div class="bento-stats">
+          <div class="stat-card"><span>Total scanned</span><strong id="flt-total">0</strong></div>
+          <div class="stat-card"><span>With filter</span><strong id="flt-with">0</strong></div>
+          <div class="stat-card"><span>Unfiltered</span><strong id="flt-none">0</strong></div>
+          <div class="stat-card"><span>Tracked extensions</span><strong id="flt-catalog">28</strong></div>
+        </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Action</th>
-              <th>Reason</th>
-              <th>Area</th>
-              <th>Source ID</th>
-              <th>Count</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p id="empty" hidden>No firewall alerts match the current filter.</p>
-    </section>
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Extension Filter Telemetry</h2>
+              <p class="muted">Live anonymous counts across all 28 school &amp; web filter extensions.</p>
+            </div>
+            <div class="toolbar-actions">
+              <input id="filter-search" type="search" placeholder="Search filter or vendor…">
+              <label class="toggle-check">
+                <input id="filter-nonzero" type="checkbox">
+                <span>Detected only</span>
+              </label>
+            </div>
+          </div>
+          <div id="filters-list" class="filter-bars"></div>
+        </div>
+      </section>
+
+      <!-- FIREWALL TAB -->
+      <section class="panel" data-panel="firewall" hidden>
+        <div class="bento-stats">
+          <div class="stat-card"><span>Events</span><strong id="stat-total">0</strong></div>
+          <div class="stat-card"><span>Blocked</span><strong id="stat-blocked">0</strong></div>
+          <div class="stat-card"><span>Rate limited</span><strong id="stat-limited">0</strong></div>
+          <div class="stat-card"><span>Access denied</span><strong id="stat-denied">0</strong></div>
+          <div class="stat-card"><span>Blocklist ranges</span><strong id="stat-ranges">0</strong></div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Recent alerts</h2>
+              <p id="summary" class="muted"></p>
+            </div>
+            <div class="toolbar-actions">
+              <input id="search" type="search" placeholder="Filter reason, area, source…" aria-label="Filter alerts">
+            </div>
+          </div>
+
+          <div class="chips" role="group" aria-label="Filter by action">
+            <button type="button" class="chip" data-filter="All" aria-pressed="true">All</button>
+            <button type="button" class="chip" data-filter="Blocked" aria-pressed="false">Blocked</button>
+            <button type="button" class="chip" data-filter="Rate limited" aria-pressed="false">Rate limited</button>
+            <button type="button" class="chip" data-filter="Access denied" aria-pressed="false">Access denied</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Action</th>
+                  <th>Reason</th>
+                  <th>Area</th>
+                  <th>Source ID</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody id="alerts-body"></tbody>
+            </table>
+          </div>
+          <p id="empty" class="muted" hidden>No firewall alerts match the current filter.</p>
+        </div>
+      </section>
+
+      <!-- SYSTEM TAB (Cherri v3 diagnostics) -->
+      <section class="panel" data-panel="system" hidden>
+        <div class="bento-stats">
+          <div class="stat-card"><span>Uptime</span><strong id="sys-uptime">0s</strong></div>
+          <div class="stat-card"><span>RSS Memory</span><strong id="sys-rss">0 MB</strong></div>
+          <div class="stat-card"><span>Heap Used</span><strong id="sys-heap">0 MB</strong></div>
+          <div class="stat-card"><span>External</span><strong id="sys-ext">0 MB</strong></div>
+          <div class="stat-card"><span>Runtime</span><strong id="sys-runtime">—</strong></div>
+        </div>
+
+        <div class="card">
+          <h2>Native Process Diagnostics</h2>
+          <p class="muted">Live Linux <code>/proc/self/status</code> and runtime metrics (ported from Cherri v3).</p>
+          <div id="sys-native" class="kv-grid"></div>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

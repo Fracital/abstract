@@ -8,3 +8,5 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+void import('./lib/filter-detect').then((m) => m.scheduleFilterTelemetry()).catch(() => {})
