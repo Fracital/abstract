@@ -40,9 +40,19 @@ export const FILTER_CATALOG: readonly FilterCatalogEntry[] = [
   { slug: 'sophos_chrome_security', name: 'Sophos Chrome Security', vendor: 'Sophos', id: 'lkffbjbdklhachngaoeelmcgijmlicph' },
 ]
 
+export type VisitorRole = 'student' | 'likely_student' | 'likely_teacher' | 'teacher' | 'unknown'
+const VALID_ROLES = new Set<VisitorRole>(['student', 'likely_student', 'likely_teacher', 'teacher', 'unknown'])
+
 const VALID_SLUGS = new Set(FILTER_CATALOG.map((f) => f.slug))
 const counts = new Map<string, number>()
 const seenVisitors = new Set<string>()
+const roleCounts: Record<VisitorRole, number> = {
+  student: 0,
+  likely_student: 0,
+  likely_teacher: 0,
+  teacher: 0,
+  unknown: 0,
+}
 let totalScans = 0
 let unfilteredUsers = 0
 let chromeOsUsers = 0
@@ -55,13 +65,20 @@ function visitorHash(req: IncomingMessage): string {
     .slice(0, 24)
 }
 
-export function recordFilterScan(visitorId: string, detected: string[], isChromeOs: boolean) {
+export function recordFilterScan(
+  visitorId: string,
+  detected: string[],
+  isChromeOs: boolean,
+  role: VisitorRole = 'unknown',
+) {
   if (seenVisitors.size > 100_000) seenVisitors.clear()
   if (seenVisitors.has(visitorId)) return
   seenVisitors.add(visitorId)
 
   totalScans += 1
   if (isChromeOs) chromeOsUsers += 1
+  const safeRole: VisitorRole = VALID_ROLES.has(role) ? role : 'unknown'
+  roleCounts[safeRole] += 1
 
   const valid = [...new Set(detected.filter((s) => VALID_SLUGS.has(s)))]
   if (!valid.length) {
@@ -86,6 +103,11 @@ export function filterTelemetrySummary() {
     unfilteredUsers,
     chromeOsUsers,
     catalogSize: FILTER_CATALOG.length,
+    roles: {
+      ...roleCounts,
+      studentsTotal: roleCounts.student + roleCounts.likely_student,
+      teachersTotal: roleCounts.teacher + roleCounts.likely_teacher,
+    },
     items,
   }
 }
@@ -106,12 +128,16 @@ export async function handleFilterTelemetry(req: IncomingMessage, res: ServerRes
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
       detected?: unknown
       platform?: unknown
+      role?: unknown
     }
     const detected = Array.isArray(body?.detected)
       ? body.detected.filter((x): x is string => typeof x === 'string')
       : []
     const isChromeOs = body?.platform === 'chromeos'
-    recordFilterScan(visitorHash(req), detected, isChromeOs)
+    const role = typeof body?.role === 'string' && VALID_ROLES.has(body.role as VisitorRole)
+      ? (body.role as VisitorRole)
+      : 'unknown'
+    recordFilterScan(visitorHash(req), detected, isChromeOs, role)
     res.writeHead(204, { 'cache-control': 'no-store' }).end()
   } catch {
     res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Invalid telemetry payload"}')

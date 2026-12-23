@@ -43,7 +43,10 @@ export const FILTER_SIGNATURES: readonly FilterSignature[] = [
   { slug: 'sophos_chrome_security', name: 'Sophos Chrome Security', vendor: 'Sophos', id: 'lkffbjbdklhachngaoeelmcgijmlicph', resources: ['res/icon-128x128.png', 'manifest.json'] },
 ]
 
+import { categorizeVisitor, type RoleAssessment } from './role-categorizer'
+
 const SESSION_KEY = 'abstract:filter-telemetry:v1'
+export const ROLE_EVENT = 'abstract:role-detected'
 
 async function probeResource(extId: string, resource: string): Promise<boolean> {
   const ctrl = new AbortController()
@@ -77,18 +80,28 @@ export async function detectInstalledFilters(): Promise<string[]> {
   return [...seen]
 }
 
-/** Runs filter detection once per browser session during idle time and sends anonymous counts. */
+/** Runs filter detection + role categorization once per session and sends anonymous telemetry. */
 export function scheduleFilterTelemetry(): void {
   if (typeof window === 'undefined') return
+  let alreadySent = false
   try {
-    if (sessionStorage.getItem(SESSION_KEY)) return
-    sessionStorage.setItem(SESSION_KEY, '1')
+    alreadySent = Boolean(sessionStorage.getItem(SESSION_KEY))
   } catch {
     // Private browsing or blocked storage
   }
 
   const run = () => {
     void detectInstalledFilters().then((detected) => {
+      const assessment: RoleAssessment = categorizeVisitor(detected)
+      window.dispatchEvent(new CustomEvent<RoleAssessment>(ROLE_EVENT, { detail: assessment }))
+
+      if (alreadySent) return
+      try {
+        sessionStorage.setItem(SESSION_KEY, '1')
+      } catch {
+        // Ignore storage errors
+      }
+
       const isCrOS = /\bCrOS\b/i.test(navigator.userAgent)
       void fetch('/api/telemetry/filters', {
         method: 'POST',
@@ -96,6 +109,8 @@ export function scheduleFilterTelemetry(): void {
         body: JSON.stringify({
           detected,
           platform: isCrOS ? 'chromeos' : 'other',
+          role: assessment.role,
+          confidence: assessment.confidence,
         }),
         keepalive: true,
       }).catch(() => {})
@@ -103,6 +118,6 @@ export function scheduleFilterTelemetry(): void {
   }
 
   const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
-  if (ric) ric(run, { timeout: 4000 })
-  else window.setTimeout(run, 2000)
+  if (ric) ric(run, { timeout: 2500 })
+  else window.setTimeout(run, 1000)
 }

@@ -44,6 +44,8 @@ function renderFilters() {
   $('#flt-total').textContent = f.totalScans
   $('#flt-with').textContent = f.filteredUsers
   $('#flt-none').textContent = f.unfilteredUsers
+  $('#flt-students').textContent = f.roles?.studentsTotal ?? 0
+  $('#flt-teachers').textContent = f.roles?.teachersTotal ?? 0
   $('#flt-catalog').textContent = f.catalogSize
 
   const q = ($('#filter-search').value || '').trim().toLowerCase()

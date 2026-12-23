@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { DynamicIsland } from './components/DynamicIsland'
 import { HomePage } from './components/HomePage'
 import { type SettingsTab } from './components/SettingsPage'
@@ -6,6 +6,7 @@ import { Sidebar, type NavId } from './components/Sidebar'
 import { SilkBackground } from './components/SilkBackground'
 import { TopBar } from './components/TopBar'
 import { TosGate } from './components/TosGate'
+import { getForcedRole, isTeacherRole, type RoleAssessment } from './lib/role-categorizer'
 import { browserActions } from './store/browser'
 import { ACCENTS, useV3Settings } from './store/settings'
 
@@ -16,13 +17,36 @@ const MiniPlayer = lazy(() => import('./components/MusicPlayerBar').then((m) => 
 const ChatView = lazy(() => import('./components/chat/ChatView').then((m) => ({ default: m.ChatView })))
 const DuckAiView = lazy(() => import('./components/DuckAiView').then((m) => ({ default: m.DuckAiView })))
 const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const EduTutoringPage = lazy(() => import('./components/EduTutoringPage').then((m) => ({ default: m.EduTutoringPage })))
 
 export default function App() {
   const settings = useV3Settings()
+  const [teacherMode, setTeacherMode] = useState(() => {
+    const forced = getForcedRole()
+    return forced ? isTeacherRole(forced) : false
+  })
   const [active, setActive] = useState<NavId>('home')
   const [modalTab, setModalTab] = useState<SettingsTab | null>(null)
   const [topBarHidden, setTopBarHidden] = useState(false)
   const [musicQuery, setMusicQuery] = useState('')
+
+  useEffect(() => {
+    const onRole = (ev: Event) => {
+      const detail = (ev as CustomEvent<RoleAssessment>).detail
+      if (detail && isTeacherRole(detail.role)) setTeacherMode(true)
+    }
+    window.addEventListener('abstract:role-detected', onRole)
+    return () => window.removeEventListener('abstract:role-detected', onRole)
+  }, [])
+
+  if (teacherMode) {
+    return (
+      <Suspense fallback={null}>
+        <EduTutoringPage />
+      </Suspense>
+    )
+  }
+
   const browserVisible = active === 'browser' && !modalTab
   const musicVisible = active === 'music' && !modalTab
   const lightMode = document.documentElement.dataset.theme === 'light'
