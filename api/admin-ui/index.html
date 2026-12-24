@@ -42,6 +42,7 @@
     <div id="workspace" class="workspace" hidden>
       <nav class="tabs" role="tablist" aria-label="Admin sections">
         <button type="button" class="tab tab--on" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" class="tab" role="tab" data-tab="users" aria-selected="false">Users &amp; Chat</button>
         <button type="button" class="tab" role="tab" data-tab="activity" aria-selected="false">Activity Log</button>
         <button type="button" class="tab" role="tab" data-tab="filters" aria-selected="false">Filter Detection</button>
         <button type="button" class="tab" role="tab" data-tab="firewall" aria-selected="false">Firewall Alerts</button>
@@ -75,6 +76,66 @@
             </div>
             <p id="ov-feed-summary" class="muted"></p>
             <div id="ov-feed-pills" class="pill-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- USERS & CHAT TAB -->
+      <section class="panel" data-panel="users" hidden>
+        <div class="bento-stats">
+          <div class="stat-card"><span>Chat status</span><strong id="uc-status">Open</strong></div>
+          <div class="stat-card"><span>Slowmode</span><strong id="uc-slowmode">Off</strong></div>
+          <div class="stat-card"><span>Muted users</span><strong id="uc-muted-count">0</strong></div>
+          <div class="stat-card"><span>Banned users</span><strong id="uc-banned-count">0</strong></div>
+        </div>
+
+        <div class="bento-grid">
+          <div class="card">
+            <div class="card__head">
+              <h2>Chat Controls</h2>
+              <button id="uc-lock-btn" type="button" class="pill-btn pill-btn--danger">Lock Chat</button>
+            </div>
+            <div class="controls" style="margin-bottom:12px">
+              <select id="uc-slowmode-select" style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.12)">
+                <option value="0">Slowmode: Off</option>
+                <option value="3">Slowmode: 3s</option>
+                <option value="5">Slowmode: 5s</option>
+                <option value="10">Slowmode: 10s</option>
+                <option value="30">Slowmode: 30s</option>
+              </select>
+              <button id="uc-slowmode-btn" type="button" class="pill-btn">Apply</button>
+            </div>
+            <div class="controls">
+              <input id="uc-broadcast-input" type="text" maxlength="240" placeholder="Send global chat announcement…">
+              <button id="uc-broadcast-btn" type="button" class="pill-btn pill-btn--accent">Broadcast</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <h2>User Moderation</h2>
+            </div>
+            <div class="controls" style="margin-bottom:10px">
+              <input id="uc-target" type="text" maxlength="48" placeholder="Username or device ID (dev:...)">
+              <input id="uc-reason" type="text" maxlength="120" placeholder="Reason (optional)">
+            </div>
+            <div class="controls">
+              <button id="uc-mute-btn" type="button" class="pill-btn">Mute User</button>
+              <button id="uc-ban-btn" type="button" class="pill-btn pill-btn--danger">Ban User</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h2>Muted &amp; Banned Users</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Type</th><th>User / Device</th><th>Reason</th><th>Time</th><th>Action</th></tr>
+              </thead>
+              <tbody id="uc-mod-body"></tbody>
+            </table>
+            <p id="uc-mod-empty" class="muted" hidden>No muted or banned users.</p>
           </div>
         </div>
       </section>

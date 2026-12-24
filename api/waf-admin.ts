@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
+import { applyChatAdminAction, getChatAdminState } from './admin-chat.ts'
 import { getAdminLogs } from './admin-log.ts'
 import { deskStats } from './desk.ts'
 import { filterTelemetrySummary } from './filter-telemetry.ts'
@@ -70,14 +71,17 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('referrer-policy', 'no-referrer')
   res.setHeader('x-content-type-options', 'nosniff')
   res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-  if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }).end(); return true }
+  if (req.method !== 'GET' && !(req.method === 'POST' && path === '/admin-action')) {
+    res.writeHead(405, { allow: 'GET, POST' }).end()
+    return true
+  }
   const file = files.get(path)
-  if (file) {
+  if (file && req.method === 'GET') {
     const contents = await readFile(fileURLToPath(new URL(file[0], adminUiDir)))
     res.writeHead(200, { 'content-type': file[1] + '; charset=utf-8' }).end(contents)
     return true
   }
-  if (path !== '/alerts') { res.writeHead(404).end(); return true }
+  if (path !== '/alerts' && path !== '/admin-action') { res.writeHead(404).end(); return true }
   const token = process.env.WAF_ADMIN_TOKEN
   if (!token || token.length < 32) { res.writeHead(503).end(); return true }
   const ip = clientIp(req)
@@ -92,6 +96,25 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(401).end()
     return true
   }
+  if (req.method === 'POST' && path === '/admin-action') {
+    const chunks: Buffer[] = []
+    let size = 0
+    try {
+      for await (const c of req.iterator({ destroyOnReturn: false })) {
+        size += c.length
+        if (size > 8192) { res.writeHead(413).end(); return true }
+        chunks.push(c)
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
+      const result = applyChatAdminAction(body)
+      res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' }).end(
+        JSON.stringify({ ...result, chatMod: getChatAdminState() }),
+      )
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json' }).end('{"ok":false,"error":"Invalid JSON"}')
+    }
+    return true
+  }
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
     enabled: process.env.WAF_DISABLE !== '1',
     ...feedStatus(),
@@ -99,6 +122,7 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
     filters: filterTelemetrySummary(),
     activity: getAdminLogs(200),
     desk: deskStats(),
+    chatMod: getChatAdminState(),
     system: systemDiagnostics(),
   }))
   return true

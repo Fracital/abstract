@@ -142,7 +142,102 @@ function renderActivity() {
   }
 }
 
+async function sendAdminAction(payload) {
+  if (!token) return
+  const res = await fetch('/admin-action', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  if (res.ok) {
+    const data = await res.json()
+    if (latest && data.chatMod) {
+      latest.chatMod = data.chatMod
+      renderUsersChat()
+    }
+    $('#refresh')?.click()
+  }
+}
+
+function renderUsersChat() {
+  const cm = latest?.chatMod
+  if (!cm) return
+  $('#uc-status').textContent = cm.chatLocked ? 'Locked' : 'Open'
+  $('#uc-slowmode').textContent = cm.slowmodeSec ? `${cm.slowmodeSec}s` : 'Off'
+  $('#uc-muted-count').textContent = cm.muted.length
+  $('#uc-banned-count').textContent = cm.banned.length
+  const lockBtn = $('#uc-lock-btn')
+  if (lockBtn) lockBtn.textContent = cm.chatLocked ? 'Unlock Chat' : 'Lock Chat'
+  const slowSel = $('#uc-slowmode-select')
+  if (slowSel) slowSel.value = String(cm.slowmodeSec || 0)
+
+  const rows = [
+    ...cm.banned.map((x) => ({ ...x, kind: 'Banned', unaction: 'unban_user' })),
+    ...cm.muted.map((x) => ({ ...x, kind: 'Muted', unaction: 'unmute_user' })),
+  ].sort((a, b) => b.at - a.at)
+
+  const tbody = $('#uc-mod-body')
+  if (!tbody) return
+  tbody.replaceChildren()
+  const empty = $('#uc-mod-empty')
+  if (empty) empty.hidden = rows.length > 0
+  for (const r of rows) {
+    const tr = document.createElement('tr')
+    const btn = el('button', 'pill-btn', r.kind === 'Banned' ? 'Unban' : 'Unmute')
+    btn.type = 'button'
+    btn.addEventListener('click', () => void sendAdminAction({ action: r.unaction, target: r.target }))
+    const tdAct = document.createElement('td')
+    tdAct.append(btn)
+    tr.append(
+      el('td', '', r.kind),
+      el('td', '', r.target),
+      el('td', '', r.reason),
+      el('td', '', new Date(r.at).toLocaleTimeString()),
+      tdAct,
+    )
+    tbody.append(tr)
+  }
+}
+
+let ucBound = false
+function bindUsersChat() {
+  if (ucBound) return
+  ucBound = true
+  $('#uc-lock-btn')?.addEventListener('click', () => void sendAdminAction({ action: 'toggle_chat_lock' }))
+  $('#uc-slowmode-btn')?.addEventListener('click', () => {
+    const sec = Number($('#uc-slowmode-select')?.value || 0)
+    void sendAdminAction({ action: 'set_slowmode', seconds: sec })
+  })
+  $('#uc-broadcast-btn')?.addEventListener('click', () => {
+    const input = $('#uc-broadcast-input')
+    if (!input?.value.trim()) return
+    void sendAdminAction({ action: 'broadcast', text: input.value.trim() })
+    input.value = ''
+  })
+  $('#uc-mute-btn')?.addEventListener('click', () => {
+    const target = $('#uc-target')?.value.trim()
+    const reason = $('#uc-reason')?.value.trim()
+    if (!target) return
+    void sendAdminAction({ action: 'mute_user', target, reason })
+    $('#uc-target').value = ''
+    $('#uc-reason').value = ''
+  })
+  $('#uc-ban-btn')?.addEventListener('click', () => {
+    const target = $('#uc-target')?.value.trim()
+    const reason = $('#uc-reason')?.value.trim()
+    if (!target) return
+    void sendAdminAction({ action: 'ban_user', target, reason })
+    $('#uc-target').value = ''
+    $('#uc-reason').value = ''
+  })
+}
+
 function renderSystem() {
+  bindUsersChat()
+  renderUsersChat()
   renderActivity()
   const sys = latest?.system
   const f = latest?.filters
