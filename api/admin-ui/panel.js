@@ -112,7 +112,38 @@ function renderAlerts() {
   }
 }
 
+function renderActivity() {
+  const rows = latest?.activity || []
+  const desk = latest?.desk || { activeSessions: 0, lockedDevices: 0 }
+  $('#act-total').textContent = rows.length
+  $('#act-desk').textContent = desk.activeSessions ?? 0
+  $('#act-locked').textContent = desk.lockedDevices ?? 0
+
+  const q = ($('#activity-search')?.value || '').trim().toLowerCase()
+  const filtered = q
+    ? rows.filter((r) => `${r.category} ${r.event} ${r.detail} ${r.actor}`.toLowerCase().includes(q))
+    : rows
+
+  const tbody = $('#activity-body')
+  if (!tbody) return
+  tbody.replaceChildren()
+  const empty = $('#activity-empty')
+  if (empty) empty.hidden = filtered.length > 0
+  for (const r of filtered) {
+    const tr = document.createElement('tr')
+    tr.append(
+      el('td', '', new Date(r.at).toLocaleTimeString()),
+      el('td', '', r.category.toUpperCase()),
+      el('td', '', r.event),
+      el('td', '', r.detail),
+      el('td', '', r.actor),
+    )
+    tbody.append(tr)
+  }
+}
+
 function renderSystem() {
+  renderActivity()
   const sys = latest?.system
   const f = latest?.filters
   if (f) {

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { recordAdminEvent } from './admin-log.ts'
 
 type Role = 'host' | 'viewer'
 
@@ -216,12 +217,27 @@ export function getDeskSession(rawCode: string): DeskSession | undefined {
   return sessions.get(normalizeCode(rawCode))
 }
 
+export function deskStats() {
+  pruneExpired()
+  const now = Date.now()
+  let lockedDevices = 0
+  for (const until of joinLockouts.values()) {
+    if (until > now) lockedDevices += 1
+  }
+  return {
+    activeSessions: sessions.size,
+    lockedDevices,
+  }
+}
+
 export async function handleDesk(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!isSameSiteRequest(req)) {
+    recordAdminEvent('security', 'Desk cross-origin blocked', `Origin=${req.headers.origin || 'none'}`, 'scraper')
     return sendJson(res, 403, { error: 'Cross-origin desk access denied' })
   }
 
   const { deviceKey, setCookie } = resolveDeviceKey(req)
+  const devShort = `dev:${deviceKey.slice(0, 8)}`
   const url = new URL(req.url ?? '/api/desk', 'http://localhost')
   const pathname = url.pathname
 
@@ -231,6 +247,7 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
       return sendJson(res, 200, cached.payload, setCookie)
     }
     if (!checkRate(`ice:${deviceKey}`, 5, 10 * 60_000)) {
+      recordAdminEvent('security', 'TURN rate limit hit', 'Exceeded 5 TURN mints / 10m', devShort)
       return sendJson(res, 429, { error: 'Too many relay requests from this device.' }, setCookie)
     }
 
@@ -283,6 +300,7 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
       const body = await readJsonBody(req)
       const hostName = typeof body.hostName === 'string' ? body.hostName : 'My Computer'
       const created = createDeskSession(hostName, deviceKey)
+      recordAdminEvent('desk', 'Desk session hosted', `Code ${created.formattedCode} · ${hostName}`, devShort)
       return sendJson(res, 200, { ok: true, ...created }, setCookie)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Invalid session request'
@@ -302,6 +320,7 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
       if (!session) {
         if (!checkRate(`join-fail:${deviceKey}`, 5, 10 * 60_000)) {
           joinLockouts.set(deviceKey, Date.now() + 15 * 60_000)
+          recordAdminEvent('security', 'Desk brute-force lockout', '5 invalid pairing codes (15m lock)', devShort)
         }
         return sendJson(res, 404, { error: 'Pairing code not found or expired' }, setCookie)
       }
@@ -311,6 +330,7 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
       const viewerToken = generateToken()
       session.viewerToken = viewerToken
       pushEvent(session, 'host', { type: 'viewer-joined' })
+      recordAdminEvent('desk', 'Desk viewer joined', `Code ${session.code} · ${session.hostName}`, devShort)
       return sendJson(res, 200, {
         ok: true,
         code: session.code,

@@ -42,6 +42,7 @@
     <div id="workspace" class="workspace" hidden>
       <nav class="tabs" role="tablist" aria-label="Admin sections">
         <button type="button" class="tab tab--on" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" class="tab" role="tab" data-tab="activity" aria-selected="false">Activity Log</button>
         <button type="button" class="tab" role="tab" data-tab="filters" aria-selected="false">Filter Detection</button>
         <button type="button" class="tab" role="tab" data-tab="firewall" aria-selected="false">Firewall Alerts</button>
         <button type="button" class="tab" role="tab" data-tab="system" aria-selected="false">System</button>
@@ -74,6 +75,35 @@
             </div>
             <p id="ov-feed-summary" class="muted"></p>
             <div id="ov-feed-pills" class="pill-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACTIVITY LOG TAB -->
+      <section class="panel" data-panel="activity" hidden>
+        <div class="bento-stats">
+          <div class="stat-card"><span>Logged events</span><strong id="act-total">0</strong></div>
+          <div class="stat-card"><span>Active Desk sessions</span><strong id="act-desk">0</strong></div>
+          <div class="stat-card"><span>Locked devices</span><strong id="act-locked">0</strong></div>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Unified Activity &amp; Audit Log</h2>
+              <p class="muted">Real-time log of Desk sessions, filter/role scans, and security events.</p>
+            </div>
+            <div class="toolbar-actions">
+              <input id="activity-search" type="search" placeholder="Search events, device, details…">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Category</th><th>Event</th><th>Details</th><th>Actor</th></tr>
+              </thead>
+              <tbody id="activity-body"></tbody>
+            </table>
+            <p id="activity-empty" class="muted" hidden>No activity logged yet.</p>
           </div>
         </div>
       </section>

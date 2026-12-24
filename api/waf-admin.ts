@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
+import { getAdminLogs } from './admin-log.ts'
+import { deskStats } from './desk.ts'
 import { filterTelemetrySummary } from './filter-telemetry.ts'
 import { recentAlerts, recordAlert } from './waf-alerts.ts'
 import { clientIp, limited } from './waf-client.ts'
@@ -95,6 +97,8 @@ export async function serveAdmin(req: IncomingMessage, res: ServerResponse) {
     ...feedStatus(),
     alerts: recentAlerts(),
     filters: filterTelemetrySummary(),
+    activity: getAdminLogs(200),
+    desk: deskStats(),
     system: systemDiagnostics(),
   }))
   return true

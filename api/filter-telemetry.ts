@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { recordAdminEvent } from './admin-log.ts'
 import { clientIp } from './waf-client.ts'
 
 export interface FilterCatalogEntry {
@@ -81,6 +82,12 @@ export function recordFilterScan(
   roleCounts[safeRole] += 1
 
   const valid = [...new Set(detected.filter((s) => VALID_SLUGS.has(s)))]
+  recordAdminEvent(
+    'filters',
+    `Visitor scan (${safeRole})`,
+    `${isChromeOs ? 'ChromeOS' : 'Other'} · ${valid.length ? valid.join(', ') : 'unfiltered'}`,
+    visitorId.slice(0, 10),
+  )
   if (!valid.length) {
     unfilteredUsers += 1
     return
