@@ -126,7 +126,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
       streamRef.current = stream
       stream.getVideoTracks()[0]?.addEventListener('ended', cleanup)
 
-      const created = await postJson<{ code: string; formattedCode: string }>('/api/desk/session', {
+      const created = await postJson<{ code: string; formattedCode: string; token: string }>('/api/desk/session', {
         hostName,
       })
       activeCodeRef.current = created.code
@@ -139,7 +139,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
         videoRef.current.muted = true
       }
 
-      const es = new EventSource(`/api/desk/events?code=${created.code}&role=host`)
+      const es = new EventSource(`/api/desk/events?code=${created.code}&role=host&token=${encodeURIComponent(created.token)}`)
       esRef.current = es
       es.onmessage = async (ev) => {
         const msg = JSON.parse(ev.data) as { type: string; payload?: unknown }
@@ -171,6 +171,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
               void postJson('/api/desk/signal', {
                 code: created.code,
                 from: 'host',
+                token: created.token,
                 type: 'ice',
                 payload: ice.candidate,
               })
@@ -186,6 +187,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
           await postJson('/api/desk/signal', {
             code: created.code,
             from: 'host',
+            token: created.token,
             type: 'offer',
             payload: offer,
           })
@@ -212,7 +214,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
     }
     setError('')
     try {
-      const joined = await postJson<{ code: string; hostName: string }>('/api/desk/join', { code: clean })
+      const joined = await postJson<{ code: string; hostName: string; token: string }>('/api/desk/join', { code: clean })
       activeCodeRef.current = joined.code
       setMode('viewer')
       setStatus(`Connecting to ${joined.hostName}…`)
@@ -233,6 +235,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
           void postJson('/api/desk/signal', {
             code: joined.code,
             from: 'viewer',
+            token: joined.token,
             type: 'ice',
             payload: ice.candidate,
           })
@@ -243,7 +246,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
         else if (pc.connectionState === 'failed') setError('WebRTC connection failed (NAT/firewall blocked P2P)')
       }
 
-      const es = new EventSource(`/api/desk/events?code=${joined.code}&role=viewer`)
+      const es = new EventSource(`/api/desk/events?code=${joined.code}&role=viewer&token=${encodeURIComponent(joined.token)}`)
       esRef.current = es
       es.onmessage = async (ev) => {
         const msg = JSON.parse(ev.data) as { type: string; payload?: unknown }
@@ -254,6 +257,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
           await postJson('/api/desk/signal', {
             code: joined.code,
             from: 'viewer',
+            token: joined.token,
             type: 'answer',
             payload: answer,
           })
