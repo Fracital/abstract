@@ -15,8 +15,7 @@ import './DeskView.css'
 type DeskMode = 'idle' | 'host' | 'viewer'
 type QualityPreset = 'auto' | '720p' | 'low'
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ]
 
@@ -45,6 +44,9 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
   const [muted, setMuted] = useState(false)
   const [quality, setQuality] = useState<QualityPreset>('auto')
   const [remoteEvents, setRemoteEvents] = useState<string[]>([])
+  const [iceServers, setIceServers] = useState<RTCIceServer[]>(DEFAULT_ICE_SERVERS)
+  const [relayMode, setRelayMode] = useState<'turn+stun' | 'stun'>('stun')
+  const [latencyMs, setLatencyMs] = useState<number | null>(null)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -53,6 +55,38 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
   const esRef = useRef<EventSource | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const activeCodeRef = useRef('')
+
+  useEffect(() => {
+    let alive = true
+    const t0 = performance.now()
+    void fetch('/api/desk/ice')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { iceServers?: RTCIceServer[]; relayMode?: 'turn+stun' | 'stun' } | null) => {
+        if (!alive) return
+        if (data?.iceServers?.length) setIceServers(data.iceServers)
+        if (data?.relayMode) setRelayMode(data.relayMode)
+        setLatencyMs(Math.max(1, Math.round(performance.now() - t0)))
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (mode === 'idle') return
+    const timer = window.setInterval(async () => {
+      const pc = pcRef.current
+      if (!pc) return
+      try {
+        const stats = await pc.getStats()
+        stats.forEach((report) => {
+          if (report.type === 'candidate-pair' && report.state === 'succeeded' && typeof report.currentRoundTripTime === 'number') {
+            setLatencyMs(Math.round(report.currentRoundTripTime * 1000))
+          }
+        })
+      } catch {}
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [mode])
 
   function cleanup() {
     esRef.current?.close()
@@ -112,7 +146,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
         if (msg.type === 'viewer-joined') {
           setStatus('Viewer joined — negotiating WebRTC…')
           pcRef.current?.close()
-          const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+          const pc = new RTCPeerConnection({ iceServers })
           pcRef.current = pc
           stream.getTracks().forEach((t) => pc.addTrack(t, stream))
 
@@ -183,7 +217,7 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
       setMode('viewer')
       setStatus(`Connecting to ${joined.hostName}…`)
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+      const pc = new RTCPeerConnection({ iceServers })
       pcRef.current = pc
 
       pc.ontrack = (ev) => {
@@ -259,9 +293,15 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
               <span>Peer-to-peer WebRTC remote desktop in your browser</span>
             </div>
           </div>
-          <div className="desk-status">
-            <Radio size={14} className={mode !== 'idle' ? 'desk-pulse' : ''} />
-            <span>{status}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="desk-status" title="Cloudflare WebRTC Relay">
+              <span>CF Relay: {relayMode === 'turn+stun' ? 'TURN' : 'STUN'}</span>
+              {latencyMs !== null && <strong style={{ color: '#4ade80' }}>{latencyMs}ms</strong>}
+            </div>
+            <div className="desk-status">
+              <Radio size={14} className={mode !== 'idle' ? 'desk-pulse' : ''} />
+              <span>{status}</span>
+            </div>
           </div>
         </header>
 

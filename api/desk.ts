@@ -110,6 +110,45 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
   const url = new URL(req.url ?? '/api/desk', 'http://localhost')
   const pathname = url.pathname
 
+  if (pathname === '/api/desk/ice' && req.method === 'GET') {
+    const keyId = process.env.CF_TURN_KEY_ID?.trim()
+    const apiToken = process.env.CF_TURN_API_TOKEN?.trim()
+    const fallbackIce = [{ urls: 'stun:stun.cloudflare.com:3478' }]
+    if (keyId && apiToken) {
+      try {
+        const cfRes = await fetch(
+          `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+          {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${apiToken}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ ttl: 3600 }),
+            signal: AbortSignal.timeout(4000),
+          },
+        )
+        if (cfRes.ok) {
+          const data = (await cfRes.json()) as { iceServers?: unknown }
+          if (data?.iceServers) {
+            return sendJson(res, 200, {
+              provider: 'cloudflare',
+              relayMode: 'turn+stun',
+              iceServers: Array.isArray(data.iceServers) ? data.iceServers : [data.iceServers],
+            })
+          }
+        }
+      } catch {
+        // Fall through to Cloudflare STUN
+      }
+    }
+    return sendJson(res, 200, {
+      provider: 'cloudflare',
+      relayMode: 'stun',
+      iceServers: fallbackIce,
+    })
+  }
+
   if (pathname === '/api/desk/session' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req)
