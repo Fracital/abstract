@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { getDeviceFingerprint } from '../lib/device-id'
 import './DeskView.css'
 
 type DeskMode = 'idle' | 'host' | 'viewer'
@@ -20,9 +21,14 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 ]
 
 async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const deviceId = await getDeviceFingerprint()
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      'content-type': 'application/json',
+      'x-abstract-device': deviceId,
+    },
     body: JSON.stringify(body),
   })
   if (!res.ok) {
@@ -59,7 +65,13 @@ export function DeskView({ topBarHidden }: { topBarHidden: boolean }) {
   useEffect(() => {
     let alive = true
     const t0 = performance.now()
-    void fetch('/api/desk/ice')
+    void getDeviceFingerprint()
+      .then((deviceId) =>
+        fetch('/api/desk/ice', {
+          credentials: 'same-origin',
+          headers: { 'x-abstract-device': deviceId },
+        }),
+      )
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { iceServers?: RTCIceServer[]; relayMode?: 'turn+stun' | 'stun' } | null) => {
         if (!alive) return

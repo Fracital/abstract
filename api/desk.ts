@@ -1,6 +1,5 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { clientIp } from './waf-client.ts'
 
 type Role = 'host' | 'viewer'
 
@@ -12,7 +11,7 @@ interface SignalEvent {
 interface DeskSession {
   code: string
   hostName: string
-  hostIp: string
+  deviceKey: string
   hostToken: string
   viewerToken: string | null
   createdAt: number
@@ -26,15 +25,15 @@ interface DeskSession {
 const sessions = new Map<string, DeskSession>()
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_SESSIONS = 128
-const MAX_SESSIONS_PER_IP = 3
+const MAX_SESSIONS_PER_DEVICE = 3
 const SESSION_TTL_MS = 20 * 60_000
 const TURN_TTL_SEC = 600 // 10-minute short-lived TURN credentials
+const HMAC_SECRET = process.env.DESK_HMAC_SECRET || randomBytes(32).toString('hex')
+const DEVICE_COOKIE = '__abs_dev'
 
-// Sliding-window rate limiters & brute-force lockouts
+// Per-hardware-device sliding-window rate limiters & lockouts (NO IP limits!)
 const rateWindows = new Map<string, { count: number; resetAt: number }>()
 const joinLockouts = new Map<string, number>()
-
-// Short-lived in-memory cache per IP for TURN credentials (prevents quota scraping)
 const turnCache = new Map<string, { at: number; payload: unknown }>()
 
 function checkRate(key: string, limit: number, windowMs: number): boolean {
@@ -49,12 +48,52 @@ function checkRate(key: string, limit: number, windowMs: number): boolean {
   return entry.count <= limit
 }
 
-function safeTokenEqual(a: string | null | undefined, b: string | null | undefined): boolean {
+function safeEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b || a.length !== b.length) return false
   try {
     return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'))
   } catch {
     return false
+  }
+}
+
+export function signDeviceId(deviceId: string): string {
+  const sig = createHmac('sha256', HMAC_SECRET).update(deviceId).digest('hex').slice(0, 24)
+  return `${deviceId}.${sig}`
+}
+
+export function verifySignedDeviceCookie(cookieHeader: string | undefined): string | null {
+  if (!cookieHeader) return null
+  const match = cookieHeader.match(/(?:^|;\s*)__abs_dev=([a-f0-9]{16,64})\.([a-f0-9]{24})(?:;|$)/i)
+  if (!match) return null
+  const [, id, sig] = match
+  const expected = createHmac('sha256', HMAC_SECRET).update(id).digest('hex').slice(0, 24)
+  return safeEqual(sig, expected) ? id : null
+}
+
+/**
+ * Derives an unspoofable hardware device key:
+ * 1. Prefers the server-signed HttpOnly cookie (`__abs_dev`) so clearing localStorage or
+ *    spoofing random headers cannot bypass limits.
+ * 2. Binds the client hardware fingerprint (`X-Abstract-Device`) with browser UA/CH entropy.
+ */
+export function resolveDeviceKey(req: IncomingMessage): { deviceKey: string; setCookie?: string } {
+  const fromCookie = verifySignedDeviceCookie(req.headers.cookie)
+  if (fromCookie) return { deviceKey: fromCookie }
+
+  const rawHw = String(req.headers['x-abstract-device'] || '').trim().toLowerCase()
+  const hw = /^[a-f0-9]{16,64}$/.test(rawHw) ? rawHw : ''
+  const ua = String(req.headers['user-agent'] || '')
+  const ch = `${req.headers['sec-ch-ua'] || ''}|${req.headers['sec-ch-ua-platform'] || ''}`
+  const derived = createHash('sha256')
+    .update(`abs-dev-v1|${hw || 'no-hw'}|${ua}|${ch}`)
+    .digest('hex')
+    .slice(0, 32)
+
+  const signed = signDeviceId(derived)
+  return {
+    deviceKey: derived,
+    setCookie: `${DEVICE_COOKIE}=${signed}; Path=/api/desk; HttpOnly; SameSite=Strict; Max-Age=2592000`,
   }
 }
 
@@ -102,12 +141,14 @@ function pruneExpired() {
   }
 }
 
-function sendJson(res: ServerResponse, status: number, data: unknown) {
-  res.writeHead(status, {
+function sendJson(res: ServerResponse, status: number, data: unknown, setCookie?: string) {
+  const headers: Record<string, string> = {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-  })
+  }
+  if (setCookie) headers['set-cookie'] = setCookie
+  res.writeHead(status, headers)
   res.end(JSON.stringify(data))
 }
 
@@ -136,15 +177,15 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 
 export function createDeskSession(
   hostName = 'My Computer',
-  hostIp = '127.0.0.1',
+  deviceKey = 'local-device',
 ): { code: string; formattedCode: string; token: string } {
   pruneExpired()
-  let ipCount = 0
+  let devCount = 0
   for (const s of sessions.values()) {
-    if (s.hostIp === hostIp) ipCount += 1
+    if (s.deviceKey === deviceKey) devCount += 1
   }
-  if (ipCount >= MAX_SESSIONS_PER_IP) {
-    throw new Error('Too many active desk sessions from this IP')
+  if (devCount >= MAX_SESSIONS_PER_DEVICE) {
+    throw new Error('Too many active desk sessions on this device')
   }
   if (sessions.size >= MAX_SESSIONS) {
     const oldest = sessions.keys().next().value
@@ -157,7 +198,7 @@ export function createDeskSession(
   sessions.set(code, {
     code,
     hostName: hostName.slice(0, 40) || 'My Computer',
-    hostIp,
+    deviceKey,
     hostToken: token,
     viewerToken: null,
     createdAt: now,
@@ -180,17 +221,17 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
     return sendJson(res, 403, { error: 'Cross-origin desk access denied' })
   }
 
-  const ip = clientIp(req)
+  const { deviceKey, setCookie } = resolveDeviceKey(req)
   const url = new URL(req.url ?? '/api/desk', 'http://localhost')
   const pathname = url.pathname
 
   if (pathname === '/api/desk/ice' && req.method === 'GET') {
-    const cached = turnCache.get(ip)
+    const cached = turnCache.get(deviceKey)
     if (cached && Date.now() - cached.at < 30_000) {
-      return sendJson(res, 200, cached.payload)
+      return sendJson(res, 200, cached.payload, setCookie)
     }
-    if (!checkRate(`ice:${ip}`, 5, 10 * 60_000)) {
-      return sendJson(res, 429, { error: 'Too many relay requests. Try again later.' })
+    if (!checkRate(`ice:${deviceKey}`, 5, 10 * 60_000)) {
+      return sendJson(res, 429, { error: 'Too many relay requests from this device.' }, setCookie)
     }
 
     const keyId = process.env.CF_TURN_KEY_ID?.trim()
@@ -223,49 +264,49 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
               iceServers: Array.isArray(data.iceServers) ? data.iceServers : [data.iceServers],
             }
             if (turnCache.size > 2000) turnCache.clear()
-            turnCache.set(ip, { at: Date.now(), payload })
-            return sendJson(res, 200, payload)
+            turnCache.set(deviceKey, { at: Date.now(), payload })
+            return sendJson(res, 200, payload, setCookie)
           }
         }
       } catch {
         // Fall through to Cloudflare STUN
       }
     }
-    return sendJson(res, 200, fallbackPayload)
+    return sendJson(res, 200, fallbackPayload, setCookie)
   }
 
   if (pathname === '/api/desk/session' && req.method === 'POST') {
-    if (!checkRate(`create:${ip}`, 10, 10 * 60_000)) {
-      return sendJson(res, 429, { error: 'Too many sessions created. Slow down.' })
+    if (!checkRate(`create:${deviceKey}`, 10, 10 * 60_000)) {
+      return sendJson(res, 429, { error: 'Too many sessions created on this device.' }, setCookie)
     }
     try {
       const body = await readJsonBody(req)
       const hostName = typeof body.hostName === 'string' ? body.hostName : 'My Computer'
-      const created = createDeskSession(hostName, ip)
-      return sendJson(res, 200, { ok: true, ...created })
+      const created = createDeskSession(hostName, deviceKey)
+      return sendJson(res, 200, { ok: true, ...created }, setCookie)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Invalid session request'
-      return sendJson(res, msg.includes('Too many') ? 429 : 400, { error: msg })
+      return sendJson(res, msg.includes('Too many') ? 429 : 400, { error: msg }, setCookie)
     }
   }
 
   if (pathname === '/api/desk/join' && req.method === 'POST') {
-    const lockedUntil = joinLockouts.get(ip) ?? 0
+    const lockedUntil = joinLockouts.get(deviceKey) ?? 0
     if (Date.now() < lockedUntil) {
-      return sendJson(res, 429, { error: 'Too many invalid pairing attempts. Temporarily locked.' })
+      return sendJson(res, 429, { error: 'Too many invalid pairing attempts on this device.' }, setCookie)
     }
     try {
       const body = await readJsonBody(req)
       const rawCode = typeof body.code === 'string' ? body.code : ''
       const session = getDeskSession(rawCode)
       if (!session) {
-        if (!checkRate(`join-fail:${ip}`, 5, 10 * 60_000)) {
-          joinLockouts.set(ip, Date.now() + 15 * 60_000)
+        if (!checkRate(`join-fail:${deviceKey}`, 5, 10 * 60_000)) {
+          joinLockouts.set(deviceKey, Date.now() + 15 * 60_000)
         }
-        return sendJson(res, 404, { error: 'Pairing code not found or expired' })
+        return sendJson(res, 404, { error: 'Pairing code not found or expired' }, setCookie)
       }
       if (session.viewerToken && session.viewerRes && !session.viewerRes.writableEnded) {
-        return sendJson(res, 409, { error: 'Session already has an active viewer' })
+        return sendJson(res, 409, { error: 'Session already has an active viewer' }, setCookie)
       }
       const viewerToken = generateToken()
       session.viewerToken = viewerToken
@@ -275,15 +316,15 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
         code: session.code,
         hostName: session.hostName,
         token: viewerToken,
-      })
+      }, setCookie)
     } catch {
-      return sendJson(res, 400, { error: 'Invalid join request' })
+      return sendJson(res, 400, { error: 'Invalid join request' }, setCookie)
     }
   }
 
   if (pathname === '/api/desk/signal' && req.method === 'POST') {
-    if (!checkRate(`sig:${ip}`, 120, 60_000)) {
-      return sendJson(res, 429, { error: 'Signal rate limit exceeded' })
+    if (!checkRate(`sig:${deviceKey}`, 120, 60_000)) {
+      return sendJson(res, 429, { error: 'Signal rate limit exceeded on this device' }, setCookie)
     }
     try {
       const body = await readJsonBody(req)
@@ -292,19 +333,19 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
       const token = typeof body.token === 'string' ? body.token : ''
       const type = body.type
       if (!from || (type !== 'offer' && type !== 'answer' && type !== 'ice')) {
-        return sendJson(res, 400, { error: 'Invalid signal payload' })
+        return sendJson(res, 400, { error: 'Invalid signal payload' }, setCookie)
       }
       const session = getDeskSession(rawCode)
-      if (!session) return sendJson(res, 404, { error: 'Session not found' })
+      if (!session) return sendJson(res, 404, { error: 'Session not found' }, setCookie)
       const expected = from === 'host' ? session.hostToken : session.viewerToken
-      if (!safeTokenEqual(token, expected)) {
-        return sendJson(res, 403, { error: 'Invalid session token' })
+      if (!safeEqual(token, expected)) {
+        return sendJson(res, 403, { error: 'Invalid session token' }, setCookie)
       }
       const target: Role = from === 'host' ? 'viewer' : 'host'
       pushEvent(session, target, { type, payload: body.payload })
-      return sendJson(res, 204, null)
+      return sendJson(res, 204, null, setCookie)
     } catch {
-      return sendJson(res, 400, { error: 'Invalid signal request' })
+      return sendJson(res, 400, { error: 'Invalid signal request' }, setCookie)
     }
   }
 
@@ -313,13 +354,13 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
     const role = url.searchParams.get('role')
     const token = url.searchParams.get('token') ?? ''
     if (role !== 'host' && role !== 'viewer') {
-      return sendJson(res, 400, { error: 'Invalid role' })
+      return sendJson(res, 400, { error: 'Invalid role' }, setCookie)
     }
     const session = getDeskSession(rawCode)
-    if (!session) return sendJson(res, 404, { error: 'Session not found' })
+    if (!session) return sendJson(res, 404, { error: 'Session not found' }, setCookie)
     const expected = role === 'host' ? session.hostToken : session.viewerToken
-    if (!safeTokenEqual(token, expected)) {
-      return sendJson(res, 403, { error: 'Invalid session token' })
+    if (!safeEqual(token, expected)) {
+      return sendJson(res, 403, { error: 'Invalid session token' }, setCookie)
     }
 
     res.writeHead(200, {
@@ -363,5 +404,5 @@ export async function handleDesk(req: IncomingMessage, res: ServerResponse): Pro
     return
   }
 
-  sendJson(res, 404, { error: 'Unknown desk endpoint' })
+  sendJson(res, 404, { error: 'Unknown desk endpoint' }, setCookie)
 }

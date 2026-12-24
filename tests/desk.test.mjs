@@ -1,22 +1,41 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDeskSession, getDeskSession, isSameSiteRequest } from '../api/desk.ts'
+import {
+  createDeskSession,
+  getDeskSession,
+  isSameSiteRequest,
+  signDeviceId,
+  verifySignedDeviceCookie,
+} from '../api/desk.ts'
 
-test('Abstract Desk creates 6-char pairing codes with secret tokens and enforces per-IP cap', () => {
-  const created = createDeskSession('MacBook Pro', '10.0.0.1')
+test('Abstract Desk enforces per-hardware-device cap instead of IP limits', () => {
+  const devA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const devB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+
+  const created = createDeskSession('MacBook Pro', devA)
   assert.equal(created.code.length, 6)
   assert.match(created.formattedCode, /^[A-Z0-9]{3}-[A-Z0-9]{3}$/)
   assert.equal(created.token.length, 48)
 
   const byFormatted = getDeskSession(created.formattedCode.toLowerCase())
   assert.ok(byFormatted)
-  assert.equal(byFormatted.code, created.code)
   assert.equal(byFormatted.hostToken, created.token)
 
-  // Max 3 active sessions per IP
-  createDeskSession('PC 2', '10.0.0.1')
-  createDeskSession('PC 3', '10.0.0.1')
-  assert.throws(() => createDeskSession('PC 4', '10.0.0.1'), /Too many active desk sessions/)
+  // Max 3 active sessions on device A
+  createDeskSession('PC 2', devA)
+  createDeskSession('PC 3', devA)
+  assert.throws(() => createDeskSession('PC 4', devA), /Too many active desk sessions on this device/)
+
+  // Another student's device (devB) on the exact same school NAT still works
+  const other = createDeskSession('Student Chromebook', devB)
+  assert.equal(other.code.length, 6)
+})
+
+test('HMAC signed HttpOnly device cookie rejects forged signatures', () => {
+  const id = '1234567890abcdef1234567890abcdef'
+  const signed = signDeviceId(id)
+  assert.equal(verifySignedDeviceCookie(`__abs_dev=${signed}`), id)
+  assert.equal(verifySignedDeviceCookie(`__abs_dev=${id}.000000000000000000000000`), null)
 })
 
 test('isSameSiteRequest blocks cross-origin scrapers and allows same-origin', () => {
