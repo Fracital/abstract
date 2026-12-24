@@ -18,6 +18,7 @@ const ChatView = lazy(() => import('./components/chat/ChatView').then((m) => ({ 
 const DuckAiView = lazy(() => import('./components/DuckAiView').then((m) => ({ default: m.DuckAiView })))
 const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const EduTutoringPage = lazy(() => import('./components/EduTutoringPage').then((m) => ({ default: m.EduTutoringPage })))
+const DeskView = lazy(() => import('./components/DeskView').then((m) => ({ default: m.DeskView })))
 
 export default function App() {
   const settings = useV3Settings()
@@ -103,6 +104,7 @@ export default function App() {
               {active === 'music' && <MusicView topBarHidden={topBarHidden} query={musicQuery} onSearch={setMusicQuery} />}
               {active === 'chat' && <ChatView topBarHidden={topBarHidden} onAccount={() => setModalTab('account')} />}
               {active === 'ai' && <DuckAiView topBarHidden={topBarHidden} />}
+              {active === 'desk' && <DeskView topBarHidden={topBarHidden} />}
             </>
           )}
         </Suspense>
