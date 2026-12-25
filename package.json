@@ -1,7 +1,8 @@
 {
   "name": "abstract-v4",
-  "private": true,
+  "private": false,
   "version": "4.0.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev.mjs",
